@@ -1,0 +1,151 @@
+title: 'The expensive LTE backup carries all the traffic: swapped administrative distances on the default routes'
+slug: net-floating-static-backup
+technology: networking
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: networking
+time_limit: 1500
+max_score: 100
+is_free: true
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The network operations team has raised a ticket: The expensive LTE backup carries all the
+  traffic: swapped administrative distances on the default routes.
+
+
+  ENVIRONMENT: FixitLab''s network lab console: a topology of routers, switches, firewalls and Linux hosts. Click
+  a device (or its tab) to open its console: IOS-style commands on routers and switches, a Linux shell on hosts.
+  Everything you observe is computed from device configuration; nothing real is touched.
+
+
+  SYMPTOM: All internet traffic leaves via ISP-B (LTE, expensive). R1 has a default route to each provider: ISP-A
+  with a high administrative distance, ISP-B with the default one.
+
+
+  OBJECTIVE: Make the fibre provider the primary default route and the LTE provider a floating backup that only
+  takes over when the fibre link fails.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated device configuration disturbed, no workaround that only hides the fault) must hold. The checklist
+  updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+initial_state: 'All internet traffic leaves via ISP-B (LTE, expensive). R1 has a default route to each provider:
+  ISP-A with a high administrative distance, ISP-B with the default one.'
+objectives:
+- Read administrative distance in `show ip route 0.0.0.0`
+- Swap the distances so the primary wins
+- Prove failover with the fibre link down
+- Keep both routes configured
+hints:
+- order: 1
+  cost: 0
+  content: R1 has two default routes. Which one wins, and what decides it when the prefix length is equal (0 for
+    both)?
+- order: 2
+  cost: 10
+  content: 'Administrative distance: the lower number wins. `show running-config | include ip route` lists the distance
+    of each route (200 on ISP-A''s, default 1 on ISP-B''s).'
+- order: 3
+  cost: 25
+  content: 'A floating static route is the backup: it needs the higher distance. Currently the backup has the low
+    one.'
+- order: 4
+  cost: 40
+  content: 'Do not delete the backup: the failover check shuts the fibre link and expects ISP-B (198.51.100.1) to
+    take over.'
+- order: 5
+  cost: 60
+  content: 'R1: `no ip route 0.0.0.0 0.0.0.0 198.51.100.1`, `no ip route 0.0.0.0 0.0.0.0 192.0.2.1 200`, `ip route
+    0.0.0.0 0.0.0.0 192.0.2.1`, `ip route 0.0.0.0 0.0.0.0 198.51.100.1 200`. Key term: apps.vmware_sim.netlab_labs'
+summary: Make the fibre provider the primary default route and the LTE provider a floating backup that only takes
+  over when the fibre link fails.
+estimated_minutes: 25
+xp_reward: 180
+prerequisites:
+- Basic networking literacy
+tags:
+- fix
+- hands-on
+- networking
+- floating-static
+- administrative-distance
+- failover
+- default-route
+linked_tutorial: tcpip-networking-zero-hero
+what_you_will_learn:
+- Administrative distance
+- Floating static routes
+- Testing failover instead of assuming it
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab network lab
+    hostname: netlab
+    ip: 127.0.0.1
+    specs: simulated topology
+  pre_installed:
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
+tasks:
+- id: task_1
+  title: 'The expensive LTE backup carries all the traffic: swapped administrative distances on the default routes'
+  description: Make the fibre provider the primary default route and the LTE provider a floating backup that only
+    takes over when the fibre link fails.
+  background: 'All internet traffic leaves via ISP-B (LTE, expensive). R1 has a default route to each provider:
+    ISP-A with a high administrative distance, ISP-B with the default one.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Traffic leaves via the backup, the failover does not work, or one of the routes was removed.
+solution:
+  summary: Give the ISP-A default route (192.0.2.1) the default distance and the ISP-B default route (198.51.100.1)
+    distance 200, keeping both.
+  files_changed: []
+  commands_run:
+  - Give the ISP-A default route (192.0.2.1) the default distance and the ISP-B default route (198.51.100.1) distance
+    200, keeping both.
+  reference_docs: networking-fundamentals
+consoles:
+- netlab
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: primary
+    command: '# task:primary'
+    next_on: task_check
+    title: Internet traffic leaves via ISP-A (192.0.2.1) while both links are up
+    instruction: '`show ip route 0.0.0.0` lists the winning route; lower administrative distance wins. Press Check
+      this task when you are done; the check reads the live engine state.'
+    expected_output: Internet traffic leaves via ISP-A (192.0.2.1) while both links are up
+  - step: 2
+    task: failover
+    command: '# task:failover'
+    next_on: task_check
+    title: With Gi0/1 (the fibre link) down, the default route via ISP-B (198.51.100.1) ta…
+    instruction: A floating static route has a HIGHER administrative distance than the route it backs up. Press
+      Check this task when you are done; the check reads the live engine state.
+    expected_output: With Gi0/1 (the fibre link) down, the default route via ISP-B (198.51.100.1) takes over, and
+      ISP-A is primary when it is up
+  - step: 3
+    task: clean
+    command: '# task:clean'
+    next_on: task_check
+    title: Both default routes are present with primary preferred over backup
+    instruction: Primary keeps the default distance (1); the backup gets a larger number such as 200. Press Check
+      this task when you are done; the check reads the live engine state.
+    expected_output: Both default routes are present with primary preferred over backup
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'

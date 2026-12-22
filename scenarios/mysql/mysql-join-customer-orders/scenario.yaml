@@ -1,0 +1,204 @@
+title: Join Customers to Their Orders
+slug: mysql-join-customer-orders
+technology: mysql
+category: Fix
+description: 'CONTEXT: A team operating MySQL has raised a ticket for `Join Customers to Their Orders`.
+  A customer-facing workflow is degraded and the on-call engineer (you) must diagnose and resolve it.
+  Business impact: reduced service reliability and blocked users until the underlying state is repaired.
+
+  ENVIRONMENT: You are working in FixitLab''s offline MySQL instance. The architecture is a single lab-primary
+  node exposing mysql client, InnoDB, grants, and slow query log; treat it as the production host for
+  this incident. All tools run locally — no paid APIs or external cloud calls are required.
+
+  SYMPTOM / STARTING STATE: A reporting query should pair every order with the name of the customer who
+  placed it, but the starter forgot the join condition, so the database pairs every customer with every
+  order (a cartesian product). Add the ON clause so each order shows only its real customer.
+
+  OBJECTIVE: See how a missing ON clause produces a cartesian product; Join orders to customers on the
+  matching key; Return one row per order with the correct customer name. Acceptance criteria: the change
+  is minimal and reversible, and success means all hidden tests pass.
+
+  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
+  already on the host. Make the smallest configuration change that moves the system toward the objective
+  (edit the relevant mysql client, InnoDB, grants, and slow query log), changing one thing at a time.
+  Check your work continuously against the objective — success means all hidden tests pass.
+
+  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
+  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
+  once.
+
+  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
+  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
+  Never stack unverified changes.
+
+  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
+  marker files — the checker validates real system state.'
+difficulty: easy
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+jira_priority: Low
+time_limit: 900
+max_score: 100
+is_free: true
+dual_terminal: false
+objectives:
+- See how a missing ON clause produces a cartesian product
+- Join orders to customers on the matching key
+- Return one row per order with the correct customer name
+initial_state: A reporting query should pair every order with the name of the customer who placed it,
+  but the starter forgot the join condition, so the database pairs every customer with every order (a
+  cartesian product). Add the ON clause so each order shows only its real customer.
+solution_explanation: 'Listing two tables without a join predicate cross-joins them: every customer row
+  is matched to
+
+  every order row. Adding ON o.customer_id = c.id keeps only the pairs where the order actually
+
+  belongs to that customer, giving one row per order.
+
+  '
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Fix solution(conn) so it returns, for every order, a row of (customer_name, order_id,
+    amount),
+
+    ordered by customer name then order id. Only real customer/order pairs should appear.
+
+    The starter cross-joins the tables — add the join condition.
+
+    Click Run to try it, then Check Solution to grade against all tests.
+
+    '
+  files:
+  - path: solution.py
+    content: "import sqlite3\n\ndef solution(conn):\n    # BUG: the tables are listed without a join condition,\
+      \ so this\n    # produces a cartesian product (every customer paired with every order).\n    return\
+      \ conn.execute(\n        \"\"\"\n        SELECT c.name, o.id AS order_id, o.amount\n        FROM\
+      \ customers c, orders o\n        ORDER BY c.name, o.id\n        \"\"\"\n    ).fetchall()\n"
+    readonly: false
+  visible_tests:
+  - name: pairs each order with its own customer
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ customers (id INTEGER PRIMARY KEY, name TEXT);\"\n    \"CREATE TABLE orders (id INTEGER PRIMARY\
+      \ KEY, customer_id INTEGER, amount REAL);\"\n    \"INSERT INTO customers (id, name) VALUES (1,'Ada'),(2,'Bo'),(3,'Cy');\"\
+      \n    \"INSERT INTO orders (id, customer_id, amount) VALUES (10,1,50.0),(11,1,25.5),(12,2,99.0);\"\
+      \n)\nassert solution(conn) == [('Ada', 10, 50.0), ('Ada', 11, 25.5), ('Bo', 12, 99.0)], solution(conn)\n"
+  - name: customer with no orders is excluded
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ customers (id INTEGER PRIMARY KEY, name TEXT);\"\n    \"CREATE TABLE orders (id INTEGER PRIMARY\
+      \ KEY, customer_id INTEGER, amount REAL);\"\n    \"INSERT INTO customers (id, name) VALUES (1,'Ada'),(2,'Bo'),(3,'Cy');\"\
+      \n    \"INSERT INTO orders (id, customer_id, amount) VALUES (10,1,50.0),(11,1,25.5),(12,2,99.0);\"\
+      \n)\nnames = [r[0] for r in solution(conn)]\nassert 'Cy' not in names, names\n"
+  hidden_tests:
+  - name: row count equals order count
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ customers (id INTEGER PRIMARY KEY, name TEXT);\"\n    \"CREATE TABLE orders (id INTEGER PRIMARY\
+      \ KEY, customer_id INTEGER, amount REAL);\"\n    \"INSERT INTO customers (id, name) VALUES (1,'Ada'),(2,'Bo'),(3,'Cy');\"\
+      \n    \"INSERT INTO orders (id, customer_id, amount) VALUES (10,1,50.0),(11,1,25.5),(12,2,99.0);\"\
+      \n)\nassert len(solution(conn)) == 3, len(solution(conn))\n"
+  - name: one customer with several orders
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ customers (id INTEGER PRIMARY KEY, name TEXT);\"\n    \"CREATE TABLE orders (id INTEGER PRIMARY\
+      \ KEY, customer_id INTEGER, amount REAL);\"\n    \"INSERT INTO customers (id, name) VALUES (1,'Zoe');\"\
+      \n    \"INSERT INTO orders (id, customer_id, amount) VALUES (5,1,10.0),(6,1,20.0),(7,1,30.0);\"\n\
+      )\nassert solution(conn) == [('Zoe',5,10.0),('Zoe',6,20.0),('Zoe',7,30.0)], solution(conn)\n"
+  - name: no orders yields empty result
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ customers (id INTEGER PRIMARY KEY, name TEXT);\"\n    \"CREATE TABLE orders (id INTEGER PRIMARY\
+      \ KEY, customer_id INTEGER, amount REAL);\"\n    \"INSERT INTO customers (id, name) VALUES (1,'Solo');\"\
+      \n)\nassert solution(conn) == [], solution(conn)\n"
+  timeout: 8
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT — what to observe and why:
+
+    Do not touch anything yet. First observe the symptom: join customers to their orders is not behaving
+    as the scenario objectives require. This lab is about join customers to their orders — how join customers
+    to their orders behaves in a MySQL environment. Read the objectives and the current state, and note
+    precisely what looks wrong versus healthy before you form any theory.'
+- order: 2
+  cost: 10
+  content: 'APPROACH — the troubleshooting method:
+
+    Work from evidence, not guesses. For join customers to their orders problems the reliable method is:
+    (1) reproduce/observe the failure, (2) narrow from the whole system down to the one component that
+    owns the symptom, (3) change exactly one thing, (4) re-check. Fix the underlying misconfiguration
+    you identified (not just the noisy log line), changing one thing at a time.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — the diagnostic command(s):
+
+    Open `solution.py`, read the instructions, and run the visible tests to see which assertion fails
+    first.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — isolate the subsystem:
+
+    1. From the evidence above, decide which single part of join customers to their orders is at fault.
+
+    2. Re-run the most relevant of mysql client, InnoDB, grants, and slow query log focused on just that
+    part to confirm it.
+
+    3. State a one-line hypothesis: the smallest change that would move the state from ''join customers
+    to their orders is not behaving as the scenario objectives require'' toward ''all hidden tests pass''.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
+
+    1. Edit `solution.py` with the smallest correct change.
+
+    2. Re-run visible tests, then Check Solution (includes hidden tests).
+
+    3. Confirm every test passes.
+
+    WHY: coding labs grade against hidden test cases, not marker files.'
+summary: Complete the join customers to their orders mysql lab and verify success with the checker
+estimated_minutes: 15
+xp_reward: 100
+prerequisites:
+- Basic mysql literacy
+tags:
+- fix
+- hands-on
+- mysql
+linked_tutorial: mysql-dba-zero-hero
+what_you_will_learn:
+- See how a missing ON clause produces a cartesian product
+- Join orders to customers on the matching key
+- Return one row per order with the correct customer name
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab MySQL instance
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - mysql
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Join Customers to Their Orders
+  description: Restore healthy behavior for Join Customers to Their Orders by investigating the failure,
+    applying the smallest safe fix, and validating the outcome.
+  background: 'This mysql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
+      submit again.
+solution:
+  summary: The solution passes all hidden tests by implementing the required behavior in code.
+  files_changed: []
+  commands_run: []
+  reference_docs: mysql-fundamentals

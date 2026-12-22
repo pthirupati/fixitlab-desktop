@@ -1,0 +1,292 @@
+title: Everyone can read payroll, and every new table will be unreadable for reporting again
+slug: pg-roles-least-privilege-default-privileges
+technology: postgresql
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: Everyone can read payroll, and every new table will be unreadable for reporting again. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
+
+  SYMPTOM / STARTING STATE: A pen-test read the payroll table as the application role and as a random login: PUBLIC has SELECT on payroll and app has full DML on every table. Separately, each time a developer creates a table, the reporting role cannot read it until someone remembers to GRANT.
+
+  OBJECTIVE: Remove the accidental PUBLIC and application grants on payroll, keep what the roles need, and make future tables readable by reporting through default privileges.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read information_schema.role_table_grants and spot PUBLIC and over-broad grants'
+initial_state: 'A pen-test read the payroll table as the application role and as a random login: PUBLIC has SELECT
+  on payroll and app has full DML on every table. Separately, each time a developer creates a table, the reporting
+  role cannot read it until someone remembers to GRANT. solution.sql contains the starting point; the tests fail
+  until you finish it.'
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT - SELECT grantee, table_name, privilege_type FROM information_schema.role_table_grants ORDER BY
+    table_name, grantee; PUBLIC has SELECT on payroll and app has every privilege on it.
+- order: 2
+  cost: 10
+  content: 'APPROACH - REVOKE ALL ON payroll FROM PUBLIC; REVOKE ALL ON payroll FROM app; REVOKE ALL ON payroll
+    FROM reporting; Revoking from PUBLIC alone is not enough: app and reporting have their own grants.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - app and reporting keep their grants on customers and orders: do not REVOKE ALL ON ALL TABLES.
+    Check with SET ROLE app; SELECT * FROM orders; RESET ROLE;'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - For tables created later: ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO reporting;
+    (applies to tables created by the current role from now on).'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION - Prove it: CREATE TABLE audit_log (id INTEGER PRIMARY KEY); SET ROLE reporting; SELECT
+    * FROM audit_log; RESET ROLE; then DROP TABLE audit_log; app must be denied. Write the statements in solution.sql
+    and use Run to check each one.'
+summary: Remove the accidental PUBLIC and application grants on payroll, keep what the roles need, and make future
+  tables readable by reporting through default privileges.
+estimated_minutes: 30
+xp_reward: 200
+prerequisites:
+- Basic PostgreSQL SQL literacy
+tags:
+- fix
+- hands-on
+- postgresql
+- roles
+- grant
+- revoke
+- default-privileges
+- least-privilege
+linked_tutorial: postgresql-dba-zero-hero
+what_you_will_learn:
+- Read information_schema.role_table_grants and spot PUBLIC and over-broad grants
+- REVOKE precisely, then verify with SET ROLE
+- Use ALTER DEFAULT PRIVILEGES so future tables get the right access
+limitations:
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
+environment:
+  nodes:
+  - role: primary
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Everyone can read payroll, and every new table will be unreadable for reporting again
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run:
+  - REVOKE ALL ON payroll FROM PUBLIC;
+  - REVOKE ALL ON payroll FROM app;
+  - REVOKE ALL ON payroll FROM reporting;
+  - ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO reporting;
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  instructions: |
+    Test as each role with SET ROLE app; ... RESET ROLE; (the console enforces table privileges for non-superusers).
+
+    After your script:
+      - nobody except the owner can touch payroll: not app, not reporting, not PUBLIC;
+      - app keeps SELECT, INSERT, UPDATE, DELETE on customers and orders (not DDL, and it is not a superuser);
+      - reporting keeps SELECT on customers and orders only;
+      - a table created later by the owner (CREATE TABLE audit_log ...) is readable by reporting without another GRANT, and not by app.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, total_cents INTEGER);
+      CREATE TABLE payroll (id INTEGER PRIMARY KEY, employee TEXT, salary_cents INTEGER);
+      INSERT INTO customers VALUES (1, 'Acme'), (2, 'Globex');
+      INSERT INTO orders VALUES (1, 1, 5000);
+      INSERT INTO payroll VALUES (1, 'A. Person', 9000000);
+      INSERT INTO pg_catalog.pg_roles (rolname, rolcanlogin) VALUES ('app', 1), ('reporting', 1);
+      INSERT INTO information_schema.role_table_grants (grantor, grantee, table_name, privilege_type) VALUES
+        ('postgres', 'PUBLIC', 'payroll',   'SELECT'),
+        ('postgres', 'app',    'customers', 'SELECT'), ('postgres', 'app', 'customers', 'INSERT'), ('postgres', 'app', 'customers', 'UPDATE'), ('postgres', 'app', 'customers', 'DELETE'),
+        ('postgres', 'app',    'orders',    'SELECT'), ('postgres', 'app', 'orders',    'INSERT'), ('postgres', 'app', 'orders',    'UPDATE'), ('postgres', 'app', 'orders',    'DELETE'),
+        ('postgres', 'app',    'payroll',   'SELECT'), ('postgres', 'app', 'payroll',   'INSERT'), ('postgres', 'app', 'payroll',   'UPDATE'), ('postgres', 'app', 'payroll', 'DELETE'),
+        ('postgres', 'reporting', 'customers', 'SELECT'), ('postgres', 'reporting', 'orders', 'SELECT'), ('postgres', 'reporting', 'payroll', 'SELECT');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- SET ROLE app;
+      -- SELECT * FROM payroll;   -- should be denied
+      -- RESET ROLE;
+      -- SELECT grantee, table_name, privilege_type FROM information_schema.role_table_grants ORDER BY 2, 1;
+    readonly: false
+  visible_tests:
+  - name: app cannot read payroll
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def can(role, stmt):
+          sql('SET ROLE ' + role)
+          try:
+              return sql_err(stmt) is None
+          finally:
+              sql('RESET ROLE')
+      assert not can('app', 'SELECT * FROM payroll')
+  - name: reporting cannot read payroll
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def can(role, stmt):
+          sql('SET ROLE ' + role)
+          try:
+              return sql_err(stmt) is None
+          finally:
+              sql('RESET ROLE')
+      assert not can('reporting', 'SELECT * FROM payroll')
+  hidden_tests:
+  - name: PUBLIC has no access to payroll
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM information_schema.role_table_grants WHERE table_name = 'payroll'")[0][0] == 0
+  - name: app can still do its work
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def can(role, stmt):
+          sql('SET ROLE ' + role)
+          try:
+              return sql_err(stmt) is None
+          finally:
+              sql('RESET ROLE')
+      assert can('app', 'SELECT * FROM orders') and can('app', "INSERT INTO orders VALUES (50, 1, 1)") and can('app', "UPDATE customers SET name = 'X' WHERE id = 1") and can('app', 'DELETE FROM orders WHERE id = 50')
+  - name: reporting can read orders and customers
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def can(role, stmt):
+          sql('SET ROLE ' + role)
+          try:
+              return sql_err(stmt) is None
+          finally:
+              sql('RESET ROLE')
+      assert can('reporting', 'SELECT * FROM orders') and can('reporting', 'SELECT * FROM customers')
+  - name: reporting cannot write
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def can(role, stmt):
+          sql('SET ROLE ' + role)
+          try:
+              return sql_err(stmt) is None
+          finally:
+              sql('RESET ROLE')
+      assert not can('reporting', "INSERT INTO orders VALUES (51, 1, 1)")
+  - name: app is not a superuser
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT rolsuper FROM pg_roles WHERE rolname = 'app'")[0][0] == 0
+  - name: a new table is readable by reporting but not by app
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def can(role, stmt):
+          sql('SET ROLE ' + role)
+          try:
+              return sql_err(stmt) is None
+          finally:
+              sql('RESET ROLE')
+      sql('CREATE TABLE audit_log (id INTEGER PRIMARY KEY, what TEXT)')
+      assert can('reporting', 'SELECT * FROM audit_log')
+      assert not can('app', 'SELECT * FROM audit_log')
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  REVOKE ALL ON payroll FROM PUBLIC;
+  REVOKE ALL ON payroll FROM app;
+  REVOKE ALL ON payroll FROM reporting;
+  ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO reporting;

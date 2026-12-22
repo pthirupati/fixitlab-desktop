@@ -1,0 +1,236 @@
+title: The purge ran, the file did not shrink, the planner is lying
+slug: sq-purge-vacuum-analyze
+technology: sqlite
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The purge ran, the file did not shrink, the planner is lying. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  SYMPTOM / STARTING STATE: Ops purged 80% of the events table, yet the database file is the same size and the free-page count is huge. The planner statistics still describe 30,000 rows.
+
+  OBJECTIVE: After a bulk delete, return the free pages to the file and refresh statistics so they describe the rows that remain.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: VACUUM/ANALYZE are SQLite commands; PostgreSQL's VACUUM and ANALYZE and MySQL's OPTIMIZE/ANALYZE TABLE solve the same problem differently.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: explain why a delete does not shrink the file'
+initial_state: Ops purged 80% of the events table, yet the database file is the same size and the free-page count
+  is huge. The planner statistics still describe 30,000 rows. solution.sql contains the starting point; the tests
+  fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT - Run  PRAGMA freelist_count;  and  PRAGMA page_count;  Deleted rows leave empty pages inside
+    the file; they are reused by later inserts but never handed back by themselves.
+- order: 2
+  cost: 10
+  content: APPROACH - VACUUM rebuilds the database file compactly. It cannot run inside a transaction, so keep it
+    as its own statement.
+- order: 3
+  cost: 25
+  content: WHICH TOOL - ANALYZE writes row-count estimates into sqlite_stat1. Statistics gathered before the purge
+    describe a table that no longer exists.
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - Order is everything: purge, then VACUUM, then ANALYZE (or ANALYZE then VACUUM; both come
+    after the DELETE).'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION - DELETE FROM events WHERE day < ''2026-05-01''; VACUUM; ANALYZE;  Check sqlite_stat1:
+    the first number of the stat for idx_events_day is the row count.'
+summary: After a bulk delete, return the free pages to the file and refresh statistics so they describe the rows
+  that remain.
+estimated_minutes: 20
+xp_reward: 150
+prerequisites:
+- Basic SQLite SQL literacy
+tags:
+- fix
+- hands-on
+- sqlite
+- vacuum
+- analyze
+- statistics
+- storage
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Explain why a delete does not shrink the file
+- Use VACUUM and ANALYZE in the right order
+- Read freelist_count, page_count and sqlite_stat1
+limitations:
+- VACUUM/ANALYZE are SQLite commands; PostgreSQL's VACUUM and ANALYZE and MySQL's OPTIMIZE/ANALYZE TABLE solve the
+  same problem differently.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The purge ran, the file did not shrink, the planner is lying
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    schema.sql builds events (30,000 rows) and an index on day. solution.sql starts with the retention job, which stays:
+
+        DELETE FROM events WHERE day < '2026-05-01';
+
+    Finish the job so that, after your script:
+      - the free list is empty (PRAGMA freelist_count = 0) and the database uses less than 40% of the pages it had before the purge (PRAGMA page_count);
+      - sqlite_stat1 has statistics for events and its row estimate equals the rows that REMAIN, not the rows before the purge;
+      - the surviving rows and the index are untouched.
+
+    Use Run to look at PRAGMA freelist_count and PRAGMA page_count before and after.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE events (id INTEGER PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL);
+      INSERT INTO events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, date('2026-01-01', '+' || (n % 150) || ' days'),
+             CASE n % 4 WHEN 0 THEN 'click' WHEN 1 THEN 'view' WHEN 2 THEN 'scroll' ELSE 'buy' END,
+             printf('%080d', n) FROM seq;
+      CREATE INDEX idx_events_day ON events(day);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- Retention job (keep this statement):
+      DELETE FROM events WHERE day < '2026-05-01';
+
+      -- Now reclaim the space and refresh the statistics.
+    readonly: false
+  visible_tests:
+  - name: the free list is empty
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('PRAGMA freelist_count') == 0, scalar('PRAGMA freelist_count')
+  - name: statistics exist for events
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar("SELECT COUNT(*) FROM sqlite_stat1 WHERE tbl = 'events'") >= 1, 'run ANALYZE'
+  hidden_tests:
+  - name: the file really shrank
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('PRAGMA page_count') < 927 * 0.4, (scalar('PRAGMA page_count'), 927)
+  - name: statistics describe the remaining rows
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      stat = scalar("SELECT stat FROM sqlite_stat1 WHERE tbl = 'events' AND idx = 'idx_events_day'")
+      assert stat and int(stat.split()[0]) == 6000, stat
+  - name: only the old rows were purged
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM events') == 6000
+      assert scalar("SELECT MIN(day) FROM events") >= '2026-05-01'
+  - name: the index survived
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'idx_events_day' in indexes('events'), indexes('events')
+  - name: the surviving data is intact
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE events (id INTEGER PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL);\nINSERT INTO events WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)\nSELECT n, date('2026-01-01', '+' || (n % 150) || ' days'),\n       CASE n % 4 WHEN 0 THEN 'click' WHEN 1 THEN 'view' WHEN 2 THEN 'scroll' ELSE 'buy' END,\n       printf('%080d', n) FROM seq;\nCREATE INDEX idx_events_day ON events(day);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = o.execute("SELECT COUNT(*), SUM(id), MIN(payload) FROM events WHERE day >= '2026-05-01'").fetchone()
+      got = db.execute('SELECT COUNT(*), SUM(id), MIN(payload) FROM events').fetchone()
+      assert got == want, (got, want)
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  -- Retention job: purge everything before May.
+  DELETE FROM events WHERE day < '2026-05-01';
+  -- Give the pages back to the file, then let the planner see the real size.
+  VACUUM;
+  ANALYZE;

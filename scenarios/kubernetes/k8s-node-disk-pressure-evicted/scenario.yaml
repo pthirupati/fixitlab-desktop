@@ -1,0 +1,182 @@
+title: 'worker-2 Under Disk Pressure: Pods Evicted'
+slug: k8s-node-disk-pressure-evicted
+technology: kubernetes
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1680
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: worker-2 Under Disk Pressure: Pods Evicted.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
+  CoreDNS, an NGINX ingress controller, a metrics-server where the lab needs one, and a toolbox pod (curl, wget,
+  nslookup, nc) for testing from inside the cluster. worker-2''s disk is modelled as a few directories you can inspect
+  over ssh (df, du, journalctl, crictl, rm). kubectl and ssh <node> work in the lab terminal; YAML can be edited
+  in the Manifest editor.
+
+
+  SYMPTOM: batch-worker pods keep being Evicted from worker-2, which carries the disk-pressure taint.
+
+
+  OBJECTIVE: Free a node''s disk safely (logs, unused images, archives; never live container data), let DiskPressure
+  clear, and clean up the Evicted pods.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: The node''s disk is modelled as a few named directories with sizes (journal, unused images, archived
+  logs, live container data, OS): df, du, journalctl --vacuum-size, crictl images/rmi --prune and rm -rf act on
+  them over ssh. The kubelet raises DiskPressure above about 85% and clears it below 80%; which pods get evicted
+  first is not modelled (the Evicted pods are already there). A training model of Kubernetes v1.30 semantics, not
+  a real cluster: there is no container runtime, so what a container does when it starts is decided from a small
+  contract per image (listening port, health paths, required environment and files, memory working set). Timings
+  are instant, port-forward is not available (`kubectl top` and the HPA read a declared synthetic load and need
+  metrics-server), and priority/preemption is not modelled.'
+initial_state: batch-worker pods keep being Evicted from worker-2, which carries the disk-pressure taint.
+objectives:
+- Find the pressure condition on the node
+- Free space without touching live container data
+- Confirm the condition and taint clear
+- Remove the Evicted pods and confirm batch-worker is healthy
+hints:
+- order: 1
+  cost: 0
+  content: Eviction is the kubelet protecting its node. The node's own conditions say which resource ran short.
+- order: 2
+  cost: 10
+  content: 'kubectl describe node worker-2: DiskPressure True and the node.kubernetes.io/disk-pressure taint. ssh
+    worker-2 df -h shows the usage.'
+- order: 3
+  cost: 25
+  content: ssh worker-2 du -sh /var/log/* /var/lib/containerd/* shows where space goes. Live snapshots belong to
+    running containers; journals, archived pod logs and unused images do not.
+- order: 4
+  cost: 40
+  content: ssh worker-2 journalctl --vacuum-size=100M, ssh worker-2 crictl rmi --prune and ssh worker-2 rm -rf /var/log/pods-archive
+    free space; stop below about 80% used.
+- order: 5
+  cost: 60
+  content: After DiskPressure clears, kubectl delete pod --field-selector=status.phase=Failed -n shop removes the
+    Evicted leftovers; kubectl get pods -n shop should show batch-worker 3/3.
+summary: Free a node's disk safely (logs, unused images, archives; never live container data), let DiskPressure
+  clear, and clean up the Evicted pods.
+estimated_minutes: 28
+xp_reward: 250
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- node
+- diskpressure
+- eviction
+- ssh
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- Reading node conditions and the disk-pressure taint
+- Finding what safely frees node disk
+- Cleaning up Evicted pods with a field selector
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'worker-2 Under Disk Pressure: Pods Evicted'
+  description: Free a node's disk safely (logs, unused images, archives; never live container data), let DiskPressure
+    clear, and clean up the Evicted pods.
+  background: batch-worker pods keep being Evicted from worker-2, which carries the disk-pressure taint.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: worker-2 is still above 80% used or reports DiskPressure or the taint, protected data (live snapshots,
+      OS files) was deleted, Evicted pods remain, or batch-worker was deleted/recreated, scaled or is unhealthy.
+solution:
+  summary: kubectl describe node worker-2; ssh worker-2 journalctl --vacuum-size=100M / crictl rmi --prune / rm
+    -rf /var/log/pods-archive until under 80%; DiskPressure False; kubectl delete pod --field-selector=status.phase=Failed
+    -n shop.
+  files_changed: []
+  commands_run:
+  - kubectl describe node worker-2; ssh worker-2 journalctl --vacuum-size=100M / crictl rmi --prune / rm -rf /var/log/pods-archive
+    until under 80%; DiskPressure False; kubectl delete pod --field-selector=status.phase=Failed -n shop.
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Look at the node (describe it or ssh in)
+    instruction: 'kubectl describe node worker-2 (Conditions: DiskPressure True); ssh worker-2 df -h. Press Check
+      this task when you are done; the check reads the live cluster state.'
+    expected_output: Look at the node (describe it or ssh in)
+  - step: 2
+    task: free
+    command: '# task:free'
+    next_on: task_check
+    title: worker-2's disk usage is back under 80% and protected data is untouched
+    instruction: 'ssh worker-2 du -sh /var/log/* /var/lib/containerd/*: journals, archived pod logs and unused images
+      are safe to clean (journalctl --vacuum-size=100M, crictl rmi --prune, rm -rf /var/log/pods-archive); never
+      the live snapshots. Press Check this task when you are done; the check reads the live cluster state.'
+    expected_output: worker-2's disk usage is back under 80% and protected data is untouched
+  - step: 3
+    task: clear
+    command: '# task:clear'
+    next_on: task_check
+    title: worker-2 reports DiskPressure False and the disk-pressure taint is gone
+    instruction: 'The kubelet re-evaluates after the cleanup: kubectl describe node worker-2. Press Check this task
+      when you are done; the check reads the live cluster state.'
+    expected_output: worker-2 reports DiskPressure False and the disk-pressure taint is gone
+  - step: 4
+    task: clean
+    command: '# task:clean'
+    next_on: task_check
+    title: No Evicted pods remain in shop and batch-worker runs 3/3
+    instruction: kubectl get pods -n shop shows Evicted pods; kubectl delete pod --field-selector=status.phase=Failed
+      -n shop Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: No Evicted pods remain in shop and batch-worker runs 3/3
+limitations:
+- 'The node''s disk is modelled as a few named directories with sizes (journal, unused images, archived logs, live
+  container data, OS): df, du, journalctl --vacuum-size, crictl images/rmi --prune and rm -rf act on them over ssh.
+  The kubelet raises DiskPressure above about 85% and clears it below 80%; which pods get evicted first is not modelled
+  (the Evicted pods are already there).'
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small contract per image (listening port, health paths, required
+  environment and files, memory working set). Timings are instant, port-forward is not available (`kubectl top`
+  and the HPA read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'

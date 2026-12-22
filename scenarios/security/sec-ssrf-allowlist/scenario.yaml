@@ -1,0 +1,166 @@
+title: 'Link preview: SSRF allow-list, DNS pinning and redirects'
+slug: sec-ssrf-allowlist
+technology: security
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Link preview: SSRF allow-list, DNS pinning and redirects.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: The link-preview feature fetches any URL, so an attacker made the server call the cloud metadata service.
+  Policy: HTTPS only, hosts on acme-cdn.com and its subdomains only. A name check alone is not enough: a name can
+  resolve to a private address, resolve differently the second time (DNS rebinding), or redirect somewhere internal.
+
+
+  OBJECTIVE: Make a link-preview fetcher safe: URL allow-list, resolved-address checks pinned to the connection,
+  and redirects revalidated hop by hop.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: The network, DNS and the cloud metadata service are a deterministic model passed into your function;
+  nothing is resolved or fetched for real. Real SSRF defences also need network egress rules (a proxy or firewall);
+  the code fix is the application layer only. Your files run in the same sandbox as the coding labs (a container
+  with no network in production, an rlimit-bounded subprocess in development); if it is unavailable the check fails
+  closed instead of passing. Like every coding lab, the hidden cases live in the harness file inside that sandbox,
+  so code that reads its own sandbox could see them: that is cheating, and the grading here is not designed to stop
+  it.'
+objectives:
+- Allow only https URLs on acme-cdn.com and its subdomains
+- Reject private, loopback and link-local resolved addresses
+- Connect to the address you validated (defeat DNS rebinding)
+- Follow redirects manually with a hop limit and the same checks
+initial_state: 'The link-preview feature fetches any URL, so an attacker made the server call the cloud metadata
+  service. Policy: HTTPS only, hosts on acme-cdn.com and its subdomains only. A name check alone is not enough:
+  a name can resolve to a private address, resolve differently the second time (DNS rebinding), or redirect somewhere
+  internal.'
+hints:
+- order: 1
+  cost: 0
+  content: Run the public tests. The first failure is the cloud metadata address.
+- order: 2
+  cost: 10
+  content: 'Parse with urllib.parse.urlsplit and look at hostname and scheme, not at the raw string: ''acme-cdn.com''
+    appears in many hostile URLs.'
+- order: 3
+  cost: 25
+  content: 'A name allow-list is not enough: resolve the host and check every address with ipaddress.ip_address(ip).is_global.'
+- order: 4
+  cost: 40
+  content: http_get accepts ip=...; if you validate an address and then fetch by name, a second DNS answer can differ.
+    Pass the address you checked.
+- order: 5
+  cost: 60
+  content: 'Treat each redirect as a new URL: loop at most a few times, urljoin the Location header against the
+    current URL, and run the full validation again before fetching.'
+summary: 'Make a link-preview fetcher safe: URL allow-list, resolved-address checks pinned to the connection, and
+  redirects revalidated hop by hop.'
+estimated_minutes: 30
+xp_reward: 250
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- secure-coding
+- ssrf
+- dns-rebinding
+- owasp-a10
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- Allow-lists versus deny-lists for outbound fetches
+- DNS rebinding and pinning
+- Redirects as an SSRF bypass
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Link preview: SSRF allow-list, DNS pinning and redirects'
+  description: 'Make a link-preview fetcher safe: URL allow-list, resolved-address checks pinned to the connection,
+    and redirects revalidated hop by hop.'
+  background: 'The link-preview feature fetches any URL, so an attacker made the server call the cloud metadata
+    service. Policy: HTTPS only, hosts on acme-cdn.com and its subdomains only. A name check alone is not enough:
+    a name can resolve to a private address, resolve differently the second time (DNS rebinding), or redirect somewhere
+    internal.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The fetcher still reaches an internal address through a name, an IP spelling, a rebinding host
+      or a redirect, or a normal CDN fetch fails.
+solution:
+  summary: urlsplit + host allow-list, is_global check of resolved addresses, http_get(url, ip=checked_ip), manual
+    redirect loop with revalidation.
+  files_changed: []
+  commands_run:
+  - urlsplit + host allow-list, is_global check of resolved addresses, http_get(url, ip=checked_ip), manual redirect
+    loop with revalidation.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: 'Only HTTPS acme-cdn.com URLs are fetched: schemes, IP literals, look-alike names and user…'
+    instruction: Parse with urllib.parse.urlsplit; compare hostname (not netloc) to 'acme-cdn.com' or '.acme-cdn.com'
+      suffix; require scheme https. Press Check this task when you are done; the check runs your files against the
+      lab's hidden cases.
+    expected_output: 'Only HTTPS acme-cdn.com URLs are fetched: schemes, IP literals, look-alike names and userinfo
+      tricks are refused'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The name's addresses are checked (no private, loopback or link-local) and the checked add…
+    instruction: ipaddress.ip_address(ip).is_global for every address from resolve(); then call http_get(url, ip=<that
+      address>) so a second lookup cannot differ. Press Check this task when you are done; the check runs your files
+      against the lab's hidden cases.
+    expected_output: The name's addresses are checked (no private, loopback or link-local) and the checked address
+      is the one connected to
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Redirects are followed by hand, at most a few hops, and every hop passes the same checks
+    instruction: 'Loop: validate, fetch, if status is 301/302/303/307/308 take Location (urljoin against the current
+      URL) and validate again. Press Check this task when you are done; the check runs your files against the lab''s
+      hidden cases.'
+    expected_output: Redirects are followed by hand, at most a few hops, and every hop passes the same checks
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- The network, DNS and the cloud metadata service are a deterministic model passed into your function; nothing is
+  resolved or fetched for real.
+- Real SSRF defences also need network egress rules (a proxy or firewall); the code fix is the application layer
+  only.
+- 'Your files run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded
+  subprocess in development); if it is unavailable the check fails closed instead of passing. Like every coding
+  lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox could see
+  them: that is cheating, and the grading here is not designed to stop it.'

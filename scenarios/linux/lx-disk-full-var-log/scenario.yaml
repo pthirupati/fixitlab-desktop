@@ -1,0 +1,164 @@
+title: /var Is 100% Full and Deleting Files Did Not Help
+slug: lx-disk-full-var-log
+technology: linux
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: Writes under /var are failing with ''No space left on device''. Someone already removed a
+  big log file but df did not change. Free the space properly, make sure it cannot happen again, and keep the API
+  running.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: df shows /var at 100%; apisvc keeps running; the last cleanup freed nothing.
+
+
+  OBJECTIVE: Find the space hogs, release space held by a deleted-but-open file and put log rotation in place, without
+  touching audit data.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Disk usage is computed from file sizes in the lab filesystem model (4 KiB blocks), not from a real
+  block device. logrotate supports the common directives (daily/weekly/monthly, size, rotate, compress, copytruncate,
+  create, postrotate); mail, olddir and shred are not modelled. lsof is limited to `lsof +L1`, `lsof -p PID` and
+  `lsof FILE`.'
+objectives:
+- Find which directories use the space and which files are held open after deletion
+- Release the space of the deleted-but-open file without losing the service
+- Put a logrotate policy in place for the API logs
+- Leave apisvc running on a fresh live log and keep the audit trail intact
+initial_state: df shows /var at 100%; apisvc keeps running; the last cleanup freed nothing.
+hints:
+- order: 1
+  cost: 0
+  content: '`df -h /var` confirms it. Then `du -xh /var --max-depth=3 | sort -h | tail` lists the biggest directories;
+    compare the sum with what df reports.'
+- order: 2
+  cost: 10
+  content: df counts space that du cannot see when a process still has a deleted file open. `lsof +L1` lists open
+    files with link count zero.
+- order: 3
+  cost: 25
+  content: 'Space of a deleted file is only released when the last holder closes it: restart (or stop) the process
+    that holds it. For a LIVE log that is still being written, truncate it (`truncate -s 0 FILE`) instead of rm,
+    so the process keeps a valid descriptor.'
+- order: 4
+  cost: 40
+  content: Create /etc/logrotate.d/app for /var/log/app/*.log with a schedule or size trigger, `rotate N`, `compress`,
+    `missingok`, `notifempty`. Check it with `logrotate -d /etc/logrotate.d/app` and apply once with `logrotate
+    -f`.
+- order: 5
+  cost: 60
+  content: '`systemctl restart apisvc`, write /etc/logrotate.d/app, `logrotate -f /etc/logrotate.d/app`, then confirm
+    `df -h /var` and `lsof +L1`. Never touch /var/log/audit.'
+summary: Find the space hogs, release space held by a deleted-but-open file and put log rotation in place, without
+  touching audit data.
+estimated_minutes: 30
+xp_reward: 300
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- disk
+- df
+- du
+- lsof
+- logrotate
+- deleted-open-files
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Why df and du disagree
+- Find deleted-but-open files with lsof +L1
+- Truncate vs delete a live log
+- Write and test a logrotate rule
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: /var Is 100% Full and Deleting Files Did Not Help
+  description: Find the space hogs, release space held by a deleted-but-open file and put log rotation in place,
+    without touching audit data.
+  background: df shows /var at 100%; apisvc keeps running; the last cleanup freed nothing.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: 9 GiB live log with no rotation plus a 6.3 GiB deleted file still held open by apisvc. Restart apisvc,
+    add a logrotate rule and rotate the live log; leave /var/log/audit alone.
+  files_changed: []
+  commands_run:
+  - 9 GiB live log with no rotation plus a 6.3 GiB deleted file still held open by apisvc. Restart apisvc, add a
+    logrotate rule and rotate the live log; leave /var/log/audit alone.
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: /var is below 85% used
+    instruction: /var is below 85% used. Work in the terminal, then press Check this task; the check reads the live
+      state of the host.
+    expected_output: /var is below 85% used
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: No deleted-but-open files are holding space
+    instruction: No deleted-but-open files are holding space. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: No deleted-but-open files are holding space
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: A valid logrotate policy covers /var/log/app/*.log (rotate, compress, schedule)
+    instruction: A valid logrotate policy covers /var/log/app/*.log (rotate, compress, schedule). Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: A valid logrotate policy covers /var/log/app/*.log (rotate, compress, schedule)
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: apisvc is running on a fresh live log
+    instruction: apisvc is running on a fresh live log. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: apisvc is running on a fresh live log
+limitations:
+- Disk usage is computed from file sizes in the lab filesystem model (4 KiB blocks), not from a real block device.
+- logrotate supports the common directives (daily/weekly/monthly, size, rotate, compress, copytruncate, create,
+  postrotate); mail, olddir and shred are not modelled.
+- lsof is limited to `lsof +L1`, `lsof -p PID` and `lsof FILE`.

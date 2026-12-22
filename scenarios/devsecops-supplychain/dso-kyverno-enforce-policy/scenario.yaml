@@ -1,0 +1,161 @@
+title: 'Kyverno admission: make the no-latest-tag policy enforce and close its gaps'
+slug: dso-kyverno-enforce-policy
+technology: devsecops-supplychain
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Kyverno admission: make the no-latest-tag policy enforce and close its gaps.
+
+
+  ENVIRONMENT: FixitLab''s DevSecOps workbench: a small repository with a GitHub-Actions-style workflow, scanner
+  configuration and supply-chain policy files in an editor, and a console that runs the pipeline model with deterministic
+  stub scanners. Offline and synthetic: real YAML grammar, real flag semantics, nothing executed for real.
+
+
+  TICKET: The cluster policy that bans mutable image tags is in Audit mode, excludes the production namespace to
+  silence alerts, accepts untagged images (an implicit :latest) and ignores init containers. api:latest still reaches
+  production. Make the policy enforce, exclude only kube-system, deny untagged and :latest images in containers
+  and init containers of every workload kind, and keep version tags and digests working.
+
+
+  OBJECTIVE: Make a Kyverno policy enforce, close the exclude, untagged-image and init-container gaps and keep version
+  tags and digests working.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: The Kyverno model evaluates validate.pattern/anyPattern with `*`, `?*`, `!`, `&`, `|` and the `=()`
+  anchor, match/exclude on kinds and namespaces, and Pod-rule autogeneration for the common controllers; it is not
+  Kyverno (no conditions, preconditions, JMESPath, mutate or generate rules). `admit` is a lab command that simulates
+  the admission webhook; there is no cluster. The pipeline, the scanners, the registries and every package or image
+  are a deterministic synthetic model (real YAML grammar, real flag semantics, no network, nothing executed for
+  real); versions, CVE ids and digests are invented for the lab.'
+objectives:
+- Switch the policy from Audit to Enforce
+- Exclude only kube-system
+- Deny untagged and :latest images but allow version tags and digests
+- Cover init containers and every workload kind
+initial_state: The cluster policy that bans mutable image tags is in Audit mode, excludes the production namespace
+  to silence alerts, accepts untagged images (an implicit :latest) and ignores init containers. api:latest still
+  reaches production. Make the policy enforce, exclude only kube-system, deny untagged and :latest images in containers
+  and init containers of every workload kind, and keep version tags and digests working.
+hints:
+- order: 1
+  cost: 0
+  content: 'Run `admit k8s/`: Audit policies only report. Which resources are admitted that should be denied?'
+- order: 2
+  cost: 10
+  content: 'spec.validationFailureAction: Enforce; in exclude.any[].resources.namespaces keep only kube-system (production
+    must not be excluded).'
+- order: 3
+  cost: 25
+  content: 'The pattern "!*:latest" also accepts an image with no tag at all; a tag must be present: "*:*".'
+- order: 4
+  cost: 40
+  content: 'String patterns combine with ''&'' and ''|'' (''&'' binds tighter): image: "!*:latest & *:* | *@sha256:*"
+    allows tags (not latest) and digests.'
+- order: 5
+  cost: 60
+  content: 'Add a second rule with pattern spec: =(initContainers): - image: "...same pattern..."; Pod rules apply
+    to Deployments, StatefulSets and CronJobs automatically.'
+estimated_minutes: 35
+xp_reward: 290
+summary: Make a Kyverno policy enforce, close the exclude, untagged-image and init-container gaps and keep version
+  tags and digests working.
+tags:
+- devsecops
+- hands-on
+- supply-chain
+- ci-cd
+- kyverno
+- admission-control
+- policy-as-code
+what_you_will_learn:
+- Audit versus Enforce
+- Pattern anchors and wildcards
+- Why init containers need their own rule
+consoles:
+- secops
+dual_terminal: false
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: api:latest in the production namespace is denied by the admission webhook (Enforce, and p…
+    instruction: 'validationFailureAction: Enforce; exclude: namespaces: [kube-system] only. Press Check this task
+      when you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: api:latest in the production namespace is denied by the admission webhook (Enforce, and production
+      is not excluded)
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: An untagged image is denied too, while a version tag (web:2.8.1) and a digest-pinned imag…
+    instruction: 'pattern image: "!*:latest & *:* | *@sha256:*"  (& binds tighter than |). Press Check this task
+      when you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: An untagged image is denied too, while a version tag (web:2.8.1) and a digest-pinned image
+      are admitted
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Init containers are covered, kube-system stays excluded, and unseen workloads in other na…
+    instruction: Add a second rule (or an =(initContainers) pattern) for spec.initContainers with the same image
+      pattern. Press Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: Init containers are covered, kube-system stays excluded, and unseen workloads in other namespaces
+      are denied
+tasks:
+- id: task_1
+  title: 'Kyverno admission: make the no-latest-tag policy enforce and close its gaps'
+  description: Make a Kyverno policy enforce, close the exclude, untagged-image and init-container gaps and keep
+    version tags and digests working.
+  background: The cluster policy that bans mutable image tags is in Audit mode, excludes the production namespace
+    to silence alerts, accepts untagged images (an implicit :latest) and ignores init containers. api:latest still
+    reaches production. Make the policy enforce, exclude only kube-system, deny untagged and :latest images in containers
+    and init containers of every workload kind, and keep version tags and digests working.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A latest or untagged image is still admitted, a legitimate workload is denied, or init containers
+      or other namespaces are not covered.
+solution:
+  summary: 'validationFailureAction: Enforce; exclude namespaces [kube-system]; image pattern "!*:latest & *:* |
+    *@sha256:*" for containers and, in a second rule, =(initContainers).'
+  files_changed: []
+  commands_run:
+  - 'validationFailureAction: Enforce; exclude namespaces [kube-system]; image pattern "!*:latest & *:* | *@sha256:*"
+    for containers and, in a second rule, =(initContainers).'
+  reference_docs: devsecops-supplychain
+limitations:
+- The Kyverno model evaluates validate.pattern/anyPattern with `*`, `?*`, `!`, `&`, `|` and the `=()` anchor, match/exclude
+  on kinds and namespaces, and Pod-rule autogeneration for the common controllers; it is not Kyverno (no conditions,
+  preconditions, JMESPath, mutate or generate rules).
+- '`admit` is a lab command that simulates the admission webhook; there is no cluster.'
+- The pipeline, the scanners, the registries and every package or image are a deterministic synthetic model (real
+  YAML grammar, real flag semantics, no network, nothing executed for real); versions, CVE ids and digests are invented
+  for the lab.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []

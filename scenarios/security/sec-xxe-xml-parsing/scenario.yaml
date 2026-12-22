@@ -1,0 +1,166 @@
+title: 'Finance portal: XML External Entity attacks on three importers'
+slug: sec-xxe-xml-parsing
+technology: security
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Finance portal: XML External Entity attacks on three importers.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: The invoice, settings and partner-feed importers all parse uploaded XML with default parser options. A
+  pen-tester read /etc/passwd and a secrets file through an external entity, made the server call the cloud metadata
+  address, and took the service down with a billion-laughs document. Configure the parser safely (or refuse DOCTYPEs)
+  in every importer without breaking normal documents.
+
+
+  OBJECTIVE: Configure the XML parser safely in three importers so entities cannot read files, reach the network
+  or explode, while normal documents still parse.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: xmlkit is a model of libxml-style options, not a real parser: only SYSTEM/internal general entities,
+  an external DTD URL and nested expansion are modelled. Parameter-entity exfiltration chains are not. The ''disk''
+  is a dictionary and every network fetch is recorded, nothing leaves the sandbox. Your files run in the same sandbox
+  as the coding labs (a container with no network in production, an rlimit-bounded subprocess in development); if
+  it is unavailable the check fails closed instead of passing. Like every coding lab, the hidden cases live in the
+  harness file inside that sandbox, so code that reads its own sandbox could see them: that is cheating, and the
+  grading here is not designed to stop it.'
+objectives:
+- Stop external entities from reading local files
+- Stop entity and DTD fetches from reaching the network
+- Limit entity expansion
+- Keep CDATA, character references and attributes working
+initial_state: The invoice, settings and partner-feed importers all parse uploaded XML with default parser options.
+  A pen-tester read /etc/passwd and a secrets file through an external entity, made the server call the cloud metadata
+  address, and took the service down with a billion-laughs document. Configure the parser safely (or refuse DOCTYPEs)
+  in every importer without breaking normal documents.
+hints:
+- order: 1
+  cost: 0
+  content: 'Read xmlkit_notes.txt: it lists the parser options. Which importers call xmlkit.parse with the defaults?'
+- order: 2
+  cost: 10
+  content: 'All three importers parse untrusted XML. Fix the helper once, or fix each call: a missed importer fails
+    its own case.'
+- order: 3
+  cost: 25
+  content: xmlkit.parse(text, resolve_entities=False) stops file reads but not an external DTD fetch; combine options
+    or choose forbid_dtd=True.
+- order: 4
+  cost: 40
+  content: forbid_dtd=True raises XMLSecurityError for any DOCTYPE, which ends file, network and expansion attacks
+    at once.
+- order: 5
+  cost: 60
+  content: 'def _parse(text): return xmlkit.parse(text, forbid_dtd=True) and use _parse in parse_invoice, parse_settings
+    and parse_feed.'
+summary: Configure the XML parser safely in three importers so entities cannot read files, reach the network or
+  explode, while normal documents still parse.
+estimated_minutes: 30
+xp_reward: 260
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- secure-coding
+- xxe
+- xml
+- owasp-a05
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- How XML entities become file disclosure and SSRF
+- Why DTD processing should be off for untrusted input
+- Billion laughs and expansion limits
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Finance portal: XML External Entity attacks on three importers'
+  description: Configure the XML parser safely in three importers so entities cannot read files, reach the network
+    or explode, while normal documents still parse.
+  background: The invoice, settings and partner-feed importers all parse uploaded XML with default parser options.
+    A pen-tester read /etc/passwd and a secrets file through an external entity, made the server call the cloud
+    metadata address, and took the service down with a billion-laughs document. Configure the parser safely (or
+    refuse DOCTYPEs) in every importer without breaking normal documents.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A document still discloses a file, calls the network or exhausts memory, or a normal document
+      no longer parses.
+solution:
+  summary: xmlkit.parse(text, forbid_dtd=True) (or resolve_entities=False, load_external_dtd=False, allow_network=False,
+    max_entity_expansion=10000) in every importer.
+  files_changed: []
+  commands_run:
+  - xmlkit.parse(text, forbid_dtd=True) (or resolve_entities=False, load_external_dtd=False, allow_network=False,
+    max_entity_expansion=10000) in every importer.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: No importer discloses a local file through an external entity, and ordinary invoices stil…
+    instruction: Pass resolve_entities=False (or forbid_dtd=True) in EVERY xmlkit.parse call; fix the helper once
+      and call it from all three importers. Press Check this task when you are done; the check runs your files against
+      the lab's hidden cases.
+    expected_output: No importer discloses a local file through an external entity, and ordinary invoices still
+      parse
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: No importer makes a network request (entity or external DTD)
+    instruction: load_external_dtd=False and allow_network=False, or forbid_dtd=True so the DOCTYPE never gets processed.
+      Press Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: No importer makes a network request (entity or external DTD)
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Entity expansion bombs are stopped in every importer, while CDATA, character references a…
+    instruction: forbid_dtd=True ends the bomb class entirely; otherwise set max_entity_expansion to a small number
+      such as 10000. Press Check this task when you are done; the check runs your files against the lab's hidden
+      cases.
+    expected_output: Entity expansion bombs are stopped in every importer, while CDATA, character references and
+      normal documents still work
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- 'xmlkit is a model of libxml-style options, not a real parser: only SYSTEM/internal general entities, an external
+  DTD URL and nested expansion are modelled. Parameter-entity exfiltration chains are not.'
+- The 'disk' is a dictionary and every network fetch is recorded, nothing leaves the sandbox.
+- 'Your files run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded
+  subprocess in development); if it is unavailable the check fails closed instead of passing. Like every coding
+  lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox could see
+  them: that is cheating, and the grading here is not designed to stop it.'

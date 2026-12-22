@@ -1,0 +1,161 @@
+title: 'App Gets 403 From Storage: Firewall and Service Endpoint'
+slug: az-storage-firewall
+technology: azure
+category: Troubleshoot
+difficulty: medium
+lab_mode: simulation
+simulation_type: azure
+infrastructure_type: docker
+time_limit: 1200
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The cloud operations team has raised a ticket: App Gets 403 From Storage: Firewall and Service
+  Endpoint.
+
+
+  ENVIRONMENT: FixitLab''s Azure practice subscription: the Azure portal (virtual machines, disks, networking, storage,
+  Key Vault, access control, App Service, Monitor), Cloud Shell with the az CLI, Network Watcher diagnostics, and
+  a lab terminal for the primary VM.
+
+
+  SYMPTOM: vm-app01 (identity mi-app01, already Storage Blob Data Reader on stfixitlabdata) gets 403 AuthorizationFailure.
+  The account''s default action is Deny and its subnet has no service endpoint.
+
+
+  OBJECTIVE: A correct RBAC role is not enough when the storage firewall denies the VM''s subnet. Fix the network
+  path and keep the account closed.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live Azure resource state and every constraint
+  (least privilege kept, nothing deleted, no security control weakened) must hold. The checklist updates as you
+  work and each task can be checked on its own; nothing is checked by a marker file, and the legacy one-click shortcuts
+  do not exist.
+
+
+  LIMITATIONS: A training model of the Azure portal and CLI, never compared with a real subscription: rule and route
+  evaluation covers the cases these labs need, changes apply instantly, and prices and metrics are illustrative.'
+initial_state: vm-app01 (identity mi-app01, already Storage Blob Data Reader on stfixitlabdata) gets 403 AuthorizationFailure.
+  The account's default action is Deny and its subnet has no service endpoint.
+objectives:
+- Test blob access from vm-app01 and read whether the error is network or permission
+- Enable the Microsoft.Storage service endpoint on snet-app
+- Add snet-app to the account's virtual network rules
+- Re-test while the default action stays Deny
+hints:
+- order: 1
+  cost: 0
+  content: Use Test access with the VM as the source. AuthorizationFailure is a network answer; AuthorizationPermissionMismatch
+    would be RBAC.
+- order: 2
+  cost: 10
+  content: The identity already has the right role, so changing roles will not help.
+- order: 3
+  cost: 25
+  content: A virtual network rule matches traffic that arrives through a service endpoint on the subnet.
+- order: 4
+  cost: 40
+  content: The portal and the CLI refuse a network rule for a subnet without the endpoint, so do the endpoint first.
+- order: 5
+  cost: 60
+  content: 'Leave the default action on Deny and do not add a catch-all IP rule: add snet-app, then test again.'
+summary: A correct RBAC role is not enough when the storage firewall denies the VM's subnet. Fix the network path
+  and keep the account closed.
+estimated_minutes: 20
+xp_reward: 170
+prerequisites:
+- Basic networking (ACLs, firewall rule ordering)
+tags:
+- troubleshoot
+- hands-on
+- azure
+- storage
+- networking
+linked_tutorial: azure-cloud-zero-hero
+what_you_will_learn:
+- Network versus authorization failures on storage
+- Service endpoints and virtual network rules
+- Fixing access without opening the firewall
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 LTS
+    hostname: vm-web01
+    ip: 10.10.1.4
+    specs: Standard_B2s (2 vCPU / 4 GiB) behind nsg-web with no inbound rule for TCP/22
+  pre_installed:
+  - azure-portal
+  credentials:
+  - user: admin@fixitlab.onmicrosoft.com
+    password: lab123
+tasks:
+- id: task_1
+  title: 'App Gets 403 From Storage: Firewall and Service Endpoint'
+  description: A correct RBAC role is not enough when the storage firewall denies the VM's subnet. Fix the network
+    path and keep the account closed.
+  background: vm-app01 (identity mi-app01, already Storage Blob Data Reader on stfixitlabdata) gets 403 AuthorizationFailure.
+    The account's default action is Deny and its subnet has no service endpoint.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Access from vm-app01 still fails, or the account was opened to the Internet.
+solution:
+  summary: az network vnet subnet update --vnet-name vnet-prod -n snet-app --service-endpoints Microsoft.Storage;
+    az storage account network-rule add --account-name stfixitlabdata --vnet-name vnet-prod --subnet snet-app.
+  files_changed: []
+  commands_run:
+  - az network vnet subnet update --vnet-name vnet-prod -n snet-app --service-endpoints Microsoft.Storage; az storage
+    account network-rule add --account-name stfixitlabdata --vnet-name vnet-prod --subnet snet-app.
+  reference_docs: azure-cloud-zero-hero
+consoles:
+- azure
+- terminal
+lab_servers:
+- id: vm-web01
+  role: primary
+  hostname: vm-web01
+  persona: azure
+  appears_in:
+  - azure
+  - terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Test blob access from vm-app01 as mi-app01 and read the failure
+    instruction: 'Storage account > Test access: source vm-app01, Microsoft Entra, read. It says the error is network,
+      not permission. Press Check this task when you are done; the check reads the live Azure state.'
+    expected_output: Test blob access from vm-app01 as mi-app01 and read the failure
+  - step: 2
+    task: endpoint
+    command: '# task:endpoint'
+    next_on: task_check
+    title: Enable the Microsoft.Storage service endpoint on subnet snet-app
+    instruction: Virtual network > Subnets > snet-app > Service endpoints (az network vnet subnet update --service-endpoints
+      Microsoft.Storage). Press Check this task when you are done; the check reads the live Azure state.
+    expected_output: Enable the Microsoft.Storage service endpoint on subnet snet-app
+  - step: 3
+    task: vnet-rule
+    command: '# task:vnet-rule'
+    next_on: task_check
+    title: Add snet-app to the storage account's virtual network rules
+    instruction: Storage account > Networking > Add existing virtual network (az storage account network-rule add).
+      The rule needs the endpoint first. Press Check this task when you are done; the check reads the live Azure
+      state.
+    expected_output: Add snet-app to the storage account's virtual network rules
+  - step: 4
+    task: verify
+    command: '# task:verify'
+    next_on: task_check
+    title: Test access again from vm-app01 and see it succeed while the account stays clos…
+    instruction: Run the access test again and leave the default action on Deny. Press Check this task when you
+      are done; the check reads the live Azure state.
+    expected_output: Test access again from vm-app01 and see it succeed while the account stays closed to the Internet
+limitations:
+- 'A training model of the Azure portal and CLI, never compared with a real subscription: rule and route evaluation
+  covers the cases these labs need, changes apply instantly, and prices and metrics are illustrative.'

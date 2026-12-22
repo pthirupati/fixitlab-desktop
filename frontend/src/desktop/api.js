@@ -1,0 +1,66 @@
+import axios from 'axios'
+import { useAuthStore } from '../store/authStore'
+
+// Plain axios (not ../api/client) so these calls can never recurse into the
+// 401-refresh interceptor that itself depends on ensureDesktopSession().
+const http = axios.create({
+  baseURL: '/api/desktop',
+  timeout: 15000,
+  withCredentials: true,
+  headers: { 'X-Requested-With': 'XMLHttpRequest' },
+})
+
+export const desktopApi = {
+  status: () => http.get('/status/').then((r) => r.data),
+  probe: () => http.get('/probe/', { timeout: 30000 }).then((r) => r.data),
+  getSetup: () => http.get('/setup/').then((r) => r.data),
+  saveSetup: (patch) => http.post('/setup/', patch).then((r) => r.data),
+  ollamaStatus: () => http.get('/ollama/status/', { timeout: 20000 }).then((r) => r.data),
+  ollamaInstall: () => http.post('/ollama/install/').then((r) => r.data),
+  ollamaStart: () => http.post('/ollama/start/', null, { timeout: 40000 }).then((r) => r.data),
+  ollamaPull: (model) => http.post('/ollama/pull/', { model }).then((r) => r.data),
+  job: (id) => http.get(`/jobs/${id}/`).then((r) => r.data),
+  updates: () => http.get('/updates/', { timeout: 20000 }).then((r) => r.data),
+  checkUpdates: () => http.post('/updates/', null, { timeout: 30000 }).then((r) => r.data),
+  installPack: (id) => http.post('/updates/install-pack/', { id }).then((r) => r.data),
+  catalog: () => http.get('/catalog/').then((r) => r.data),
+  refreshCatalog: () => http.post('/catalog/').then((r) => r.data),
+}
+
+let sessionPromise = null
+
+/** Sign the SPA in as the single local learner. Single-flight: concurrent 401s share one call. */
+export function ensureDesktopSession() {
+  if (!sessionPromise) {
+    sessionPromise = http
+      .post('/session/')
+      .then(({ data }) => {
+        useAuthStore.getState().setAuth(data.user, data.access, data.refresh)
+        return data
+      })
+      .finally(() => { sessionPromise = null })
+  }
+  return sessionPromise
+}
+
+/** Poll a background job until it finishes. onProgress receives each snapshot. */
+export async function waitForJob(id, onProgress, { intervalMs = 700, signal } = {}) {
+  for (;;) {
+    if (signal?.aborted) throw new Error('cancelled')
+    const job = await desktopApi.job(id)
+    onProgress?.(job)
+    if (job.state === 'done') return job
+    if (job.state === 'error') throw new Error(job.error || 'Failed')
+    await new Promise((r) => setTimeout(r, intervalMs))
+  }
+}
+
+export function openExternal(url) {
+  if (typeof url === 'string' && url.startsWith('https://')) {
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
+}
+
+export function errMsg(e, fallback = 'Something went wrong') {
+  return e?.response?.data?.error || e?.message || fallback
+}

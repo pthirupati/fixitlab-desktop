@@ -1,0 +1,302 @@
+title: A foreign-key migration that cannot lose a single order
+slug: sq-migration-orphans-and-duplicates
+technology: sqlite
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: |-
+  CONTEXT: A foreign-key migration that cannot lose a single order. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  SYMPTOM / STARTING STATE: The legacy shop schema has no constraints. 37 orders point at customers that do not exist (or at nobody), and 20 customers exist twice under the same email. Finance wants the constraints, and wants every cent accounted for.
+
+  OBJECTIVE: Add the missing foreign key and unique email to a legacy schema without losing the orders that violate them.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: SQLite cannot ADD CONSTRAINT or VALIDATE one later; MySQL and PostgreSQL can, the data-repair order is the same.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: quarantine bad rows instead of deleting them'
+initial_state: The legacy shop schema has no constraints. 37 orders point at customers that do not exist (or at
+  nobody), and 20 customers exist twice under the same email. Finance wants the constraints, and wants every cent
+  accounted for. solution.sql contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Count first: how many orders have a customer_id that is NULL or has no matching customers row?
+    How many emails occur more than once? You need those numbers to know the migration did what you meant.'
+- order: 2
+  cost: 10
+  content: APPROACH - Order matters. Preserve the evidence (orphans) before you delete anything, and merge duplicates
+    before you add UNIQUE.
+- order: 3
+  cost: 25
+  content: WHICH TOOL - To repoint orders, look up the lowest customers.id that has the same email as the order's
+    current customer.
+- order: 4
+  cost: 40
+  content: NARROW DOWN - SQLite has no ALTER TABLE ... ADD CONSTRAINT. Create customers_new and orders_new with
+    the constraints, INSERT ... SELECT the surviving rows, DROP the old tables and ALTER ... RENAME the new ones.
+    Do it with PRAGMA foreign_keys = OFF, then turn it back ON.
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - CREATE TABLE orders_quarantine AS SELECT id, customer_id, total_cents, 'customer missing'
+    AS reason FROM orders WHERE customer_id IS NULL OR customer_id NOT IN (SELECT id FROM customers);
+summary: Add the missing foreign key and unique email to a legacy schema without losing the orders that violate
+  them.
+estimated_minutes: 35
+xp_reward: 220
+prerequisites:
+- Basic SQLite SQL literacy
+tags:
+- fix
+- hands-on
+- sqlite
+- migration
+- foreign-key
+- constraints
+- data-quality
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Quarantine bad rows instead of deleting them
+- Merge duplicates and repoint children before adding UNIQUE
+- Rebuild a table to add constraints in SQLite and verify with foreign_key_check
+limitations:
+- SQLite cannot ADD CONSTRAINT or VALIDATE one later; MySQL and PostgreSQL can, the data-repair order is the same.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: A foreign-key migration that cannot lose a single order
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    Write the migration in solution.sql. schema.sql (read-only) is the legacy database: customers(id, email, name) and orders(id, customer_id, total_cents), with no constraints.
+
+    After your script:
+      1. orders.customer_id is NOT NULL and a declared FOREIGN KEY to customers(id); PRAGMA foreign_key_check is empty.
+      2. customers.email is NOT NULL and UNIQUE. Duplicate customers are merged into the one with the LOWEST id and their
+         orders are repointed to it.
+      3. Orders that belong to no customer are NOT deleted: copy them (id, customer_id, total_cents, reason) into a new table
+         orders_quarantine first, then remove them from orders.
+      4. Every other order keeps its id, its total and the same customer EMAIL it had before.
+
+    SQLite cannot add a constraint to an existing table: rebuild it (create new, copy, drop old, rename). Remember that foreign keys are only enforced when PRAGMA foreign_keys is ON for the connection.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT, name TEXT);
+      INSERT INTO customers WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 120)
+      SELECT n, 'user' || (CASE WHEN n <= 100 THEN n ELSE n - 100 END) || '@shop.test', 'Customer ' || n FROM seq;
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, total_cents INTEGER);
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 600)
+      SELECT n,
+             CASE WHEN n % 16 = 0 THEN 900 + n WHEN n % 97 = 0 THEN NULL ELSE 1 + (n * 37) % 120 END,
+             500 + (n * 53) % 4000
+      FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- Legacy tables customers and orders already exist (see schema.sql).
+      -- Plan: quarantine orphans, merge duplicate customers, rebuild both tables with constraints.
+    readonly: false
+  visible_tests:
+  - name: no foreign key violations remain
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('PRAGMA foreign_key_check') == [], rows('PRAGMA foreign_key_check')
+  - name: orders declares a foreign key to customers
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      fk = rows('PRAGMA foreign_key_list(orders)')
+      assert any(r[2] == 'customers' and r[3] == 'customer_id' for r in fk), fk
+  - name: orphan orders are kept in orders_quarantine
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'orders_quarantine' in tables(), tables()
+      assert scalar('SELECT COUNT(*) FROM orders_quarantine') == 43
+  hidden_tests:
+  - name: the quarantine holds exactly the orphan orders
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = [r[0] for r in rows('SELECT id FROM orders_quarantine ORDER BY id')]
+      assert got == [16, 32, 48, 64, 80, 96, 97, 112, 128, 144, 160, 176, 192, 194, 208, 224, 240, 256, 272, 288, 291, 304, 320, 336, 352, 368, 384, 388, 400, 416, 432, 448, 464, 480, 485, 496, 512, 528, 544, 560, 576, 582, 592], got[:5]
+      assert {'id', 'customer_id', 'total_cents', 'reason'} <= set(columns('orders_quarantine')), columns('orders_quarantine')
+  - name: no valid order was lost or changed
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT, name TEXT);\nINSERT INTO customers WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 120)\nSELECT n, 'user' || (CASE WHEN n <= 100 THEN n ELSE n - 100 END) || '@shop.test', 'Customer ' || n FROM seq;\nCREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, total_cents INTEGER);\nINSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 600)\nSELECT n,\n       CASE WHEN n % 16 = 0 THEN 900 + n WHEN n % 97 = 0 THEN NULL ELSE 1 + (n * 37) % 120 END,\n       500 + (n * 53) % 4000\nFROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = {r[0]: (r[1], r[2]) for r in o.execute('SELECT o.id, c.email, o.total_cents FROM orders o JOIN customers c ON c.id = o.customer_id')}
+      got = {r[0]: (r[1], r[2]) for r in rows('SELECT o.id, c.email, o.total_cents FROM orders o JOIN customers c ON c.id = o.customer_id')}
+      assert got == want, (len(got), len(want))
+  - name: money adds up across orders and quarantine
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      total = scalar('SELECT SUM(total_cents) FROM orders') + scalar('SELECT SUM(total_cents) FROM orders_quarantine')
+      assert total == 1491900, total
+  - name: duplicate customers were merged into the lowest id
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM customers') == 100
+      assert sorted(r[0] for r in rows('SELECT id FROM customers')) == list(range(1, 101))
+  - name: a duplicate email is rejected
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO customers(email, name) VALUES ('user5@shop.test', 'dup')")
+  - name: an order for a missing customer is rejected
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('PRAGMA foreign_keys = ON')
+      assert raises('INSERT INTO orders(customer_id, total_cents) VALUES (424242, 1)')
+      assert raises('INSERT INTO orders(customer_id, total_cents) VALUES (NULL, 1)')
+  - name: a customer needs an email
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO customers(email, name) VALUES (NULL, 'x')")
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  PRAGMA foreign_keys = OFF;
+
+  -- 1. Keep what cannot be attached to a customer.
+  CREATE TABLE orders_quarantine AS
+    SELECT id, customer_id, total_cents, 'customer missing' AS reason
+    FROM orders
+    WHERE customer_id IS NULL OR customer_id NOT IN (SELECT id FROM customers);
+  DELETE FROM orders WHERE id IN (SELECT id FROM orders_quarantine);
+
+  -- 2. Merge duplicate customers into the lowest id per email, repointing their orders.
+  UPDATE orders SET customer_id = (
+    SELECT MIN(c2.id) FROM customers c2
+    WHERE c2.email = (SELECT c1.email FROM customers c1 WHERE c1.id = orders.customer_id));
+  DELETE FROM customers WHERE id NOT IN (SELECT MIN(id) FROM customers GROUP BY email);
+
+  -- 3. Rebuild both tables with the constraints.
+  CREATE TABLE customers_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT);
+  INSERT INTO customers_new SELECT id, email, name FROM customers;
+  DROP TABLE customers;
+  ALTER TABLE customers_new RENAME TO customers;
+
+  CREATE TABLE orders_new (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    total_cents INTEGER NOT NULL);
+  INSERT INTO orders_new SELECT id, customer_id, total_cents FROM orders;
+  DROP TABLE orders;
+  ALTER TABLE orders_new RENAME TO orders;
+
+  PRAGMA foreign_keys = ON;

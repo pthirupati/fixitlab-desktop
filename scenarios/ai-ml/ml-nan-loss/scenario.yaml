@@ -1,0 +1,596 @@
+title: A training run that diverges to NaN
+slug: ml-nan-loss
+technology: ai-ml
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 2400
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: A training run that diverges to NaN. A team that ships ML and LLM features has raised a ticket
+  and the engineer on call (you) fixes it in the Python editor.
+
+
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs
+  (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD
+  marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part
+  changes nothing.
+
+
+  SYMPTOM / STARTING STATE: Nightly training logs loss=nan from epoch 3 and the model never leaves its initial weights.
+
+
+  OBJECTIVE: The trainer (in the lab world below) is fine. The inputs to it are not. Find every cause and fix it
+  in solution.py:
+
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt
+  in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
+
+
+  VERIFY: Check Solution runs every visible and hidden test against what your code or prompt actually produces.
+  Any correct solution passes; the grader checks outputs, not wording.
+
+
+  LIMITATIONS: The trainer is a small full-batch logistic regression, not a deep-learning framework; the failure
+  mechanisms are the real ones. Data is synthetic.
+
+  '
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: Nightly training logs loss=nan from epoch 3 and the model never leaves its initial weights. solution.py
+  is runnable; the tests fail until you fix it.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT — Run it. The raw run crashes instead of producing NaN, and the cleaned one still ends as NaN.
+    They are different failures: investigate one at a time.'
+- order: 2
+  cost: 10
+  content: 'APPROACH — Training diverges for three independent reasons: bad values in the data (NaN/inf/None/text/labels
+    outside 0 and 1), features on scales that differ by 10,000x, and step sizes/log arguments that are not safe.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — Inspect the rows the trainer would choke on, then the min/max of each column. Income is
+    in the tens of thousands and visits is under 50: one learning rate cannot suit both until they share a scale.'
+- order: 4
+  cost: 40
+  content: NARROW DOWN — A gradient step that is too long overshoots, exp() overflows to a NaN, and log(0) gives
+    -inf. Standardise the inputs, lower the learning rate, and clip the probability with a tiny eps before taking
+    log.
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — clean_rows: isinstance(v, (int, float)) and math.isfinite(v) for each feature, label
+    in (0, 1). scale_features: (v - mean) / std per column. make_config: lr around 0.1-1, 100+ epochs, eps like
+    1e-12.'
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: "The trainer (in the lab world below) is fine. The inputs to it are not. Find every cause and fix\
+    \ it in solution.py:\n  clean_rows(rows): keep only rows whose three features are finite numbers and whose label\
+    \ is 0 or 1 (original order; new list; no mutation). 8 of the 300 rows are corrupt.\n  scale_features(rows):\
+    \ standardise the features (population std; constant column -> 0.0) into NEW row dicts.\n  make_config(): a\
+    \ learning rate that converges, epochs in 1..500 and an eps that keeps log() finite.\nSuccess = every epoch's\
+    \ loss is finite, the loss falls clearly, and the trained model is accurate. Run shows both runs; Check Solution\
+    \ grades them.\nClick Run to try it, then Check Solution to grade.\n"
+  files:
+  - path: solution.py
+    content: "\"\"\"Nightly training run reports loss=nan from epoch 3. Make it train.\n\nThree things are wrong\
+      \ and you have to find all of them: look at the data, at the feature scales and at the config.\n\"\"\"\nimport\
+      \ math\n\nFEATS = [\"age\", \"income\", \"visits\"]\n\n\ndef clean_rows(rows):\n    \"\"\"Return a NEW list\
+      \ with every row that is usable for training, in the original order: all three features are\n    finite numbers\
+      \ (not None, NaN, inf or text) and the label `bought` is 0 or 1. Do not modify the input.\"\"\"\n    return\
+      \ list(rows)\n\n\ndef scale_features(rows):\n    \"\"\"Return NEW row dicts with the three features standardised\
+      \ ((v - mean) / std, population std; a constant column\n    becomes 0.0) using the statistics of `rows`. `id`\
+      \ and `bought` are copied unchanged. Do not modify the input.\"\"\"\n    return [dict(r) for r in rows]\n\n\
+      \ndef make_config():\n    \"\"\"Training hyper-parameters: lr (learning rate), epochs (1..500) and eps (probability\
+      \ clip for log()).\"\"\"\n    return {\"lr\": 30.0, \"epochs\": 200, \"eps\": 0.0}\n\n\n# ==========================================================================\n\
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)\n# ==========================================================================\n\
+      class LCG:\n    \"\"\"Tiny deterministic generator (same numbers on every machine; no `random` module state).\"\
+      \"\"\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n\
+      \        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def\
+      \ shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n   \
+      \         j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return\
+      \ items\n\nimport math\n\nFEATS = [\"age\", \"income\", \"visits\"]\n\n\ndef make_raw():\n    \"\"\"300 customers;\
+      \ 8 rows are corrupt (None / NaN / inf / 'n/a' in a feature, or a label that is not 0 or 1).\"\"\"\n    g\
+      \ = LCG(31)\n    rows = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000\
+      \ + g.rand() * 140000, g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 +\
+      \ 1.2 * (visits - 25) / 14 + (g.rand() - 0.5) * 3\n        rows.append({\"id\": i, \"age\": round(age, 2),\
+      \ \"income\": round(income, 2), \"visits\": round(visits, 2),\n                     \"bought\": 1 if z > 0\
+      \ else 0})\n    for i, bad in ((11, None), (29, float(\"nan\")), (64, float(\"inf\")), (90, \"n/a\"), (133,\
+      \ float(\"-inf\")),\n                   (170, None), (222, float(\"nan\"))):\n        rows[i][\"income\" if\
+      \ i % 2 else \"age\"] = bad\n    rows[250][\"bought\"] = 2\n    return rows\n\n\ndef _sigmoid(z):\n    try:\n\
+      \        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return float(\"nan\")     \
+      \     # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    \"\"\"\
+      Full-batch logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n\
+      \    predicted probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}.\"\"\"\n    lr,\
+      \ epochs, eps = float(config[\"lr\"]), int(config[\"epochs\"]), float(config[\"eps\"])\n    if not 1 <= epochs\
+      \ <= 500:\n        raise ValueError(\"epochs must be between 1 and 500\")\n    w, b = [0.0] * len(FEATS),\
+      \ 0.0\n    history = []\n    n = len(rows)\n    for _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS),\
+      \ 0.0, 0.0\n        for r in rows:\n            x = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi\
+      \ * xi for wi, xi in zip(w, x)) + b)\n            q = min(max(p, eps), 1 - eps)\n            try:\n      \
+      \          loss += -(r[\"bought\"] * math.log(q) + (1 - r[\"bought\"]) * math.log(1 - q))\n            except\
+      \ ValueError:\n                loss += float(\"inf\")\n            err = p - r[\"bought\"]\n            for\
+      \ j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb += err\n        history.append(loss\
+      \ / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b -= lr * gb / n\n    return {\"\
+      w\": w, \"b\": b, \"loss_history\": history}\n\n\ndef accuracy(model, rows):\n    hits = 0\n    for r in rows:\n\
+      \        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model[\"w\"], FEATS)) + model[\"b\"])\n        hits +=\
+      \ (1 if p >= 0.5 else 0) == r[\"bought\"]\n    return hits / len(rows)\n\n\nif __name__ == \"__main__\":\n\
+      \    raw = make_raw()\n    for label, rows in ((\"raw data\", raw), (\"your cleaned + scaled data\", scale_features(clean_rows(raw)))):\n\
+      \        try:\n            h = train(rows, make_config())[\"loss_history\"]\n            print(\"%-28s epochs=%d\
+      \ first=%s last=%s\" % (label, len(h), round(h[0], 4), round(h[-1], 4)))\n        except Exception as exc:\n\
+      \            print(\"%-28s crashed: %s\" % (label, exc))\n"
+    readonly: false
+  visible_tests:
+  - name: clean_rows removes the corrupt rows and keeps the rest
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport
+      math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt
+      (None / NaN / inf / \''n/a\'' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows
+      = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000,
+      g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) /
+      14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2),
+      "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None),
+      (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None),
+      (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return
+      rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return
+      float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch
+      logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted
+      probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]),
+      int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs
+      must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for
+      _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x
+      = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q
+      = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 -
+      r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err
+      = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb
+      += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b
+      -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits
+      = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits
+      += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n'', W.__dict__)
+
+      raw = W.make_raw()
+
+      kept = clean_rows(raw)
+
+      assert len(kept) == 292, len(kept)
+
+      '
+  - name: training on your pipeline gives a finite loss
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport
+      math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt
+      (None / NaN / inf / \''n/a\'' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows
+      = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000,
+      g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) /
+      14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2),
+      "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None),
+      (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None),
+      (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return
+      rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return
+      float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch
+      logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted
+      probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]),
+      int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs
+      must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for
+      _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x
+      = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q
+      = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 -
+      r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err
+      = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb
+      += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b
+      -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits
+      = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits
+      += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n'', W.__dict__)
+
+      import math
+
+      rows = scale_features(clean_rows(W.make_raw()))
+
+      h = W.train(rows, make_config())["loss_history"]
+
+      assert all(math.isfinite(v) for v in h), "loss went non-finite at epoch %d" % next(i for i, v in enumerate(h)
+      if not math.isfinite(v))
+
+      '
+  hidden_tests:
+  - name: exactly the valid rows survive, in order, without mutating the input
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport
+      math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt
+      (None / NaN / inf / \''n/a\'' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows
+      = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000,
+      g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) /
+      14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2),
+      "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None),
+      (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None),
+      (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return
+      rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return
+      float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch
+      logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted
+      probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]),
+      int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs
+      must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for
+      _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x
+      = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q
+      = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 -
+      r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err
+      = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb
+      += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b
+      -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits
+      = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits
+      += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n\n'', W.__dict__)
+
+      import copy, math
+
+      raw = W.make_raw()
+
+      snap = copy.deepcopy(raw)
+
+      kept = clean_rows(raw)
+
+      ok = [r for r in raw if r["bought"] in (0, 1) and all(isinstance(r[f], float) and math.isfinite(r[f]) for
+      f in W.FEATS)]
+
+      assert [r["id"] for r in kept] == [r["id"] for r in ok], "wrong rows kept"
+
+      assert len(raw) == len(snap) == 300, "input list was modified"
+
+      assert math.isnan(raw[29]["income"]) and raw[11]["income"] is None, "input rows were modified"
+
+      '
+  - name: scale_features standardises each column and leaves id and label alone
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('class LCG:\\n    \"\"\"Tiny deterministic\
+      \ generator (same numbers on every machine; no `random` module state).\"\"\"\\n    def __init__(self, seed):\\\
+      n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\\n    def rand(self):\\n        self.s = (1103515245\
+      \ * self.s + 12345) & 0x7FFFFFFF\\n        return self.s / 2147483648.0\\n    def shuffle(self, items):\\\
+      n        items = list(items)\\n        for i in range(len(items) - 1, 0, -1):\\n            j = int(self.rand()\
+      \ * (i + 1))\\n            items[i], items[j] = items[j], items[i]\\n        return items\\n\\nimport math\\\
+      n\\nFEATS = [\"age\", \"income\", \"visits\"]\\n\\n\\ndef make_raw():\\n    \"\"\"300 customers; 8 rows are\
+      \ corrupt (None / NaN / inf / \\'n/a\\' in a feature, or a label that is not 0 or 1).\"\"\"\\n    g = LCG(31)\\\
+      n    rows = []\\n    for i in range(300):\\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand()\
+      \ * 140000, g.rand() * 50\\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits\
+      \ - 25) / 14 + (g.rand() - 0.5) * 3\\n        rows.append({\"id\": i, \"age\": round(age, 2), \"income\":\
+      \ round(income, 2), \"visits\": round(visits, 2),\\n                     \"bought\": 1 if z > 0 else 0})\\\
+      n    for i, bad in ((11, None), (29, float(\"nan\")), (64, float(\"inf\")), (90, \"n/a\"), (133, float(\"\
+      -inf\")),\\n                   (170, None), (222, float(\"nan\"))):\\n        rows[i][\"income\" if i % 2\
+      \ else \"age\"] = bad\\n    rows[250][\"bought\"] = 2\\n    return rows\\n\\n\\ndef _sigmoid(z):\\n    try:\\\
+      n        return 1.0 / (1.0 + math.exp(-z))\\n    except OverflowError:\\n        return float(\"nan\")   \
+      \       # what a naive framework kernel does when exp() overflows\\n\\n\\ndef train(rows, config):\\n    \"\
+      \"\"Full-batch logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\\\
+      n    predicted probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}.\"\"\"\\n    lr,\
+      \ epochs, eps = float(config[\"lr\"]), int(config[\"epochs\"]), float(config[\"eps\"])\\n    if not 1 <= epochs\
+      \ <= 500:\\n        raise ValueError(\"epochs must be between 1 and 500\")\\n    w, b = [0.0] * len(FEATS),\
+      \ 0.0\\n    history = []\\n    n = len(rows)\\n    for _ in range(epochs):\\n        gw, gb, loss = [0.0]\
+      \ * len(FEATS), 0.0, 0.0\\n        for r in rows:\\n            x = [r[f] for f in FEATS]\\n            p\
+      \ = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\\n            q = min(max(p, eps), 1 - eps)\\n    \
+      \        try:\\n                loss += -(r[\"bought\"] * math.log(q) + (1 - r[\"bought\"]) * math.log(1 -\
+      \ q))\\n            except ValueError:\\n                loss += float(\"inf\")\\n            err = p - r[\"\
+      bought\"]\\n            for j in range(len(FEATS)):\\n                gw[j] += err * x[j]\\n            gb\
+      \ += err\\n        history.append(loss / n)\\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\\n \
+      \       b -= lr * gb / n\\n    return {\"w\": w, \"b\": b, \"loss_history\": history}\\n\\n\\ndef accuracy(model,\
+      \ rows):\\n    hits = 0\\n    for r in rows:\\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model[\"\
+      w\"], FEATS)) + model[\"b\"])\\n        hits += (1 if p >= 0.5 else 0) == r[\"bought\"]\\n    return hits\
+      \ / len(rows)\\n\\n', W.__dict__)\nrows = clean_rows(W.make_raw())\nout = scale_features(rows)\nassert len(out)\
+      \ == len(rows)\nfor f in W.FEATS:\n    v = [r[f] for r in out]\n    m = sum(v) / len(v)\n    s = (sum((x -\
+      \ m) ** 2 for x in v) / len(v)) ** 0.5\n    assert abs(m) < 1e-9 and abs(s - 1) < 1e-9, (f, m, s)\nassert\
+      \ [r[\"id\"] for r in out] == [r[\"id\"] for r in rows] and [r[\"bought\"] for r in out] == [r[\"bought\"\
+      ] for r in rows]\n"
+  - name: scale_features returns new dicts and handles a constant column
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport
+      math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt
+      (None / NaN / inf / \''n/a\'' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows
+      = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000,
+      g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) /
+      14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2),
+      "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None),
+      (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None),
+      (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return
+      rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return
+      float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch
+      logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted
+      probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]),
+      int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs
+      must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for
+      _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x
+      = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q
+      = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 -
+      r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err
+      = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb
+      += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b
+      -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits
+      = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits
+      += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n\n'', W.__dict__)
+
+      rows = [{"id": i, "age": 30.0, "income": 1000.0 + i, "visits": 5.0, "bought": i % 2} for i in range(6)]
+
+      out = scale_features(rows)
+
+      assert rows[0]["income"] == 1000.0 and out[0] is not rows[0]
+
+      assert all(r["age"] == 0.0 and r["visits"] == 0.0 for r in out)
+
+      '
+  - name: every epoch has a finite loss and nothing explodes
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport
+      math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt
+      (None / NaN / inf / \''n/a\'' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows
+      = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000,
+      g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) /
+      14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2),
+      "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None),
+      (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None),
+      (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return
+      rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return
+      float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch
+      logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted
+      probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]),
+      int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs
+      must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for
+      _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x
+      = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q
+      = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 -
+      r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err
+      = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb
+      += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b
+      -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits
+      = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits
+      += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n\n'', W.__dict__)
+
+      import math
+
+      rows = scale_features(clean_rows(W.make_raw()))
+
+      h = W.train(rows, make_config())["loss_history"]
+
+      assert all(math.isfinite(v) for v in h)
+
+      assert max(h) < 1.0, "loss spiked to %.2f: the learning rate is too high" % max(h)
+
+      '
+  - name: the loss falls clearly and the model is accurate
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport
+      math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt
+      (None / NaN / inf / \''n/a\'' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows
+      = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000,
+      g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) /
+      14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2),
+      "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None),
+      (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None),
+      (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return
+      rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return
+      float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch
+      logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted
+      probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]),
+      int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs
+      must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for
+      _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x
+      = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q
+      = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 -
+      r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err
+      = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb
+      += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b
+      -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits
+      = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits
+      += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n\n'', W.__dict__)
+
+      rows = scale_features(clean_rows(W.make_raw()))
+
+      m = W.train(rows, make_config())
+
+      h = m["loss_history"]
+
+      assert h[-1] < 0.5 * h[0], (h[0], h[-1])
+
+      assert h[-1] < 0.35, h[-1]
+
+      assert W.accuracy(m, rows) > 0.88, W.accuracy(m, rows)
+
+      '
+  - name: the config is legal, trains for real and clips the probabilities
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport
+      math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt
+      (None / NaN / inf / \''n/a\'' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows
+      = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000,
+      g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) /
+      14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2),
+      "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None),
+      (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None),
+      (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return
+      rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return
+      float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch
+      logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted
+      probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]),
+      int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs
+      must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for
+      _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x
+      = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q
+      = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 -
+      r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err
+      = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb
+      += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b
+      -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits
+      = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits
+      += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n\n'', W.__dict__)
+
+      c = make_config()
+
+      assert set(c) >= {"lr", "epochs", "eps"}
+
+      assert 0 < c["lr"] <= 5, c["lr"]
+
+      assert 20 <= c["epochs"] <= 500, c["epochs"]
+
+      assert 0 < c["eps"] < 1e-3, c["eps"]
+
+      '
+  - name: 'a good config on UNSCALED data still fails: scaling is not optional'
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport
+      math\n\nFEATS = ["age", "income", "visits"]\n\n\ndef make_raw():\n    """300 customers; 8 rows are corrupt
+      (None / NaN / inf / \''n/a\'' in a feature, or a label that is not 0 or 1)."""\n    g = LCG(31)\n    rows
+      = []\n    for i in range(300):\n        age, income, visits = 18 + g.rand() * 52, 20000 + g.rand() * 140000,
+      g.rand() * 50\n        z = 2.2 * (age - 44) / 15 + 1.6 * (income - 90000) / 40000 + 1.2 * (visits - 25) /
+      14 + (g.rand() - 0.5) * 3\n        rows.append({"id": i, "age": round(age, 2), "income": round(income, 2),
+      "visits": round(visits, 2),\n                     "bought": 1 if z > 0 else 0})\n    for i, bad in ((11, None),
+      (29, float("nan")), (64, float("inf")), (90, "n/a"), (133, float("-inf")),\n                   (170, None),
+      (222, float("nan"))):\n        rows[i]["income" if i % 2 else "age"] = bad\n    rows[250]["bought"] = 2\n    return
+      rows\n\n\ndef _sigmoid(z):\n    try:\n        return 1.0 / (1.0 + math.exp(-z))\n    except OverflowError:\n        return
+      float("nan")          # what a naive framework kernel does when exp() overflows\n\n\ndef train(rows, config):\n    """Full-batch
+      logistic regression by gradient descent. config = {lr, epochs (1..500), eps}; `eps` clips the\n    predicted
+      probability into [eps, 1 - eps] before the log. Returns {w, b, loss_history}."""\n    lr, epochs, eps = float(config["lr"]),
+      int(config["epochs"]), float(config["eps"])\n    if not 1 <= epochs <= 500:\n        raise ValueError("epochs
+      must be between 1 and 500")\n    w, b = [0.0] * len(FEATS), 0.0\n    history = []\n    n = len(rows)\n    for
+      _ in range(epochs):\n        gw, gb, loss = [0.0] * len(FEATS), 0.0, 0.0\n        for r in rows:\n            x
+      = [r[f] for f in FEATS]\n            p = _sigmoid(sum(wi * xi for wi, xi in zip(w, x)) + b)\n            q
+      = min(max(p, eps), 1 - eps)\n            try:\n                loss += -(r["bought"] * math.log(q) + (1 -
+      r["bought"]) * math.log(1 - q))\n            except ValueError:\n                loss += float("inf")\n            err
+      = p - r["bought"]\n            for j in range(len(FEATS)):\n                gw[j] += err * x[j]\n            gb
+      += err\n        history.append(loss / n)\n        w = [wi - lr * gj / n for wi, gj in zip(w, gw)]\n        b
+      -= lr * gb / n\n    return {"w": w, "b": b, "loss_history": history}\n\n\ndef accuracy(model, rows):\n    hits
+      = 0\n    for r in rows:\n        p = _sigmoid(sum(wi * r[f] for wi, f in zip(model["w"], FEATS)) + model["b"])\n        hits
+      += (1 if p >= 0.5 else 0) == r["bought"]\n    return hits / len(rows)\n\n'', W.__dict__)
+
+      import math
+
+      rows = clean_rows(W.make_raw())
+
+      h = W.train(rows, {"lr": 0.5, "epochs": 150, "eps": 1e-12})["loss_history"]
+
+      assert (not all(math.isfinite(v) for v in h)) or h[-1] > 0.45, "world sanity: unscaled features must not train
+      well"
+
+      assert make_config()["lr"] > 0
+
+      '
+  timeout: 12
+summary: 'Debug a logistic-regression run whose loss turns to NaN: corrupt rows, features on wildly different scales,
+  an oversized learning rate and a log(0) with no clipping.'
+estimated_minutes: 30
+xp_reward: 200
+prerequisites:
+- Basic Python
+tags:
+- ai-ml
+- hands-on
+- graded-by-execution
+linked_tutorial: ai-infrastructure-zero-hero
+what_you_will_learn:
+- Validating training data before fitting
+- Why feature scale controls the usable learning rate
+- 'Numerical safety: probability clipping and overflow'
+- Reading a loss history to tell divergence from slow learning
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Python editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: A training run that diverges to NaN
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+solution_explanation: "NaN loss is a symptom with three common causes. (1) Data: a single NaN/inf row poisons every\
+  \ gradient. (2) Scale: unstandardised features make the loss surface so steep that any usable learning rate overshoots.\
+  \ (3) Numerics: exp() overflow and log(0) need a smaller step and a probability clip. Fix inputs first, then the\
+  \ optimiser.\n\nOne correct solution (others pass too; the grader tests behaviour):\n\n\"\"\"Nightly training\
+  \ run reports loss=nan from epoch 3. Make it train.\n\nThree things are wrong and you have to find all of them:\
+  \ look at the data, at the feature scales and at the config.\n\"\"\"\nimport math\n\nFEATS = [\"age\", \"income\"\
+  , \"visits\"]\n\n\ndef clean_rows(rows):\n    \"\"\"Return a NEW list with every row that is usable for training,\
+  \ in the original order: all three features are\n    finite numbers (not None, NaN, inf or text) and the label\
+  \ `bought` is 0 or 1. Do not modify the input.\"\"\"\n    good = []\n    for r in rows:\n        ok = r.get(\"\
+  bought\") in (0, 1) and not isinstance(r.get(\"bought\"), bool)\n        for f in FEATS:\n            v = r.get(f)\n\
+  \            ok = ok and isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)\n      \
+  \  if ok:\n            good.append(r)\n    return good\n\n\ndef scale_features(rows):\n    \"\"\"Return NEW row\
+  \ dicts with the three features standardised ((v - mean) / std, population std; a constant column\n    becomes\
+  \ 0.0) using the statistics of `rows`. `id` and `bought` are copied unchanged. Do not modify the input.\"\"\"\n\
+  \    out = [dict(r) for r in rows]\n    for f in FEATS:\n        vals = [r[f] for r in rows]\n        mean = sum(vals)\
+  \ / len(vals)\n        std = (sum((v - mean) ** 2 for v in vals) / len(vals)) ** 0.5\n        for r in out:\n\
+  \            r[f] = (r[f] - mean) / std if std else 0.0\n    return out\n\n\ndef make_config():\n    \"\"\"Training\
+  \ hyper-parameters: lr (learning rate), epochs (1..500) and eps (probability clip for log()).\"\"\"\n    return\
+  \ {\"lr\": 0.5, \"epochs\": 150, \"eps\": 1e-12}\n"
+solution:
+  summary: Fix the code or prompt so every visible and hidden test passes.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero

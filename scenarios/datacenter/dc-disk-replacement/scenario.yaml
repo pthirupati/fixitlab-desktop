@@ -1,0 +1,176 @@
+title: 'db-prod-01: DATA Volume Degraded After a Disk Failure'
+slug: dc-disk-replacement
+technology: datacenter
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: datacenter
+infrastructure_type: docker
+time_limit: 900
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The data-centre operations team has raised a ticket: db-prod-01: DATA Volume Degraded After
+  a Disk Failure.
+
+
+  ENVIRONMENT: FixitLab''s DCIM floor console: Data Hall A with racks R01 to R03 (web-prod-01/02 in R01, db-prod-01
+  in R02, gpu-node-01 in R03), rack PDUs on two feeds, CRAC cooling units, the MDF with core switches, and the BMC
+  of every server.
+
+
+  SYMPTOM: db-prod-01 (R02-U10) is up and serving, but its DATA volume VD1 (RAID5) is degraded: drive PD3 failed
+  with an uncorrectable media error. Two unconfigured good drives, PD5 and PD6, sit in the chassis and no hot spare
+  is defined. The OS volume is healthy.
+
+
+  OBJECTIVE: Restore redundancy to the degraded DATA volume on db-prod-01 by rebuilding onto a spare drive, while
+  the database keeps running.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live facility state and every constraint
+  (no other equipment powered down or disturbed) must hold. The checklist updates as you work and each task can
+  be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of a data-centre floor, not measurements from real hardware: it was never compared
+  with a real facility, and timings are seconds, not minutes.'
+initial_state: 'db-prod-01 (R02-U10) is up and serving, but its DATA volume VD1 (RAID5) is degraded: drive PD3 failed
+  with an uncorrectable media error. Two unconfigured good drives, PD5 and PD6, sit in the chassis and no hot spare
+  is defined. The OS volume is healthy.'
+objectives:
+- Open the RAID tab of db-prod-01 and identify the failed member and the degraded volume
+- Define a hot spare from an unconfigured good drive
+- Rebuild VD1 onto the spare and watch it return to optimal
+- Restore spare coverage so a second failure is also protected
+- Keep the server running and leave VD0 and the data untouched
+hints:
+- order: 1
+  cost: 0
+  content: 'The drive list and the volume cards in the RAID tab tell the whole story: which member is dead, and
+    which drives are not part of any volume.'
+- order: 2
+  cost: 10
+  content: A RAID5 set that lost a member runs without redundancy. Redundancy returns only when a replacement member
+    has been rebuilt.
+- order: 3
+  cost: 25
+  content: A drive that is not a member of any volume can be dedicated as a hot spare; the volume then has something
+    to rebuild onto.
+- order: 4
+  cost: 40
+  content: Make PD5 or PD6 a hot spare first. Starting a rebuild with no spare would only put the failed drive back
+    in the model, which does not count.
+- order: 5
+  cost: 60
+  content: After the spare exists, press the rebuild button on VD1 and leave the tab open; the rebuild advances
+    with the live scrape. When it completes, the spare is used up, so give the other free drive the hot spare role.
+summary: Restore redundancy to the degraded DATA volume on db-prod-01 by rebuilding onto a spare drive, while the
+  database keeps running.
+estimated_minutes: 15
+xp_reward: 140
+prerequisites:
+- Basic hardware troubleshooting concepts
+tags:
+- fix
+- hands-on
+- datacenter
+- hardware
+- physical
+- raid
+- storage
+linked_tutorial: bare-metal-datacenter-zero-hero
+what_you_will_learn:
+- 'Reading a degraded RAID5 set: failed member, volume state, spare coverage'
+- Hot spares and online rebuilds without a server outage
+- Why a spare must be replenished after it is consumed
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Physical Data Center (DCIM) environment
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - dcim-floor-console
+  credentials:
+  - user: tech
+    password: lab123
+tasks:
+- id: task_1
+  title: 'db-prod-01: DATA Volume Degraded After a Disk Failure'
+  description: Restore redundancy to the degraded DATA volume on db-prod-01 by rebuilding onto a spare drive, while
+    the database keeps running.
+  background: 'db-prod-01 (R02-U10) is up and serving, but its DATA volume VD1 (RAID5) is degraded: drive PD3 failed
+    with an uncorrectable media error. Two unconfigured good drives, PD5 and PD6, sit in the chassis and no hot
+    spare is defined. The OS volume is healthy.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: VD1 is not optimal on healthy members, no hot spare is protecting it, the server was power-cycled,
+      or another volume was altered.
+solution:
+  summary: 'RAID tab: Hot spare on PD5, Rebuild on VD1, wait until VD1 is optimal, then Hot spare on PD6. No power
+    operations, no volume deletes.'
+  files_changed: []
+  commands_run:
+  - 'RAID tab: Hot spare on PD5, Rebuild on VD1, wait until VD1 is optimal, then Hot spare on PD6. No power operations,
+    no volume deletes.'
+  reference_docs: datacenter-fundamentals
+consoles:
+- datacenter
+- terminal
+- bmc
+lab_servers:
+- id: srv-r02-u10
+  role: primary
+  hostname: db-prod-01
+  persona: baremetal
+  physical_location:
+    room: Data Hall A
+    rack: R02
+    u_position: 10
+  appears_in:
+  - datacenter
+  - terminal
+  - bmc
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: spare
+    command: '# task:spare'
+    next_on: task_check
+    title: 'Give VD1 a replacement drive: make PD5 or PD6 a hot spare'
+    instruction: Select db-prod-01, open the RAID tab and press Hot spare on an unconfigured good drive that is
+      not a member of any volume. Press Check this task when you are done; the check reads the live facility state.
+    expected_output: 'Give VD1 a replacement drive: make PD5 or PD6 a hot spare'
+  - step: 2
+    task: rebuild
+    command: '# task:rebuild'
+    next_on: task_check
+    title: Start the rebuild of VD1 onto the spare
+    instruction: 'RAID tab: on the DATA volume press Rebuild / promote hotspare. The failed member PD3 is swapped
+      for the spare. Press Check this task when you are done; the check reads the live facility state.'
+    expected_output: Start the rebuild of VD1 onto the spare
+  - step: 3
+    task: optimal
+    command: '# task:optimal'
+    next_on: task_check
+    title: 'Let the rebuild finish: VD1 optimal on healthy members'
+    instruction: Keep the RAID tab open; the rebuild advances on the live scrape. VD1 must read optimal with every
+      member online. Press Check this task when you are done; the check reads the live facility state.
+    expected_output: 'Let the rebuild finish: VD1 optimal on healthy members'
+  - step: 4
+    task: coverage
+    command: '# task:coverage'
+    next_on: task_check
+    title: Restore spare coverage with another hot spare
+    instruction: The first spare is now an array member. Press Hot spare on the other unconfigured good drive. Press
+      Check this task when you are done; the check reads the live facility state.
+    expected_output: Restore spare coverage with another hot spare
+limitations:
+- 'A training model of a data-centre floor, not measurements from real hardware: it was never compared with a real
+  facility, and timings are seconds, not minutes.'

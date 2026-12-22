@@ -1,0 +1,173 @@
+title: 'ledger Pod Pending: Unbound PersistentVolumeClaim'
+slug: k8s-pvc-missing-storageclass
+technology: kubernetes
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1200
+max_score: 100
+is_free: true
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: ledger Pod Pending: Unbound PersistentVolumeClaim.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
+  CoreDNS, an NGINX ingress controller, and the shop namespace with a toolbox pod (curl, wget, nslookup) for testing
+  from inside the cluster. kubectl and ssh <node> work in the lab terminal; YAML can be edited in the Manifest editor.
+
+
+  SYMPTOM: The ledger pod in shop is Pending with an unbound PersistentVolumeClaim. The claim names a StorageClass
+  that does not exist. A retained volume (ledger-archive) holds last year''s data and must not be touched.
+
+
+  OBJECTIVE: Recreate the ledger claim with an existing StorageClass and a supported access mode, leaving the old
+  retained volume alone.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime,
+  so what a container does when it starts is decided from a small per-image contract (listening port, health paths,
+  required environment and files, memory working set). Timings are instant; `kubectl top` and port-forward are not
+  available.'
+initial_state: The ledger pod in shop is Pending with an unbound PersistentVolumeClaim. The claim names a StorageClass
+  that does not exist. A retained volume (ledger-archive) holds last year's data and must not be touched.
+objectives:
+- Find out why the claim is Pending
+- Recreate it with a StorageClass that exists
+- Choose an access mode the provisioner supports
+- Get the pod Running with the volume mounted
+hints:
+- order: 1
+  cost: 0
+  content: A pod waiting for a volume is Pending until its claim is Bound. Describe the claim, not only the pod.
+- order: 2
+  cost: 10
+  content: 'The claim''s Events name the problem: the StorageClass is not found. kubectl get storageclass lists
+    the real ones.'
+- order: 3
+  cost: 25
+  content: Most of a claim's spec cannot be changed after creation. When it is unbound, the fix is to delete and
+    recreate it.
+- order: 4
+  cost: 40
+  content: 'A second error appears once the class exists: the provisioner refuses the requested access mode. Read
+    the Events again.'
+- order: 5
+  cost: 60
+  content: kubectl delete pvc ledger-data -n shop, then apply a claim with storageClassName fast-ssd, accessModes
+    ReadWriteOnce, 20Gi. Leave ledger-archive alone.
+summary: Recreate the ledger claim with an existing StorageClass and a supported access mode, leaving the old retained
+  volume alone.
+estimated_minutes: 20
+xp_reward: 170
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- storage
+- pvc
+- storageclass
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- PVC binding and why storageClassName is immutable while unbound
+- Provisioner access mode limits
+- Protecting retained volumes during repairs
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'ledger Pod Pending: Unbound PersistentVolumeClaim'
+  description: Recreate the ledger claim with an existing StorageClass and a supported access mode, leaving the
+    old retained volume alone.
+  background: The ledger pod in shop is Pending with an unbound PersistentVolumeClaim. The claim names a StorageClass
+    that does not exist. A retained volume (ledger-archive) holds last year's data and must not be touched.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The claim names a missing class or is Pending, the pod is not Running, the archive volume was
+      touched, or the data moved off a claim.
+solution:
+  summary: Delete the claim; recreate it with storageClassName fast-ssd and ReadWriteOnce (20Gi); the claim binds
+    and ledger starts; curl http://ledger.shop/entries.
+  files_changed: []
+  commands_run:
+  - Delete the claim; recreate it with storageClassName fast-ssd and ReadWriteOnce (20Gi); the claim binds and ledger
+    starts; curl http://ledger.shop/entries.
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: class
+    command: '# task:class'
+    next_on: task_check
+    title: The ledger-data claim names a StorageClass that exists
+    instruction: 'kubectl describe pvc ledger-data -n shop: the class fast-sdd does not exist. A claim''s spec is
+      immutable while unbound, so delete and recreate it with the right class. Press Check this task when you are
+      done; the check reads the live cluster state.'
+    expected_output: The ledger-data claim names a StorageClass that exists
+  - step: 2
+    task: bound
+    command: '# task:bound'
+    next_on: task_check
+    title: The claim is Bound to a volume
+    instruction: 'A second problem appears once the class is right: the provisioner does not support the access
+      mode requested. Check kubectl describe pvc and use a mode the class supports (one writer pod: ReadWriteOnce).
+      Press Check this task when you are done; the check reads the live cluster state.'
+    expected_output: The claim is Bound to a volume
+  - step: 3
+    task: running
+    command: '# task:running'
+    next_on: task_check
+    title: The ledger pod is Running and Ready with the claim mounted
+    instruction: Once the claim is Bound the scheduler places the pod; kubectl get pods -n shop Press Check this
+      task when you are done; the check reads the live cluster state.
+    expected_output: The ledger pod is Running and Ready with the claim mounted
+  - step: 4
+    task: serve
+    command: '# task:serve'
+    next_on: task_check
+    title: http://ledger.shop/entries answers 200
+    instruction: kubectl exec -n shop deploy/toolbox -- curl -s http://ledger.shop/entries Press Check this task
+      when you are done; the check reads the live cluster state.
+    expected_output: http://ledger.shop/entries answers 200
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small per-image contract (listening port, health paths, required
+  environment and files, memory working set). Timings are instant; `kubectl top` and port-forward are not available.'

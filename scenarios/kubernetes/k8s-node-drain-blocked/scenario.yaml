@@ -1,0 +1,166 @@
+title: Drain of worker-2 Refuses to Finish
+slug: k8s-node-drain-blocked
+technology: kubernetes
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1500
+max_score: 100
+is_free: true
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: Drain of worker-2 Refuses to Finish.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
+  CoreDNS, an NGINX ingress controller, and the shop namespace with a toolbox pod (curl, wget, nslookup) for testing
+  from inside the cluster. kubectl and ssh <node> work in the lab terminal; YAML can be edited in the Manifest editor.
+
+
+  SYMPTOM: worker-2 needs kernel patching. kubectl drain worker-2 fails and leaves the node cordoned: a DaemonSet
+  pod, pods with emptyDir data and the cache''s PodDisruptionBudget (minAvailable 2 of 2 replicas) are in the way.
+
+
+  OBJECTIVE: Drain a node for maintenance with the right flags and without violating the cache''s PodDisruptionBudget,
+  then return the node to service.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime,
+  so what a container does when it starts is decided from a small per-image contract (listening port, health paths,
+  required environment and files, memory working set). Timings are instant; `kubectl top` and port-forward are not
+  available.'
+initial_state: 'worker-2 needs kernel patching. kubectl drain worker-2 fails and leaves the node cordoned: a DaemonSet
+  pod, pods with emptyDir data and the cache''s PodDisruptionBudget (minAvailable 2 of 2 replicas) are in the way.'
+objectives:
+- Read what drain refuses and why
+- Drain with the safety flags that match the situation
+- Add capacity so the cache can be evicted without breaching its budget
+- Return worker-2 to service after maintenance
+hints:
+- order: 1
+  cost: 0
+  content: 'Run kubectl drain worker-2 and read the whole message: it lists each category of pod it refuses to evict.'
+- order: 2
+  cost: 10
+  content: DaemonSet pods are managed per node and are ignored with a flag; pods with emptyDir lose their data when
+    evicted, which drain asks you to accept explicitly.
+- order: 3
+  cost: 25
+  content: 'kubectl get pdb -n shop: the cache has 2 healthy pods and needs 2, so 0 disruptions are allowed. Eviction
+    is refused, not slow.'
+- order: 4
+  cost: 40
+  content: 'Do not edit or delete the budget. A third replica gives the budget room: the new pod lands on another
+    node.'
+- order: 5
+  cost: 60
+  content: kubectl scale deployment/cache --replicas=3 -n shop; kubectl drain worker-2 --ignore-daemonsets --delete-emptydir-data;
+    after the patch, kubectl uncordon worker-2.
+summary: Drain a node for maintenance with the right flags and without violating the cache's PodDisruptionBudget,
+  then return the node to service.
+estimated_minutes: 25
+xp_reward: 220
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- drain
+- cordon
+- pdb
+- node-maintenance
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- What kubectl drain protects and why it refuses
+- PodDisruptionBudget arithmetic
+- 'A full maintenance cycle: cordon, drain, work, uncordon'
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Drain of worker-2 Refuses to Finish
+  description: Drain a node for maintenance with the right flags and without violating the cache's PodDisruptionBudget,
+    then return the node to service.
+  background: 'worker-2 needs kernel patching. kubectl drain worker-2 fails and leaves the node cordoned: a DaemonSet
+    pod, pods with emptyDir data and the cache''s PodDisruptionBudget (minAvailable 2 of 2 replicas) are in the
+    way.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Workload pods still run on worker-2, a service is not fully available, the PodDisruptionBudget
+      was changed or the cache fell below it, other nodes were cordoned, or worker-2 was left cordoned.
+solution:
+  summary: Scale cache to 3; kubectl drain worker-2 --ignore-daemonsets --delete-emptydir-data; verify workloads
+    healthy elsewhere; kubectl uncordon worker-2.
+  files_changed: []
+  commands_run:
+  - Scale cache to 3; kubectl drain worker-2 --ignore-daemonsets --delete-emptydir-data; verify workloads healthy
+    elsewhere; kubectl uncordon worker-2.
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: drained
+    command: '# task:drained'
+    next_on: task_check
+    title: worker-2 runs no workload pods (only DaemonSet pods remain)
+    instruction: 'kubectl drain worker-2 --ignore-daemonsets --delete-emptydir-data. The cache eviction is refused
+      by its PodDisruptionBudget (minAvailable 2 of 2): add capacity first (scale cache to 3), do not weaken the
+      budget. Press Check this task when you are done; the check reads the live cluster state.'
+    expected_output: worker-2 runs no workload pods (only DaemonSet pods remain)
+  - step: 2
+    task: healthy
+    command: '# task:healthy'
+    next_on: task_check
+    title: web, cache and reports are fully available on the other nodes and the cache res…
+    instruction: kubectl get pods -n shop -o wide and kubectl get pdb -n shop Press Check this task when you are
+      done; the check reads the live cluster state.
+    expected_output: web, cache and reports are fully available on the other nodes and the cache respects its budget
+  - step: 3
+    task: service
+    command: '# task:service'
+    next_on: task_check
+    title: 'worker-2 is back in service: uncordoned, running its DaemonSet pod, after a rea…'
+    instruction: 'After the maintenance step: kubectl uncordon worker-2 Press Check this task when you are done;
+      the check reads the live cluster state.'
+    expected_output: 'worker-2 is back in service: uncordoned, running its DaemonSet pod, after a real drain'
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small per-image contract (listening port, health paths, required
+  environment and files, memory working set). Timings are instant; `kubectl top` and port-forward are not available.'

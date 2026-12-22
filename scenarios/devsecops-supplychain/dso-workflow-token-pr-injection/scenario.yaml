@@ -1,0 +1,160 @@
+title: 'Workflow hardening: pull_request_target, script injection, token scope and secret placement'
+slug: dso-workflow-token-pr-injection
+technology: devsecops-supplychain
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Workflow hardening: pull_request_target, script injection, token scope and secret placement.
+
+
+  ENVIRONMENT: FixitLab''s DevSecOps workbench: a small repository with a GitHub-Actions-style workflow, scanner
+  configuration and supply-chain policy files in an editor, and a console that runs the pipeline model with deterministic
+  stub scanners. Offline and synthetic: real YAML grammar, real flag semantics, nothing executed for real.
+
+
+  TICKET: A fork can open a pull request that runs its own code in our CI with our DEPLOY_TOKEN and a write token
+  (`pull_request_target` plus a checkout of the PR head), and its title is pasted into a shell script. Fix the trigger,
+  the injection and the permissions, and scope the deploy to pushes on main in the production environment, without
+  breaking CI for same-repository PRs.
+
+
+  OBJECTIVE: Fix pull_request_target misuse, script injection and token over-privilege, and scope the deploy secret
+  to pushes on main.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: Event contexts, secret availability for fork PRs, token permissions and untrusted-context detection
+  follow GitHub''s documented behaviour for this subset; the lab organisation still has the legacy permissive default
+  token. `make test` and `./deploy.sh` are stubs. The pipeline, the scanners, the registries and every package or
+  image are a deterministic synthetic model (real YAML grammar, real flag semantics, no network, nothing executed
+  for real); versions, CVE ids and digests are invented for the lab.'
+objectives:
+- Stop untrusted PR code running with secrets
+- Pass untrusted text through env instead of ${{ }} in scripts
+- 'Default to contents: read'
+- Run deploy only on main in the production environment with the token in the deploy step only
+initial_state: A fork can open a pull request that runs its own code in our CI with our DEPLOY_TOKEN and a write
+  token (`pull_request_target` plus a checkout of the PR head), and its title is pasted into a shell script. Fix
+  the trigger, the injection and the permissions, and scope the deploy to pushes on main in the production environment,
+  without breaking CI for same-repository PRs.
+hints:
+- order: 1
+  cost: 0
+  content: Read POLICY.md, then `ci run fork-pr` and see what the fork PR can reach.
+- order: 2
+  cost: 10
+  content: pull_request_target runs with secrets in the base context; checking out the PR head there runs the attacker's
+    code with them. Test PR code under pull_request.
+- order: 3
+  cost: 25
+  content: '${{ github.event.pull_request.title }} inside run: is pasted into the shell before it runs. Put it in
+    env: and read "$PR_TITLE".'
+- order: 4
+  cost: 40
+  content: 'permissions: write-all is the default of this organisation; set contents: read at the top.'
+- order: 5
+  cost: 60
+  content: 'deploy: if: github.event_name == ''push'' && github.ref == ''refs/heads/main'', environment: production,
+    and DEPLOY_TOKEN in that step''s env only.'
+estimated_minutes: 30
+xp_reward: 250
+summary: Fix pull_request_target misuse, script injection and token over-privilege, and scope the deploy secret
+  to pushes on main.
+tags:
+- devsecops
+- hands-on
+- supply-chain
+- ci-cd
+- github-actions
+- script-injection
+- least-privilege
+what_you_will_learn:
+- Why pull_request_target is dangerous
+- Expression injection
+- Token and secret scoping
+consoles:
+- secops
+dual_terminal: false
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: A fork PR never runs untrusted code with secrets or deploys, and a same-repository PR sti…
+    instruction: 'on: pull_request (tests PR code with no secrets for forks); or keep pull_request_target but do
+      not check out the PR head. Press Check this task when you are done; the check runs your files against the
+      lab''s hidden cases.'
+    expected_output: A fork PR never runs untrusted code with secrets or deploys, and a same-repository PR still
+      runs the tests
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: 'Untrusted text (the PR title, the branch name) is never interpolated into a run: script'
+    instruction: "env:\n  PR_TITLE: ${{ github.event.pull_request.title }}\nrun: echo \"Testing PR $PR_TITLE\" Press\
+      \ Check this task when you are done; the check runs your files against the lab's hidden cases."
+    expected_output: 'Untrusted text (the PR title, the branch name) is never interpolated into a run: script'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: 'Least privilege: contents: read by default, DEPLOY_TOKEN only in the deploy step, deploy …'
+    instruction: 'permissions: contents: read; deploy: if: github.event_name == ''push'' && github.ref == ''refs/heads/main'',
+      environment: production, step env: DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }} Press Check this task when you
+      are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: 'Least privilege: contents: read by default, DEPLOY_TOKEN only in the deploy step, deploy only
+      on a push to main in `production`'
+tasks:
+- id: task_1
+  title: 'Workflow hardening: pull_request_target, script injection, token scope and secret placement'
+  description: Fix pull_request_target misuse, script injection and token over-privilege, and scope the deploy secret
+    to pushes on main.
+  background: A fork can open a pull request that runs its own code in our CI with our DEPLOY_TOKEN and a write
+    token (`pull_request_target` plus a checkout of the PR head), and its title is pasted into a shell script. Fix
+    the trigger, the injection and the permissions, and scope the deploy to pushes on main in the production environment,
+    without breaking CI for same-repository PRs.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A fork PR reaches secrets or injects shell, the token can write, the deploy runs on PRs, or same-repository
+      PRs no longer run tests.
+solution:
+  summary: 'on: pull_request + push main; env indirection for the title; permissions: contents: read; deploy gated
+    and DEPLOY_TOKEN scoped to its step.'
+  files_changed: []
+  commands_run:
+  - 'on: pull_request + push main; env indirection for the title; permissions: contents: read; deploy gated and
+    DEPLOY_TOKEN scoped to its step.'
+  reference_docs: devsecops-supplychain
+limitations:
+- Event contexts, secret availability for fork PRs, token permissions and untrusted-context detection follow GitHub's
+  documented behaviour for this subset; the lab organisation still has the legacy permissive default token. `make
+  test` and `./deploy.sh` are stubs.
+- The pipeline, the scanners, the registries and every package or image are a deterministic synthetic model (real
+  YAML grammar, real flag semantics, no network, nothing executed for real); versions, CVE ids and digests are invented
+  for the lab.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []

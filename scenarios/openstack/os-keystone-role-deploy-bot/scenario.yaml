@@ -1,0 +1,132 @@
+title: CI User deploy-bot Gets 403 Creating Servers in payments
+slug: os-keystone-role-deploy-bot
+technology: openstack
+category: Build
+difficulty: medium
+lab_mode: simulation
+simulation_type: openstack
+infrastructure_type: docker
+time_limit: 1080
+max_score: 100
+is_free: true
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The cloud operations team has raised a ticket: CI User deploy-bot Gets 403 Creating Servers
+  in payments.
+
+
+  ENVIRONMENT: FixitLab''s OpenStack practice cloud (release 2024.1): Horizon with a cloud shell, three nova-compute
+  hosts (compute-01..03), Neutron networks and routers, Cinder volumes and snapshots, Glance images, Keystone projects
+  (fixitlab-prod, payments, analytics, platform) and a Heat stack service.
+
+
+  SYMPTOM: Launching as deploy-bot in payments fails with ''Policy doesn''t allow os_compute_api:servers:create
+  to be performed''. deploy-bot has only the reader role there and, by mistake, member on analytics.
+
+
+  OBJECTIVE: Grant deploy-bot the least privilege that lets it launch in payments, remove its stray analytics access
+  and prove the launch as deploy-bot.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live OpenStack state and every constraint
+  (no other resource deleted, re-quota''d or exposed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of OpenStack 2024.1 (Caracal) in memory: no hypervisor, message bus or real network
+  path, and it was never compared with a live deployment. Build and migration times are seconds.'
+initial_state: Launching as deploy-bot in payments fails with 'Policy doesn't allow os_compute_api:servers:create
+  to be performed'. deploy-bot has only the reader role there and, by mistake, member on analytics.
+objectives:
+- List deploy-bot's role assignments with names
+- Grant the member role on payments (not admin)
+- Launch payments-api-02 as deploy-bot in payments
+- Revoke deploy-bot's role on analytics
+- Leave alice and payments-api-01 untouched
+hints:
+- order: 1
+  cost: 0
+  content: '`openstack role assignment list --user deploy-bot --names` shows who can do what, per project.'
+- order: 2
+  cost: 10
+  content: reader is read-only; creating servers needs member. admin would work but violates least privilege.
+- order: 3
+  cost: 25
+  content: To test as another identity, add --os-username deploy-bot --os-project-name payments to the command.
+- order: 4
+  cost: 40
+  content: 'Launching as admin proves nothing: the grader checks who created the server.'
+- order: 5
+  cost: 60
+  content: '`openstack role add --user deploy-bot --project payments member`, launch with the --os flags, then `openstack
+    role remove --user deploy-bot --project analytics member`.'
+tags:
+- openstack
+- hands-on
+- fix
+- graded
+- keystone
+- rbac
+- roles
+estimated_minutes: 18
+xp_reward: 160
+summary: Grant deploy-bot the least privilege that lets it launch in payments, remove its stray analytics access
+  and prove the launch as deploy-bot.
+what_you_will_learn:
+- Keystone roles and project scoping
+- Applying least privilege to a service account
+- Testing a fix as the affected identity
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: member
+    command: '# task:member'
+    next_on: task_check
+    title: deploy-bot has the member role on payments
+    instruction: '`openstack role assignment list --user deploy-bot --names` shows only `reader` on payments. `openstack
+      role add --user deploy-bot --project payments member`. Press Check this task when you are done; the check
+      reads the live cloud state.'
+    expected_output: deploy-bot has the member role on payments
+  - step: 2
+    task: launch
+    command: '# task:launch'
+    next_on: task_check
+    title: payments-api-02 was launched by deploy-bot and is ACTIVE
+    instruction: 'Run the launch as deploy-bot: `openstack --os-username deploy-bot --os-project-name payments server
+      create ...`. Press Check this task when you are done; the check reads the live cloud state.'
+    expected_output: payments-api-02 was launched by deploy-bot and is ACTIVE
+  - step: 3
+    task: revoke
+    command: '# task:revoke'
+    next_on: task_check
+    title: deploy-bot has no access to analytics any more
+    instruction: '`openstack role remove --user deploy-bot --project analytics member`. Press Check this task when
+      you are done; the check reads the live cloud state.'
+    expected_output: deploy-bot has no access to analytics any more
+tasks:
+- id: task_1
+  title: CI User deploy-bot Gets 403 Creating Servers in payments
+  description: Grant deploy-bot the least privilege that lets it launch in payments, remove its stray analytics
+    access and prove the launch as deploy-bot.
+  background: Launching as deploy-bot in payments fails with 'Policy doesn't allow os_compute_api:servers:create
+    to be performed'. deploy-bot has only the reader role there and, by mistake, member on analytics.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: deploy-bot lacks member on payments, payments-api-02 was not launched by deploy-bot, it still
+      has analytics access, or it was made admin.
+solution:
+  summary: openstack role add --user deploy-bot --project payments member; openstack --os-username deploy-bot --os-project-name
+    payments server create --flavor m1.medium --image ubuntu-22.04 --network payments-net payments-api-02; openstack
+    role remove --user deploy-bot --project analytics member.
+  files_changed: []
+  commands_run:
+  - openstack role add --user deploy-bot --project payments member; openstack --os-username deploy-bot --os-project-name
+    payments server create --flavor m1.medium --image ubuntu-22.04 --network payments-net payments-api-02; openstack
+    role remove --user deploy-bot --project analytics member.
+  reference_docs: https://docs.openstack.org/2024.1/
+limitations:
+- 'A training model of OpenStack 2024.1 (Caracal) in memory: no hypervisor, message bus or real network path, and
+  it was never compared with a live deployment. Build and migration times are seconds.'

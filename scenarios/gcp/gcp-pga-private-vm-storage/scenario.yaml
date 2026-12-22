@@ -1,0 +1,157 @@
+title: A Private VM Cannot Reach Cloud Storage
+slug: gcp-pga-private-vm-storage
+technology: gcp
+category: Build
+difficulty: medium
+lab_mode: simulation
+simulation_type: gcp
+infrastructure_type: docker
+time_limit: 900
+max_score: 100
+is_free: true
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The cloud operations team has raised a ticket: A Private VM Cannot Reach Cloud Storage.
+
+
+  ENVIRONMENT: FixitLab''s Google Cloud Console and Cloud Shell for project fixitlab-prod-247319: VPC vpc-prod with
+  subnet-us-central1, firewall rules, Compute Engine instance web01 (Debian 12, tag web), persistent disks, Cloud
+  Storage, IAM and Cloud Monitoring. Everything runs locally; no real Google Cloud account is used.
+
+
+  SYMPTOM: gsutil ls gs://fixitlab-prod-assets hangs on report01 (subnet-private, no external IP, no Cloud NAT).
+  Its service account report-sa already has objectViewer on the bucket and the cloud-platform scope.
+
+
+  OBJECTIVE: Give report01, which has no external IP by policy, access to Google APIs with Private Google Access,
+  without creating NAT or an external IP.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live project state and every constraint
+  (least privilege kept, nothing else disturbed, no resource deleted and re-created) must hold. The checklist updates
+  as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of a Google Cloud project, not the real platform: it was never compared with a live
+  project, settings apply instantly, and quotas, billing and propagation delays are not modelled.'
+initial_state: gsutil ls gs://fixitlab-prod-assets hangs on report01 (subnet-private, no external IP, no Cloud NAT).
+  Its service account report-sa already has objectViewer on the bucket and the cloud-platform scope.
+objectives:
+- Reproduce the failure over an IAP SSH session
+- Enable Private Google Access on the VM's subnet
+- Verify the listing works, with no external IP and no Cloud NAT created
+hints:
+- order: 1
+  cost: 0
+  content: SSH to the VM through IAP (it has no external IP) and run the command to see the exact message.
+- order: 2
+  cost: 10
+  content: IAM and scopes are fine here. The message is about the network path to Google APIs.
+- order: 3
+  cost: 25
+  content: A VM without an external IP reaches Google APIs only through Cloud NAT or Private Google Access on its
+    subnet.
+- order: 4
+  cost: 40
+  content: Policy forbids general internet egress, so NAT is the wrong tool. Edit the subnet instead.
+- order: 5
+  cost: 60
+  content: gcloud compute networks subnets update subnet-private --enable-private-ip-google-access, then run gsutil
+    ls again on report01.
+summary: Give report01, which has no external IP by policy, access to Google APIs with Private Google Access, without
+  creating NAT or an external IP.
+estimated_minutes: 15
+xp_reward: 150
+prerequisites:
+- Basic Google Cloud console and gcloud familiarity
+tags:
+- fix
+- hands-on
+- gcp
+- google-cloud
+- networking
+- private-google-access
+- storage
+linked_tutorial: gcp-cloud-zero-hero
+what_you_will_learn:
+- Private Google Access versus Cloud NAT
+- Reaching Google APIs from VMs without external IPs
+- Using IAP to administer a private VM
+environment:
+  nodes:
+  - role: primary
+    os: Debian GNU/Linux 12
+    hostname: web01
+    ip: 10.128.0.4
+    specs: e2-medium (2 vCPU / 4 GiB)
+  pre_installed:
+  - gcp-console
+  credentials:
+  - user: admin@fixitlab.io
+    password: lab123
+tasks:
+- id: task_1
+  title: A Private VM Cannot Reach Cloud Storage
+  description: Give report01, which has no external IP by policy, access to Google APIs with Private Google Access,
+    without creating NAT or an external IP.
+  background: gsutil ls gs://fixitlab-prod-assets hangs on report01 (subnet-private, no external IP, no Cloud NAT).
+    Its service account report-sa already has objectViewer on the bucket and the cloud-platform scope.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Private Google Access is still off, report01 got an external IP or a Cloud NAT was added, or
+      the listing was not re-run.
+solution:
+  summary: gcloud compute ssh report01 --tunnel-through-iap --command 'gsutil ls gs://fixitlab-prod-assets' (fails);
+    gcloud compute networks subnets update subnet-private --region=us-central1 --enable-private-ip-google-access;
+    run it again.
+  files_changed: []
+  commands_run:
+  - gcloud compute ssh report01 --tunnel-through-iap --command 'gsutil ls gs://fixitlab-prod-assets' (fails); gcloud
+    compute networks subnets update subnet-private --region=us-central1 --enable-private-ip-google-access; run it
+    again.
+  reference_docs: gcp-fundamentals
+consoles:
+- gcp
+- terminal
+lab_servers:
+- id: web01
+  role: primary
+  hostname: web01
+  persona: gcp
+  appears_in:
+  - gcp
+  - terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: reproduce
+    command: '# task:reproduce'
+    next_on: task_check
+    title: SSH to report01 through IAP and run gsutil ls gs://fixitlab-prod-assets to see …
+    instruction: 'VM instances > SSH with Use IAP tunnel, command: gsutil ls gs://fixitlab-prod-assets (gcloud compute
+      ssh report01 --tunnel-through-iap --command ...). Press Check this task when you are done; the check reads
+      the live project state.'
+    expected_output: SSH to report01 through IAP and run gsutil ls gs://fixitlab-prod-assets to see the failure
+  - step: 2
+    task: pga
+    command: '# task:pga'
+    next_on: task_check
+    title: Turn on Private Google Access for subnet-private
+    instruction: 'VPC network > subnet-private > Edit > Private Google Access: On (gcloud compute networks subnets
+      update subnet-private --enable-private-ip-google-access). Press Check this task when you are done; the check
+      reads the live project state.'
+    expected_output: Turn on Private Google Access for subnet-private
+  - step: 3
+    task: verify
+    command: '# task:verify'
+    next_on: task_check
+    title: gsutil ls on the assets bucket works from report01
+    instruction: Run the same command again. Press Check this task when you are done; the check reads the live project
+      state.
+    expected_output: gsutil ls on the assets bucket works from report01
+limitations:
+- 'A training model of a Google Cloud project, not the real platform: it was never compared with a live project,
+  settings apply instantly, and quotas, billing and propagation delays are not modelled.'

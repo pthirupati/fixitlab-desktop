@@ -1,0 +1,167 @@
+title: 'Ops dashboard: remove the OS command injection'
+slug: sec-command-injection-subprocess
+technology: security
+category: Fix
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Ops dashboard: remove the OS command injection.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: The diagnostics page builds shell command lines from form fields (host to ping, image to convert, log
+  set to archive). `8.8.8.8; cat /etc/passwd` already works. Run each program with an argument list and no shell,
+  refuse values that would be read as options, and validate what can be validated (host names, image formats, archive
+  names) without breaking names with spaces or accents.
+
+
+  OBJECTIVE: Run ping, convert and tar with argument lists and no shell, refuse option-like values and validate
+  names without breaking spaces or accents.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: Nothing is executed: subprocess and os.system are replaced by recorders (the prelude is shown in
+  public_tests.py), so the checks look at HOW a command would be started, not at its effects. Only the spawn functions
+  of subprocess and os are intercepted; code that reaches other primitives (ctypes, os.exec*, pty) is outside this
+  model. Your files run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded
+  subprocess in development); if it is unavailable the check fails closed instead of passing. Like every coding
+  lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox could see
+  them: that is cheating, and the grading here is not designed to stop it.'
+objectives:
+- Replace shell=True and os.system with argv lists
+- Stop values from being read as options
+- Validate host names, image formats and archive names
+- Keep legitimate names working
+initial_state: The diagnostics page builds shell command lines from form fields (host to ping, image to convert,
+  log set to archive). `8.8.8.8; cat /etc/passwd` already works. Run each program with an argument list and no shell,
+  refuse values that would be read as options, and validate what can be validated (host names, image formats, archive
+  names) without breaking names with spaces or accents.
+hints:
+- order: 1
+  cost: 0
+  content: run-tests prints the exact command each case produced; look for a single string or shell=True.
+- order: 2
+  cost: 10
+  content: subprocess.run(['ping', '-c', '3', host]) has no shell, so ';' and '$(...)' are inert.
+- order: 3
+  cost: 25
+  content: 'A value that starts with ''-'' is read as an option: reject it with a regex such as ^(?!-)[A-Za-z0-9:.-]+$
+    or put ''--'' before user data.'
+- order: 4
+  cost: 40
+  content: 'convert_image: check fmt in an allow-set {''png'',''jpg'',''webp'',''tiff''}, refuse filenames that
+    start with ''-'', and call subprocess.run([''convert'', ''--'', src, dst]).'
+- order: 5
+  cost: 60
+  content: 'archive_logs: re.fullmatch(r''[A-Za-z0-9][A-Za-z0-9._-]*'', name) else ValueError, then subprocess.run([''tar'',
+    ''czf'', ..., ''--'', ...]).'
+summary: Run ping, convert and tar with argument lists and no shell, refuse option-like values and validate names
+  without breaking spaces or accents.
+estimated_minutes: 30
+xp_reward: 220
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- secure-coding
+- command-injection
+- owasp-a03
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- Why argv lists beat quoting
+- Argument injection and the -- convention
+- Allow-listing what can be validated
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Ops dashboard: remove the OS command injection'
+  description: Run ping, convert and tar with argument lists and no shell, refuse option-like values and validate
+    names without breaking spaces or accents.
+  background: The diagnostics page builds shell command lines from form fields (host to ping, image to convert,
+    log set to archive). `8.8.8.8; cat /etc/passwd` already works. Run each program with an argument list and no
+    shell, refuse values that would be read as options, and validate what can be validated (host names, image formats,
+    archive names) without breaking names with spaces or accents.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A shell metacharacter or option-like value still reaches a program, or a legitimate input is
+      refused.
+solution:
+  summary: subprocess.run with argv lists in all three functions, a host regex, a format allow-list, an archive-name
+    regex and '--' before user-supplied paths.
+  files_changed: []
+  commands_run:
+  - subprocess.run with argv lists in all three functions, a host regex, a format allow-list, an archive-name regex
+    and '--' before user-supplied paths.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: ping_host never uses a shell, rejects option-like and metacharacter hosts, and still ping…
+    instruction: subprocess.run(['ping', '-c', '3', host]) after validating host with a hostname/IP check (ipaddress
+      or a strict regex); a host starting with '-' is rejected. Press Check this task when you are done; the check
+      runs your files against the lab's hidden cases.
+    expected_output: ping_host never uses a shell, rejects option-like and metacharacter hosts, and still pings
+      real hosts as an argv list
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: convert_image runs convert without a shell, only for allow-listed formats, with user data…
+    instruction: fmt in {'png','jpg','webp','tiff'}; subprocess.run(['convert', '--', src, dst]) where src/dst are
+      built with os.path and a leading '-' is refused. Press Check this task when you are done; the check runs your
+      files against the lab's hidden cases.
+    expected_output: convert_image runs convert without a shell, only for allow-listed formats, with user data after
+      '--' or rejected when it starts with '-'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: archive_logs validates the name (letters, digits, dot, dash, underscore; no leading dash,…
+    instruction: re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', name) else ValueError; glob in Python (or pass the
+      files) instead of a shell wildcard. Press Check this task when you are done; the check runs your files against
+      the lab's hidden cases.
+    expected_output: archive_logs validates the name (letters, digits, dot, dash, underscore; no leading dash, no
+      path) and runs tar as an argv list
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- 'Nothing is executed: subprocess and os.system are replaced by recorders (the prelude is shown in public_tests.py),
+  so the checks look at HOW a command would be started, not at its effects.'
+- Only the spawn functions of subprocess and os are intercepted; code that reaches other primitives (ctypes, os.exec*,
+  pty) is outside this model.
+- 'Your files run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded
+  subprocess in development); if it is unavailable the check fails closed instead of passing. Like every coding
+  lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox could see
+  them: that is cheating, and the grading here is not designed to stop it.'

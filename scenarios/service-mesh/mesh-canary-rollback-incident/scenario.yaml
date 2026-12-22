@@ -1,0 +1,153 @@
+title: Roll Back the Broken Canary Without Deleting It
+slug: mesh-canary-rollback-incident
+technology: Service Mesh
+category: Core Skills
+difficulty: easy
+lab_mode: simulation
+simulation_type: generic
+time_limit: 900
+max_score: 100
+is_free: true
+infrastructure_type: docker
+jira_priority: Critical
+description: 'CONTEXT: Half of the users get 503 since reviews v2 went to 50%. Send all normal traffic back to v1
+  now, but do not delete v2 or its subset: engineers need to reach it with the request header x-debug: 1 to find
+  the bug.
+
+
+  ENVIRONMENT: FixitLab''s service-mesh console: Istio-style manifests you edit and apply, kubectl/istioctl/curl
+  equivalents and a deterministic model of sidecar and gateway routing, mTLS and authorization over a small shop
+  cluster.
+
+
+  SYMPTOM: Half of the users get 503 since v2 went to 50%.
+
+
+  OBJECTIVE: Incident response: shift all normal traffic back to v1 immediately but keep v2 reachable by a debug
+  header.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl
+  analyze` codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.
+  Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature). Requests are sequences of synthetic probes with a reproducible weighted-choice
+  sequence; latencies are scripted numbers; load balancing is round-robin. Whether an undefined subset shows as
+  `NR` or `NC` in the access log depends on the Istio version; the lab uses `NR`.'
+objectives:
+- Confirm the errors come from v2
+- Send normal traffic to v1
+- Keep a debug route to v2
+- Keep the subsets
+initial_state: Half of the users get 503 since v2 went to 50%.
+hints:
+- order: 1
+  cost: 0
+  content: '`curl --count 100 http://reviews.shop:9080/reviews/1` shows 503s from version v2.'
+- order: 2
+  cost: 10
+  content: The VirtualService splits 50/50 between subsets v1 and v2.
+- order: 3
+  cost: 25
+  content: Weights only apply to the rule that matches; a header rule above the default can carry the debug traffic.
+- order: 4
+  cost: 40
+  content: 'Do not delete the v2 subset: engineers still need it.'
+- order: 5
+  cost: 60
+  content: 'First rule: header x-debug exact "1" to subset v2; second rule: all traffic to subset v1; apply routing.yaml.'
+estimated_minutes: 15
+xp_reward: 100
+summary: 'Incident response: shift all normal traffic back to v1 immediately but keep v2 reachable by a debug header.'
+tags:
+- fix
+- hands-on
+- service-mesh
+- istio
+- kubernetes
+- canary
+- rollback
+- incident
+what_you_will_learn:
+- Fast rollback with weights
+- Debug routes
+- Keeping subsets
+consoles:
+- mesh
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: recover
+    command: '# task:recover'
+    next_on: task_check
+    title: 100 normal requests all succeed
+    instruction: The 503 comes from the application on v2; the mesh is routing as configured. Press Check this task
+      when you are done; the check reads the live state of the environment.
+    expected_output: 100 normal requests all succeed
+  - step: 2
+    task: no_v2
+    command: '# task:no_v2'
+    next_on: task_check
+    title: No normal request reaches v2
+    instruction: Weights only matter for the rule that matches the request. Press Check this task when you are done;
+      the check reads the live state of the environment.
+    expected_output: No normal request reaches v2
+  - step: 3
+    task: debug
+    command: '# task:debug'
+    next_on: task_check
+    title: 'Requests with x-debug: 1 still reach v2'
+    instruction: A header match placed before the default route. Press Check this task when you are done; the check
+      reads the live state of the environment.
+    expected_output: 'Requests with x-debug: 1 still reach v2'
+  - step: 4
+    task: all
+    command: '# task:all'
+    next_on: task_check
+    title: Users are healthy and v2 is still debuggable
+    instruction: Keep the DestinationRule subsets as they are. Press Check this task when you are done; the check
+      reads the live state of the environment.
+    expected_output: Users are healthy and v2 is still debuggable
+tasks:
+- id: task_1
+  title: Roll Back the Broken Canary Without Deleting It
+  description: 'Incident response: shift all normal traffic back to v1 immediately but keep v2 reachable by a debug
+    header.'
+  background: Half of the users get 503 since v2 went to 50%.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Users still see errors or reach v2, or the debug route is gone.
+solution:
+  summary: 'Rule 1 matches x-debug: 1 -> subset v2, rule 2 routes everything to v1; keep the DestinationRule; apply
+    routing.yaml.'
+  files_changed: []
+  commands_run:
+  - 'Rule 1 matches x-debug: 1 -> subset v2, rule 2 routes everything to v1; keep the DestinationRule; apply routing.yaml.'
+  reference_docs: istio-traffic-management
+limitations:
+- 'This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl analyze`
+  codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.'
+- 'Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature).'
+- Requests are sequences of synthetic probes with a reproducible weighted-choice sequence; latencies are scripted
+  numbers; load balancing is round-robin. Whether an undefined subset shows as `NR` or `NC` in the access log depends
+  on the Istio version; the lab uses `NR`.
+scenario_type: fix

@@ -1,0 +1,171 @@
+title: 'db01: Which Database Ports Are Blocked and Which Are Just Not Listening?'
+slug: nmap-fix-blocked-syn-scan
+category: Fix
+description: 'CONTEXT: The security team has raised a ticket: db01: Which Database Ports Are Blocked and Which Are
+  Just Not Listening?.
+
+
+  ENVIRONMENT: FixitLab''s Nmap console on a jump host: type an nmap command or build one with the chips, read the
+  scan output, and write your findings in the report panel. The targets are a lab network that answers the way nmap''s
+  documentation says a real one would; nothing you scan leaves the lab. Options the console does not model are refused,
+  not guessed.
+
+
+  TICKET: The DB tier policy: db01 (10.10.10.20) must only accept PostgreSQL (5432) from app01 (10.10.10.21). Your
+  scan from the corporate LAN shows odd results. For the audit, work out for ports 22, 1433, 3306 and 5432 which
+  are blocked by the packet filter and which simply have no listener, and attach two pieces of evidence: a scan
+  that shows nmap''s reason for each state, and an ACK scan that maps the filter. Only db01 is in scope.
+
+
+  OBJECTIVE: Infer a packet filter''s rules from filtered, closed and unfiltered results, and report which database
+  ports are blocked.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the evidence of the scans you really ran,
+  and every constraint must hold: you stayed inside the authorised scope, you recorded no finding that is wrong
+  or unsupported, your scanning caused no incident (a crashed host, a tripped IDS) and you finished inside the scan
+  window when there is one. Running every flag does not help: only the right scan, and a correct finding written
+  from its output, count. Nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of nmap over a lab network, not the real tool: nothing is ever sent to a real address.
+  Options the model does not implement (decoys, spoofing, FIN/Xmas scans, output files, most NSE scripts) are refused
+  rather than guessed. The default ''top 1000'' port list is an approximation of nmap''s frequency table, UDP answers
+  are modelled per service, and scan times are modelled seconds, not measurements. The packet filter is a rule table
+  (allow, drop, reject, allow-from-source); real firewalls also rate-limit, log and rewrite.'
+difficulty: hard
+lab_mode: simulation
+simulation_type: nmap
+technology: nmap
+jira_priority: High
+time_limit: 1500
+max_score: 100
+is_free: true
+dual_terminal: false
+objectives:
+- Read the reason nmap gives for each state with --reason
+- Tell a drop, a reject and a closed port apart
+- Use an ACK scan to map which ports the filter touches
+- Record the blocked ports as filtered findings
+initial_state: 'The DB tier policy: db01 (10.10.10.20) must only accept PostgreSQL (5432) from app01 (10.10.10.21).
+  Your scan from the corporate LAN shows odd results. For the audit, work out for ports 22, 1433, 3306 and 5432
+  which are blocked by the packet filter and which simply have no listener, and attach two pieces of evidence: a
+  scan that shows nmap''s reason for each state, and an ACK scan that maps the filter. Only db01 is in scope.'
+hints:
+- order: 1
+  cost: 0
+  content: Scan the four ports and add --reason. Each state now says why nmap chose it.
+- order: 2
+  cost: 10
+  content: 'A closed port answered with a reset, so nothing blocked the packet. A filtered port got no useful answer:
+    either a silent drop or an ICMP rejection.'
+- order: 3
+  cost: 25
+  content: An ACK scan (-sA, needs root) never says open or closed. It says whether packets to the port reach the
+    host at all.
+- order: 4
+  cost: 40
+  content: Compare the SYN result with the ACK result. A port closed in one and unfiltered in the other has no firewall
+    rule; filtered in both is blocked.
+- order: 5
+  cost: 60
+  content: 'Record the two blocked ports with state filtered (that is what you observed), their services and a low
+    risk: a compensating control is working. Do not record the port that is merely closed.'
+summary: Infer a packet filter's rules from filtered, closed and unfiltered results, and report which database ports
+  are blocked.
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic nmap literacy
+tags:
+- nmap
+- hands-on
+- network-scanning
+- security
+- firewall
+- ack-scan
+- filtered
+- reason
+linked_tutorial: nmap-zero-hero
+what_you_will_learn:
+- The meaning of open, closed, filtered and unfiltered, and the reasons behind them
+- What an ACK scan can and cannot tell you about a firewall
+- Writing a finding for a control that works
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab scanning lab
+    hostname: jump-host
+    ip: 10.10.10.250
+    specs: nmap console on the lab network
+  pre_installed:
+  - nmap
+  credentials: []
+tasks:
+- id: task_1
+  title: 'db01: Which Database Ports Are Blocked and Which Are Just Not Listening?'
+  description: Infer a packet filter's rules from filtered, closed and unfiltered results, and report which database
+    ports are blocked.
+  background: 'The DB tier policy: db01 (10.10.10.20) must only accept PostgreSQL (5432) from app01 (10.10.10.21).
+    Your scan from the corporate LAN shows odd results. For the audit, work out for ports 22, 1433, 3306 and 5432
+    which are blocked by the packet filter and which simply have no listener, and attach two pieces of evidence:
+    a scan that shows nmap''s reason for each state, and an ACK scan that maps the filter. Only db01 is in scope.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A required scan is missing, or a port is recorded with the wrong state or as a false positive.
+solution:
+  summary: nmap -sT --reason -p 22,1433,3306,5432 10.10.10.20; sudo nmap -sA -p 22,1433,3306,5432 10.10.10.20; record
+    5432/tcp postgresql filtered and 1433/tcp ms-sql-s filtered (low).
+  files_changed: []
+  commands_run:
+  - nmap -sT --reason -p 22,1433,3306,5432 10.10.10.20; sudo nmap -sA -p 22,1433,3306,5432 10.10.10.20; record 5432/tcp
+    postgresql filtered and 1433/tcp ms-sql-s filtered (low).
+  reference_docs: nmap-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: reason
+    command: '# task:reason'
+    next_on: task_check
+    title: Run a SYN or connect scan of ports 22,1433,3306,5432 with --reason so each stat…
+    instruction: '--reason adds a REASON column: reset/conn-refused (a RST came back: closed), no-response (a drop)
+      or admin-prohibited (an ICMP reject). Press Check this task when you are done; the check reads the scans you
+      ran and the findings you recorded.'
+    expected_output: Run a SYN or connect scan of ports 22,1433,3306,5432 with --reason so each state shows why
+  - step: 2
+    task: ack
+    command: '# task:ack'
+    next_on: task_check
+    title: Run an ACK scan (sudo nmap -sA) of the same ports to map which ones the filter …
+    instruction: -sA only separates filtered from unfiltered. unfiltered means an RST came back, whether or not
+      anything listens. Press Check this task when you are done; the check reads the scans you ran and the findings
+      you recorded.
+    expected_output: Run an ACK scan (sudo nmap -sA) of the same ports to map which ones the filter touches
+  - step: 3
+    task: blocked-pg
+    command: '# task:blocked-pg'
+    next_on: task_check
+    title: Record 5432/tcp as filtered (blocked by the packet filter), service postgresql,…
+    instruction: 5432 is an open PostgreSQL listener hidden by a drop rule for the scanner's address. Filtered is
+      the state you saw, so record that state. Press Check this task when you are done; the check reads the scans
+      you ran and the findings you recorded.
+    expected_output: Record 5432/tcp as filtered (blocked by the packet filter), service postgresql, low risk
+  - step: 4
+    task: blocked-ms
+    command: '# task:blocked-ms'
+    next_on: task_check
+    title: Record 1433/tcp as filtered by a reject rule, service ms-sql-s, low risk
+    instruction: 1433 answers with an ICMP admin-prohibited, which nmap also reports as filtered. Press Check this
+      task when you are done; the check reads the scans you ran and the findings you recorded.
+    expected_output: Record 1433/tcp as filtered by a reject rule, service ms-sql-s, low risk
+limitations:
+- 'A training model of nmap over a lab network, not the real tool: nothing is ever sent to a real address. Options
+  the model does not implement (decoys, spoofing, FIN/Xmas scans, output files, most NSE scripts) are refused rather
+  than guessed.'
+- The default 'top 1000' port list is an approximation of nmap's frequency table, UDP answers are modelled per service,
+  and scan times are modelled seconds, not measurements.
+- The packet filter is a rule table (allow, drop, reject, allow-from-source); real firewalls also rate-limit, log
+  and rewrite.

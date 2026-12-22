@@ -1,0 +1,151 @@
+title: Helm Upgrade Failed in CI and Left the Release in 'failed' State
+slug: devops-helm-atomic-rollback-needed
+technology: devops
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: devops
+time_limit: 1500
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: Helm Upgrade Failed in CI and Left the Release in
+  ''failed'' State.
+
+
+  ENVIRONMENT: FixitLab''s CI/CD console for the fixitlab/app repository: the Code tab (files, branches, commits),
+  Actions (workflow runs and job logs), Settings (secrets, environments, branch protection), a container registry
+  and the production Kubernetes cluster. Every push runs the workflows in the repository.
+
+
+  SYMPTOM: The last deploy ran `helm upgrade --wait`, timed out, and release app is stuck in ''failed''. The previous
+  version still answers, but nothing new can ship.
+
+
+  OBJECTIVE: Get Helm release app deployed again, fix the readiness probe path in values-prod.yaml, and make the
+  pipeline roll back failed upgrades by itself with --atomic.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live state of the repository, the workflow
+  runs, the settings and the cluster, and every constraint (nothing else weakened or removed) must hold. The checklist
+  updates as you work and each task can be checked on its own; no marker file is involved.
+
+
+  LIMITATIONS: A training model of GitHub Actions, a container registry, Kubernetes, Argo CD and Flux, not the real
+  services: only a subset of each exists, controller intervals are compressed, and nothing leaves the lab.'
+initial_state: The last deploy ran `helm upgrade --wait`, timed out, and release app is stuck in 'failed'. The previous
+  version still answers, but nothing new can ship.
+objectives:
+- Read the release history and find why revision 3 failed
+- Restore a deployed release and correct the probe path in chart/values-prod.yaml
+- Add --atomic to the pipeline's helm upgrade and confirm a green run
+hints:
+- order: 1
+  cost: 0
+  content: 'Open the Helm tab: each revision has a status. Revision 3 is failed; its description and the run log
+    give the reason.'
+- order: 2
+  cost: 10
+  content: The readiness probe got a 404 for /healthz. The image serves /health.
+- order: 3
+  cost: 25
+  content: 'A failed release can be undone with `helm rollback app` to the last revision that worked; the Helm tab
+    has a Rollback button. That is a stopgap: the values are still wrong.'
+- order: 4
+  cost: 40
+  content: 'Set `probe.path: /health` in chart/values-prod.yaml and commit to main: the pipeline upgrades the release.'
+- order: 5
+  cost: 60
+  content: Add `--atomic` to the `helm upgrade --install app ./chart ... --wait` command in .github/workflows/deploy.yml
+    so a failed upgrade rolls back automatically.
+summary: Get Helm release app deployed again, fix the readiness probe path in values-prod.yaml, and make the pipeline
+  roll back failed upgrades by itself with --atomic.
+estimated_minutes: 25
+xp_reward: 170
+prerequisites:
+- Basic devops literacy
+tags:
+- fix
+- hands-on
+- devops
+- ci-cd
+- github-actions
+- helm
+- rollback
+linked_tutorial: devops-engineering-zero-hero
+what_you_will_learn:
+- Reading Helm release history
+- What --wait and --atomic do
+- Why a rollback is not a fix
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab CI/CD lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - devops
+  - journalctl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Helm Upgrade Failed in CI and Left the Release in 'failed' State
+  description: Get Helm release app deployed again, fix the readiness probe path in values-prod.yaml, and make the
+    pipeline roll back failed upgrades by itself with --atomic.
+  background: The last deploy ran `helm upgrade --wait`, timed out, and release app is stuck in 'failed'. The previous
+    version still answers, but nothing new can ship.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Release app is not deployed or production/app is not Healthy, values-prod.yaml still has the
+      wrong probe path, --atomic is missing, or the release was uninstalled or renamed.
+solution:
+  summary: Roll back or re-upgrade so release app is deployed, set probe.path to /health in chart/values-prod.yaml
+    and add --atomic to the helm upgrade in .github/workflows/deploy.yml; the run on main is green.
+  files_changed: []
+  commands_run:
+  - Roll back or re-upgrade so release app is deployed, set probe.path to /health in chart/values-prod.yaml and
+    add --atomic to the helm upgrade in .github/workflows/deploy.yml; the run on main is green.
+  reference_docs: devops-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: release-deployed
+    command: '# task:release-deployed'
+    next_on: task_check
+    title: Release app is deployed and production/app is Healthy
+    instruction: 'Open the Helm tab: the history shows each revision and why the last one failed. A failed upgrade
+      can be undone with a rollback to the last revision that worked. Press Check this task when you are done; the
+      check reads the live state of the repository, pipeline and cluster.'
+    expected_output: Release app is deployed and production/app is Healthy
+  - step: 2
+    task: values-fixed
+    command: '# task:values-fixed'
+    next_on: task_check
+    title: values-prod.yaml no longer asks for a probe path the image does not serve
+    instruction: The failing pods report a readiness probe error. Compare the probe path in chart/values-prod.yaml
+      with what the image serves (it answers /health). Press Check this task when you are done; the check reads
+      the live state of the repository, pipeline and cluster.
+    expected_output: values-prod.yaml no longer asks for a probe path the image does not serve
+  - step: 3
+    task: atomic-pipeline
+    command: '# task:atomic-pipeline'
+    next_on: task_check
+    title: The pipeline uses --atomic and its run on the current commit is green
+    instruction: '`helm upgrade --atomic` rolls the release back by itself when the upgrade fails. Add it to the
+      command, commit to main, and read the run. Press Check this task when you are done; the check reads the live
+      state of the repository, pipeline and cluster.'
+    expected_output: The pipeline uses --atomic and its run on the current commit is green
+limitations:
+- 'A training model of GitHub Actions, a container registry, Kubernetes, Argo CD and Flux, not the real services:
+  only a subset of each exists, controller intervals are compressed, and nothing leaves the lab.'
+scenario_type: fix

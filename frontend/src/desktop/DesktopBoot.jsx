@@ -1,0 +1,58 @@
+import { useCallback, useEffect, useState } from 'react'
+import { desktopApi } from './api'
+import SetupWizard from './SetupWizard'
+import { Spinner } from './ui'
+
+const MAX_WAIT_MS = 90_000
+
+/**
+ * Gate in front of the whole app: waits for the local backend (it may still be
+ * starting), runs the first-run wizard once, then renders the app.
+ */
+export default function DesktopBoot({ children }) {
+  const [phase, setPhase] = useState('loading') // loading | wizard | ready | failed
+  const [attempt, setAttempt] = useState(0)
+
+  const boot = useCallback(async (signal) => {
+    const started = Date.now()
+    while (!signal.aborted) {
+      try {
+        const st = await desktopApi.status()
+        if (!signal.aborted) setPhase(st.setup_complete ? 'ready' : 'wizard')
+        return
+      } catch {
+        if (Date.now() - started > MAX_WAIT_MS) { if (!signal.aborted) setPhase('failed'); return }
+        await new Promise((r) => setTimeout(r, 800))
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    const ac = new AbortController()
+    setPhase('loading')
+    boot(ac.signal)
+    return () => ac.abort()
+  }, [boot, attempt])
+
+  if (phase === 'loading') {
+    return (
+      <div className="min-h-screen bg-[#080a16] text-white flex flex-col items-center justify-center gap-3">
+        <Spinner className="text-accent-cyan" />
+        <p className="text-sm text-surface-400 m-0">Starting FixItLab…</p>
+      </div>
+    )
+  }
+  if (phase === 'failed') {
+    return (
+      <div className="min-h-screen bg-[#080a16] text-white flex flex-col items-center justify-center gap-3 p-6 text-center">
+        <h1 className="text-xl font-bold m-0">FixItLab could not start</h1>
+        <p className="text-sm text-surface-400 max-w-md m-0">
+          The local engine did not respond. Close and reopen the app. If it keeps happening, the log is in the data folder under <code>logs/fixitlab.log</code>.
+        </p>
+        <button className="btn-primary text-sm" onClick={() => setAttempt((a) => a + 1)}>Try again</button>
+      </div>
+    )
+  }
+  if (phase === 'wizard') return <SetupWizard onDone={() => setPhase('ready')} />
+  return children
+}

@@ -1,0 +1,171 @@
+title: Pods in shop Have No Sidecar, So the Policy Is Not Enforced
+slug: mesh-sidecar-not-injected
+technology: service-mesh
+category: Fix
+difficulty: easy
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Security says ratings accepts calls from anybody although AuthorizationPolicy ratings-from-reviews
+  limits it to the reviews service account. `kubectl get pods -n shop` shows READY 1/1. Get every workload in shop
+  into the mesh so that the policy is enforced and the page (sleep -> productpage -> reviews -> ratings) keeps working.
+
+
+  ENVIRONMENT: FixitLab''s service-mesh console: Istio-style manifests you edit and apply, kubectl/istioctl/curl
+  equivalents and a deterministic model of sidecar and gateway routing, mTLS and authorization over a small shop
+  cluster.
+
+
+  SYMPTOM: `kubectl get pods -n shop` shows READY 1/1 and ratings accepts anyone.
+
+
+  OBJECTIVE: A typo in the namespace label keeps pods out of the mesh and an identity-based policy unenforced: fix
+  the label and restart.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl
+  analyze` codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.
+  Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature). Requests are sequences of synthetic probes with a reproducible weighted-choice
+  sequence; latencies are scripted numbers; load balancing is round-robin. Whether an undefined subset shows as
+  `NR` or `NC` in the access log depends on the Istio version; the lab uses `NR`.'
+objectives:
+- Read istioctl analyze
+- Fix the label
+- Restart the workloads
+- Verify enforcement
+initial_state: '`kubectl get pods -n shop` shows READY 1/1 and ratings accepts anyone.'
+hints:
+- order: 1
+  cost: 0
+  content: Run `istioctl analyze -n shop` first; its warnings point at the namespace and at pods.
+- order: 2
+  cost: 10
+  content: Compare the label value with what the injection webhook expects.
+- order: 3
+  cost: 25
+  content: Fixing the label does not change running pods.
+- order: 4
+  cost: 40
+  content: A policy that names a service account needs the caller to present a mesh identity.
+- order: 5
+  cost: 60
+  content: Restart every deployment in the namespace, not just one. Look at istio-injection.
+summary: 'A typo in the namespace label keeps pods out of the mesh and an identity-based policy unenforced: fix
+  the label and restart.'
+estimated_minutes: 20
+xp_reward: 100
+prerequisites:
+- Basic Kubernetes networking literacy
+tags:
+- fix
+- hands-on
+- service-mesh
+- istio
+- kubernetes
+- injection
+- authorizationpolicy
+linked_tutorial: kubernetes-deep-zero-hero
+what_you_will_learn:
+- Injection labels
+- Rollout after enabling injection
+- Identity needs sidecars
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab service-mesh lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - kubectl
+  - istioctl
+  - linkerd
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Pods in shop Have No Sidecar, So the Policy Is Not Enforced
+  description: 'A typo in the namespace label keeps pods out of the mesh and an identity-based policy unenforced:
+    fix the label and restart.'
+  background: '`kubectl get pods -n shop` shows READY 1/1 and ratings accepts anyone.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Some pod still has no sidecar, or the policy is not enforced, or the page broke.
+solution:
+  summary: Label shop istio-injection=enabled --overwrite and restart all deployments in shop.
+  files_changed: []
+  commands_run:
+  - Label shop istio-injection=enabled --overwrite and restart all deployments in shop.
+  reference_docs: istio-traffic-management
+consoles:
+- mesh
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: label
+    command: '# task:label'
+    next_on: task_check
+    title: Namespace shop is enabled for sidecar injection
+    instruction: '`istioctl analyze -n shop` explains what is wrong with the namespace label. Press Check this task
+      when you are done; the check reads the live state of the environment.'
+    expected_output: Namespace shop is enabled for sidecar injection
+  - step: 2
+    task: sidecars
+    command: '# task:sidecars'
+    next_on: task_check
+    title: Every pod in shop runs with a sidecar
+    instruction: Injection happens when a pod is created. Press Check this task when you are done; the check reads
+      the live state of the environment.
+    expected_output: Every pod in shop runs with a sidecar
+  - step: 3
+    task: enforced
+    command: '# task:enforced'
+    next_on: task_check
+    title: ratings rejects callers other than reviews (HTTP 403), and the page still works
+    instruction: Test with `curl http://ratings.shop:9080/ratings/1` from sleep and from the page flow. Press Check
+      this task when you are done; the check reads the live state of the environment.
+    expected_output: ratings rejects callers other than reviews (HTTP 403), and the page still works
+  - step: 4
+    task: clean
+    command: '# task:clean'
+    next_on: task_check
+    title: istioctl analyze reports no injection problem in shop
+    instruction: Run `istioctl analyze -n shop`. Press Check this task when you are done; the check reads the live
+      state of the environment.
+    expected_output: istioctl analyze reports no injection problem in shop
+limitations:
+- 'This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl analyze`
+  codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.'
+- 'Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature).'
+- Requests are sequences of synthetic probes with a reproducible weighted-choice sequence; latencies are scripted
+  numbers; load balancing is round-robin. Whether an undefined subset shows as `NR` or `NC` in the access log depends
+  on the Istio version; the lab uses `NR`.
+scenario_type: fix

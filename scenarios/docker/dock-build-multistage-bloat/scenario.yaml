@@ -1,0 +1,171 @@
+title: 'Ledger API Image Is 850 MB: Ship the Binary, Not the Compiler'
+slug: dock-build-multistage-bloat
+technology: docker
+category: Build
+difficulty: medium
+lab_mode: simulation
+simulation_type: docker
+time_limit: 1320
+max_score: 100
+is_free: true
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: Ledger API Image Is 850 MB: Ship the Binary, Not the
+  Compiler.
+
+
+  ENVIRONMENT: FixitLab''s Docker host console: a single lab host with a Docker CLI terminal, the project folder
+  (Dockerfile, compose file, env files) in a file editor, and container, image, network and volume inventories.
+  All commands run in the lab environment; no real containers are started.
+
+
+  SYMPTOM: docker images shows acme/ledger-api:1.0 at 854 MB. docker history lists a 840 MB golang base layer under
+  the 14 MB binary.
+
+
+  OBJECTIVE: Turn a single-stage Go build into a multi-stage build whose final image is under 60 MB, contains no
+  toolchain or source, and still starts.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated container, volume or secret disturbed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: Sizes are modelled per layer from the base image (golang 840 MB, alpine 8 MB, scratch 0) plus what
+  each step writes; they are close to real figures, not measurements. Only `go build` is executed during a build;
+  tests, modules and caches are not modelled. Static versus dynamic linking is modelled through CGO_ENABLED.'
+initial_state: docker images shows acme/ledger-api:1.0 at 854 MB. docker history lists a 840 MB golang base layer
+  under the 14 MB binary.
+objectives:
+- Find the layer that holds the size
+- Write a builder stage and a minimal runtime stage with COPY --from
+- Build a static binary so it runs on alpine or scratch
+- Replace the running container with the small image
+hints:
+- order: 1
+  cost: 0
+  content: The service is a single static program, yet the image carries everything needed to compile it.
+- order: 2
+  cost: 10
+  content: 'docker history acme/ledger-api:1.0 sizes every layer: the FROM golang:1.22 line is the bulk.'
+- order: 3
+  cost: 25
+  content: A multi-stage Dockerfile compiles in one stage and copies only the result into a second, small stage.
+- order: 4
+  cost: 40
+  content: FROM golang:1.22 AS build ... RUN go build ..., then FROM alpine:3.20 and COPY --from=build /out/ledger-api
+    /ledger-api. A binary built with CGO enabled needs glibc and fails on alpine.
+- order: 5
+  cost: 60
+  content: RUN CGO_ENABLED=0 go build -o /out/ledger-api . in the build stage, docker build -t acme/ledger-api:1.1
+    ., docker rm -f ledger-api, docker run -d --name ledger-api -p 8090:8090 acme/ledger-api:1.1.
+summary: Turn a single-stage Go build into a multi-stage build whose final image is under 60 MB, contains no toolchain
+  or source, and still starts.
+estimated_minutes: 22
+xp_reward: 170
+prerequisites:
+- Basic docker literacy
+tags:
+- fix
+- hands-on
+- docker
+- containers
+- build
+- multi-stage
+- image-size
+- go
+linked_tutorial: docker-containers-zero-hero
+what_you_will_learn:
+- How multi-stage builds exclude build tooling
+- Static versus dynamic binaries and CGO_ENABLED
+- Reading docker history to find size
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Docker host
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - docker
+  - docker-compose
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Ledger API Image Is 850 MB: Ship the Binary, Not the Compiler'
+  description: Turn a single-stage Go build into a multi-stage build whose final image is under 60 MB, contains
+    no toolchain or source, and still starts.
+  background: docker images shows acme/ledger-api:1.0 at 854 MB. docker history lists a 840 MB golang base layer
+    under the 14 MB binary.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The Dockerfile is not multi-stage, the new image is over 60 MB, still has the toolchain or source,
+      its process does not start, or the container still runs 1.0.
+solution:
+  summary: 'multi-stage Dockerfile: FROM golang:1.22 AS build / RUN CGO_ENABLED=0 go build -o /out/ledger-api .
+    / FROM alpine:3.20 / COPY --from=build /out/ledger-api /ledger-api; docker build -t acme/ledger-api:1.1 .; docker
+    rm -f ledger-api; docker run -d --name ledger-api -p 8090:8090 acme/ledger-api:1.1'
+  files_changed: []
+  commands_run:
+  - 'multi-stage Dockerfile: FROM golang:1.22 AS build / RUN CGO_ENABLED=0 go build -o /out/ledger-api . / FROM
+    alpine:3.20 / COPY --from=build /out/ledger-api /ledger-api; docker build -t acme/ledger-api:1.1 .; docker rm
+    -f ledger-api; docker run -d --name ledger-api -p 8090:8090 acme/ledger-api:1.1'
+  reference_docs: docker-containers-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Find where the size comes from
+    instruction: docker images shows 850 MB; docker history acme/ledger-api:1.0 lists the layers and their sizes.
+      Press Check this task when you are done; the check reads the live engine state.
+    expected_output: Find where the size comes from
+  - step: 2
+    task: dockerfile
+    command: '# task:dockerfile'
+    next_on: task_check
+    title: The Dockerfile is a multi-stage build that still compiles the program
+    instruction: FROM golang:1.22 AS build ... RUN go build ... then FROM alpine:3.20 and COPY --from=build /out/ledger-api
+      /ledger-api. Press Check this task when you are done; the check reads the live engine state.
+    expected_output: The Dockerfile is a multi-stage build that still compiles the program
+  - step: 3
+    task: small
+    command: '# task:small'
+    next_on: task_check
+    title: A new image is under 60 MB, has no toolchain and its process starts
+    instruction: 'docker build -t acme/ledger-api:1.1 . A binary built with CGO enabled is dynamically linked and
+      fails on alpine/scratch: use CGO_ENABLED=0 go build. Press Check this task when you are done; the check reads
+      the live engine state.'
+    expected_output: A new image is under 60 MB, has no toolchain and its process starts
+  - step: 4
+    task: running
+    command: '# task:running'
+    next_on: task_check
+    title: '`ledger-api` runs from the small image on port 8090'
+    instruction: docker rm -f ledger-api, then docker run -d --name ledger-api -p 8090:8090 acme/ledger-api:1.1
+      Press Check this task when you are done; the check reads the live engine state.
+    expected_output: '`ledger-api` runs from the small image on port 8090'
+  - step: 5
+    task: serving
+    command: '# task:serving'
+    next_on: task_check
+    title: http://localhost:8090/health answers
+    instruction: curl http://localhost:8090/health Press Check this task when you are done; the check reads the
+      live engine state.
+    expected_output: http://localhost:8090/health answers
+consoles:
+- docker
+limitations:
+- Sizes are modelled per layer from the base image (golang 840 MB, alpine 8 MB, scratch 0) plus what each step writes;
+  they are close to real figures, not measurements.
+- Only `go build` is executed during a build; tests, modules and caches are not modelled. Static versus dynamic
+  linking is modelled through CGO_ENABLED.

@@ -1,0 +1,160 @@
+slug: bm-deploy-storage-raid
+title: db-node-01 Needs an OS Disk and a RAID 10 Data Volume Before Deploy
+technology: baremetal
+category: Fix
+difficulty: hard
+scenario_type: fix
+time_limit: 1320
+max_score: 100
+lab_mode: simulation
+simulation_type: baremetal
+infrastructure_type: simulation
+is_free: false
+description: 'CONTEXT: The bare-metal operations team has raised a ticket: db-node-01 Needs an OS Disk and a RAID
+  10 Data Volume Before Deploy.
+
+
+  ENVIRONMENT: FixitLab''s MAAS console for a small bare-metal site: a region controller (region-1) and a rack controller
+  (rack-1) serving VLANs mgmt (BMC network, vid 10), pxe (vid 20), storage (vid 30) and rack-b (vid 40); servers
+  with IPMI/Redfish BMCs; an IPMI console with ipmitool; and DC-Ops technicians who work on machines marked Broken.
+
+
+  SYMPTOM: db-node-01 boots UEFI and is Ready, but a previous tenant''s blank storage layout has nothing mounted
+  and no EFI system partition, so a deployment fails with a Curtin error.
+
+
+  OBJECTIVE: Build the storage layout the DBAs asked for on db-node-01, an OS disk with an EFI partition and an
+  xfs RAID 10 mounted at /data, and deploy ubuntu/jammy.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live MAAS, BMC, network and hardware
+  state, and every constraint (no other machine disturbed, least privilege kept, no failed test overridden) must
+  hold. The checklist updates as you work and each task can be checked on its own; nothing is checked by a marker
+  file.
+
+
+  LIMITATIONS: A training model of MAAS 3.x, IPMI 2.0 and a server rack, not real hardware or a real MAAS region:
+  it was never compared with a production MAAS, and commissioning, testing and deployment take seconds.'
+objectives:
+- Restore a deployable boot disk layout with a root filesystem and an EFI partition
+- Create a RAID 10 over the four NVMe drives and nothing else
+- Format it xfs and mount it at /data
+- Deploy ubuntu/jammy and confirm it deploys
+initial_state: db-node-01 boots UEFI and is Ready, but a previous tenant's blank storage layout has nothing mounted
+  and no EFI system partition, so a deployment fails with a Curtin error.
+hints:
+- order: 1
+  cost: 0
+  content: Try the deployment, or read the machine's Storage tab. The deployment log names what Curtin cannot do
+    with the current layout.
+- order: 2
+  cost: 10
+  content: A UEFI machine needs an EFI system partition on its boot disk and a root filesystem. MAAS has ready-made
+    layouts that create both.
+- order: 3
+  cost: 25
+  content: Applying a layout resets the storage configuration, so do it first. A RAID built before it would be discarded.
+- order: 4
+  cost: 40
+  content: RAID 10 needs at least four devices. The four NVMe drives are the data disks; the two SSDs belong to
+    the OS side.
+- order: 5
+  cost: 60
+  content: Create the RAID from nvme0n1 to nvme3n1, format the RAID device xfs with mount point /data, then deploy
+    ubuntu/jammy.
+summary: Build the storage layout the DBAs asked for on db-node-01, an OS disk with an EFI partition and an xfs
+  RAID 10 mounted at /data, and deploy ubuntu/jammy.
+estimated_minutes: 22
+xp_reward: 180
+prerequisites:
+- Basic baremetal literacy
+tags:
+- fix
+- hands-on
+- baremetal
+- maas
+- storage
+- raid
+- curtin
+- uefi
+linked_tutorial: bare-metal-datacenter-zero-hero
+what_you_will_learn:
+- Reading a Curtin deployment failure to find the storage fault
+- Building a RAID 10 and a mounted filesystem in MAAS storage configuration
+- Why a layout reset must come before custom storage
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab physical server lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - baremetal
+  - bash
+  - coreutils
+  - journalctl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: db-node-01 Needs an OS Disk and a RAID 10 Data Volume Before Deploy
+  description: Build the storage layout the DBAs asked for on db-node-01, an OS disk with an EFI partition and an
+    xfs RAID 10 mounted at /data, and deploy ubuntu/jammy.
+  background: db-node-01 boots UEFI and is Ready, but a previous tenant's blank storage layout has nothing mounted
+    and no EFI system partition, so a deployment fails with a Curtin error.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The boot layout is not deployable, the RAID 10 or the /data mount is missing, or the machine
+      was not deployed with them.
+solution:
+  summary: 'Storage: apply the flat layout; Create RAID level 10 on nvme0n1-nvme3n1; Format md0 xfs mounted at /data;
+    Deploy ubuntu/jammy.'
+  files_changed: []
+  commands_run:
+  - 'Storage: apply the flat layout; Create RAID level 10 on nvme0n1-nvme3n1; Format md0 xfs mounted at /data; Deploy
+    ubuntu/jammy.'
+  reference_docs: baremetal-fundamentals
+jira_priority: Medium
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: boot
+    command: '# task:boot'
+    next_on: task_check
+    title: The boot disk has a root filesystem and an EFI system partition
+    instruction: 'Machine > Storage: apply the flat layout (it resets everything else, so do it before building
+      the RAID). Press Check this task when you are done; the check reads the live MAAS state.'
+    expected_output: The boot disk has a root filesystem and an EFI system partition
+  - step: 2
+    task: raid
+    command: '# task:raid'
+    next_on: task_check
+    title: A RAID 10 across the four NVMe drives exists
+    instruction: 'Storage > Create RAID: level 10, select nvme0n1 to nvme3n1 only. Press Check this task when you
+      are done; the check reads the live MAAS state.'
+    expected_output: A RAID 10 across the four NVMe drives exists
+  - step: 3
+    task: data
+    command: '# task:data'
+    next_on: task_check
+    title: The RAID is formatted xfs and mounted at /data
+    instruction: 'Storage: format the RAID device as xfs and mount it at /data. Press Check this task when you are
+      done; the check reads the live MAAS state.'
+    expected_output: The RAID is formatted xfs and mounted at /data
+  - step: 4
+    task: deploy
+    command: '# task:deploy'
+    next_on: task_check
+    title: db-node-01 is Deployed from ubuntu/jammy with that storage layout
+    instruction: Deploy. If it fails, the Logs tab names the Curtin error. Press Check this task when you are done;
+      the check reads the live MAAS state.
+    expected_output: db-node-01 is Deployed from ubuntu/jammy with that storage layout
+limitations:
+- 'A training model of MAAS 3.x, IPMI 2.0 and a server rack, not real hardware or a real MAAS region: it was never
+  compared with a production MAAS, and commissioning, testing and deployment take seconds.'

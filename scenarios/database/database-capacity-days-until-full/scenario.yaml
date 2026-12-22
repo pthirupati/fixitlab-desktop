@@ -1,0 +1,227 @@
+title: Which database volume fills first? Forecast from the last 7 days, not the last 30
+slug: database-capacity-days-until-full
+technology: database
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: Which database volume fills first? Forecast from the last 7 days, not the last 30. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
+
+  SYMPTOM / STARTING STATE: The capacity dashboard averages growth over the whole month. The sessions volume looked safe at 0.2 GB per day, but it started growing at 6 GB per day last week and will fill within days. Orders and events are steady, archive is nearly flat.
+
+  OBJECTIVE: Compute each volume's growth rate from the last 7 samples and the days left until it is full, so a recent change (sessions) is not averaged away.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: compute growth over a recent window instead of an all-time average'
+initial_state: The capacity dashboard averages growth over the whole month. The sessions volume looked safe at 0.2
+  GB per day, but it started growing at 6 GB per day last week and will fill within days. Orders and events are
+  steady, archive is nearly flat. solution.sql contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - For each db you need the latest day and the sample six days earlier. ROW_NUMBER() OVER (PARTITION
+    BY db ORDER BY day DESC) numbers the samples newest first: rn = 1 is the latest, rn = 7 is six days earlier.'
+- order: 2
+  cost: 10
+  content: 'APPROACH - Pivot the two samples with conditional aggregation: MAX(CASE WHEN rn = 1 THEN used_gb END)
+    AS latest, MAX(CASE WHEN rn = 7 THEN used_gb END) AS week_ago. Growth is (latest - week_ago) / 6.'
+- order: 3
+  cost: 25
+  content: WHICH TOOL - Join volumes for size_gb. days_left = CAST((size_gb - latest) / growth AS INTEGER) when
+    growth > 0, else NULL (a CASE expression).
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - Do not average the whole month: the 30-day average hides the change on sessions; the last-7-samples
+    window exposes it (6 GB per day).'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION - Verify: SELECT * FROM days_to_full ORDER BY days_left IS NULL, days_left; sessions first
+    with a few days left. Write the statements in solution.sql and use Run to check each one.'
+summary: Compute each volume's growth rate from the last 7 samples and the days left until it is full, so a recent
+  change (sessions) is not averaged away.
+estimated_minutes: 25
+xp_reward: 190
+prerequisites:
+- Basic database administration SQL literacy
+tags:
+- fix
+- hands-on
+- database
+- capacity
+- forecast
+- window-functions
+- monitoring
+linked_tutorial: database-engineering-zero-hero
+what_you_will_learn:
+- Compute growth over a recent window instead of an all-time average
+- Pivot ranked samples with conditional aggregation
+- Handle non-growing volumes explicitly
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Which database volume fills first? Forecast from the last 7 days, not the last 30
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run:
+  - CREATE VIEW days_to_full AS
+  - WITH ranked AS (
+  - SELECT db, day, used_gb, ROW_NUMBER() OVER (PARTITION BY db ORDER BY day DESC) AS rn FROM usage_samples
+  - ),
+  - pivot AS (
+  - SELECT db, MAX(CASE WHEN rn = 1 THEN used_gb END) AS latest, MAX(CASE WHEN rn = 7 THEN used_gb END) AS week_ag
+  - )
+  - SELECT p.db AS db, p.latest AS used_gb, (p.latest - p.week_ago) / 6.0 AS growth_gb_per_day,
+  - CASE WHEN (p.latest - p.week_ago) / 6.0 > 0 THEN CAST((v.size_gb - p.latest) / ((p.latest - p.week_ago) / 6.0)
+  - FROM pivot p JOIN volumes v ON v.db = p.db;
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    Create a view days_to_full(db, used_gb, growth_gb_per_day, days_left):
+      - used_gb is the latest sample; growth_gb_per_day is (latest used - used 6 days earlier) / 6 using the last 7 daily samples;
+      - days_left is (size_gb - used_gb) / growth_gb_per_day, rounded down to a whole number of days; for a volume that is not growing (growth <= 0) days_left is NULL;
+      - one row per volume, ordered in queries by days_left (smallest first, NULLs last).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE volumes (db TEXT PRIMARY KEY, size_gb INTEGER NOT NULL);
+      INSERT INTO volumes VALUES ('orders', 500), ('events', 2000), ('archive', 4000), ('sessions', 100);
+      CREATE TABLE usage_samples (db TEXT NOT NULL, day TEXT NOT NULL, used_gb REAL NOT NULL, PRIMARY KEY (db, day));
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'orders', date('2026-09-27', '+' || n || ' days'), 300 + n * 3.5 FROM seq;
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'events', date('2026-09-27', '+' || n || ' days'), 900 + n * 31 + (n % 5) * 8 FROM seq;
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'archive', date('2026-09-27', '+' || n || ' days'), 3000 + n * 0.5 FROM seq;
+      INSERT INTO usage_samples (db, day, used_gb) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30) SELECT 'sessions', date('2026-09-27', '+' || n || ' days'), CASE WHEN n <= 24 THEN 45 ELSE 45 + (n - 24) * 6 END FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- CREATE VIEW days_to_full AS ...
+    readonly: false
+  visible_tests:
+  - name: sessions is the first to fill
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT db FROM days_to_full ORDER BY days_left IS NULL, days_left LIMIT 1')
+      assert r == [('sessions',)], r
+  hidden_tests:
+  - name: growth is measured over the last 7 samples
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {d: round(g, 2) for d, g in rows('SELECT db, growth_gb_per_day FROM days_to_full')}
+      assert r['sessions'] == 6.0 and abs(r['orders'] - 3.5) < 0.01 and abs(r['archive'] - 0.5) < 0.01, r
+  - name: days left are whole days
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {d: x for d, x in rows('SELECT db, days_left FROM days_to_full')}
+      assert r['sessions'] == 3 and r['orders'] == 27, r
+      assert all(v is None or isinstance(v, int) for v in r.values())
+  - name: latest usage is reported
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = {d: u for d, u in rows('SELECT db, used_gb FROM days_to_full')}
+      assert abs(r['orders'] - (300 + 30 * 3.5)) < 0.01, r
+  - name: a shrinking volume has NULL days_left
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE usage_samples SET used_gb = 3100 - CAST(julianday(day) - julianday('2026-09-27') AS INTEGER) WHERE db = 'archive'")
+      assert rows("SELECT days_left FROM days_to_full WHERE db = 'archive'") == [(None,)]
+  - name: one row per volume
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM days_to_full') == 4
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE VIEW days_to_full AS
+  WITH ranked AS (
+    SELECT db, day, used_gb, ROW_NUMBER() OVER (PARTITION BY db ORDER BY day DESC) AS rn FROM usage_samples
+  ),
+  pivot AS (
+    SELECT db, MAX(CASE WHEN rn = 1 THEN used_gb END) AS latest, MAX(CASE WHEN rn = 7 THEN used_gb END) AS week_ago FROM ranked WHERE rn <= 7 GROUP BY db
+  )
+  SELECT p.db AS db, p.latest AS used_gb, (p.latest - p.week_ago) / 6.0 AS growth_gb_per_day,
+         CASE WHEN (p.latest - p.week_ago) / 6.0 > 0 THEN CAST((v.size_gb - p.latest) / ((p.latest - p.week_ago) / 6.0) AS INTEGER) END AS days_left
+  FROM pivot p JOIN volumes v ON v.db = p.db;

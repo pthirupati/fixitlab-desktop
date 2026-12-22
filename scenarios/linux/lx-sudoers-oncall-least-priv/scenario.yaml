@@ -1,0 +1,163 @@
+title: 'On-Call Group Has a Copy of the wheel Rule: Reduce It to Three Exact Commands'
+slug: lx-sudoers-oncall-least-priv
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: /root/ONCALL-ACCESS.txt: group oncall gets exactly three commands as root without a password;
+  the pasted ALL=(ALL) ALL rule must go. Use a drop-in, validate it, leave /etc/sudoers alone.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `sudo -l -U priya` shows `(ALL) ALL`: on-call engineers have a full root shell.
+
+
+  OBJECTIVE: Replace a blanket sudo rule with a Cmnd_Alias of exact command lines, NOPASSWD, valid syntax and mode,
+  and no wildcard that widens it.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: sudoers is parsed with the user-spec grammar (aliases, tags, runas, negation, last match wins); Defaults
+  entries are accepted but not evaluated. Command matching follows sudoers(5) for exact arguments, a trailing *
+  and directories; regular-expression and sudoedit specs are not modelled. The commands are decided by policy; sudo
+  -l shows the matching rules, and no PAM or password prompt is modelled.'
+objectives:
+- Read the current rule with sudo -l -U and find the file that grants it
+- Grant only systemctl restart/status payments and journalctl -u payments, NOPASSWD, to %oncall
+- Make sure extra arguments (another unit, another verb, a wildcard) are refused
+- Validate with visudo -c and keep mode 0440
+initial_state: '`sudo -l -U priya` shows `(ALL) ALL`: on-call engineers have a full root shell.'
+hints:
+- order: 1
+  cost: 0
+  content: '`sudo -l -U priya` (as root) lists what priya may do; `grep -r oncall /etc/sudoers.d` finds the file:
+    /etc/sudoers.d/oncall holds `%oncall ALL=(ALL) ALL`.'
+- order: 2
+  cost: 10
+  content: 'Rewrite that drop-in with a Cmnd_Alias: `Cmnd_Alias PAYMENTS = /usr/bin/systemctl restart payments,
+    /usr/bin/systemctl status payments, /usr/bin/journalctl -u payments` and `%oncall ALL=(root) NOPASSWD: PAYMENTS`.'
+- order: 3
+  cost: 25
+  content: Pin the arguments exactly. `/usr/bin/systemctl restart *` would let them restart sshd or add other units;
+    sudoers matches the whole command line when no wildcard is used.
+- order: 4
+  cost: 40
+  content: Check syntax with `visudo -c` (and `visudo -cf /etc/sudoers.d/oncall`); the file must stay mode 0440
+    owned by root.
+- order: 5
+  cost: 60
+  content: write /etc/sudoers.d/oncall with the Cmnd_Alias and the %oncall NOPASSWD rule; chmod 0440 /etc/sudoers.d/oncall;
+    visudo -c; sudo -l -U priya.
+summary: Replace a blanket sudo rule with a Cmnd_Alias of exact command lines, NOPASSWD, valid syntax and mode,
+  and no wildcard that widens it.
+estimated_minutes: 25
+xp_reward: 250
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- sudoers
+- visudo
+- Cmnd_Alias
+- NOPASSWD
+- least-privilege
+- sudo -l
+- privilege-escalation
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Reading sudo -l
+- Cmnd_Alias and exact command lines
+- Why wildcards in sudoers widen access
+- visudo -c and drop-in modes
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'On-Call Group Has a Copy of the wheel Rule: Reduce It to Three Exact Commands'
+  description: Replace a blanket sudo rule with a Cmnd_Alias of exact command lines, NOPASSWD, valid syntax and
+    mode, and no wildcard that widens it.
+  background: '`sudo -l -U priya` shows `(ALL) ALL`: on-call engineers have a full root shell.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: 'Replace /etc/sudoers.d/oncall with Cmnd_Alias PAYMENTS (exact restart/status payments and journalctl
+    -u payments) and %oncall ALL=(root) NOPASSWD: PAYMENTS, mode 0440, checked with visudo -c.'
+  files_changed: []
+  commands_run:
+  - 'Replace /etc/sudoers.d/oncall with Cmnd_Alias PAYMENTS (exact restart/status payments and journalctl -u payments)
+    and %oncall ALL=(root) NOPASSWD: PAYMENTS, mode 0440, checked with visudo -c.'
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: oncall may run the three payments commands as root without a password
+    instruction: oncall may run the three payments commands as root without a password. Work in the terminal, then
+      press Check this task; the check reads the live state of the host.
+    expected_output: oncall may run the three payments commands as root without a password
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: oncall cannot get a root shell or run other privileged commands
+    instruction: oncall cannot get a root shell or run other privileged commands. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: oncall cannot get a root shell or run other privileged commands
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The sudoers files parse and drop-ins are mode 0440
+    instruction: The sudoers files parse and drop-ins are mode 0440. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: The sudoers files parse and drop-ins are mode 0440
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: The rule matches only the exact command lines (no extra units, verbs or wildcar…
+    instruction: The rule matches only the exact command lines (no extra units, verbs or wildcards). Work in the
+      terminal, then press Check this task; the check reads the live state of the host.
+    expected_output: The rule matches only the exact command lines (no extra units, verbs or wildcards)
+limitations:
+- sudoers is parsed with the user-spec grammar (aliases, tags, runas, negation, last match wins); Defaults entries
+  are accepted but not evaluated.
+- Command matching follows sudoers(5) for exact arguments, a trailing * and directories; regular-expression and
+  sudoedit specs are not modelled.
+- The commands are decided by policy; sudo -l shows the matching rules, and no PAM or password prompt is modelled.

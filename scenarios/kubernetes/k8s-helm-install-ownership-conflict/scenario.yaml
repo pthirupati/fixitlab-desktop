@@ -1,0 +1,187 @@
+title: 'helm install catalog Fails: Object Exists and Cannot Be Imported'
+slug: k8s-helm-install-ownership-conflict
+technology: kubernetes
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1500
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: The platform team has raised a ticket: helm install catalog Fails: Object Exists and Cannot
+  Be Imported.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
+  CoreDNS, an NGINX ingress controller, a metrics-server where the lab needs one, and a toolbox pod (curl, wget,
+  nslookup, nc) for testing from inside the cluster. The shop namespace has a hand-made catalog Deployment and Service;
+  the fixitlab Helm repository is already added. kubectl and ssh <node> work in the lab terminal; YAML can be edited
+  in the Manifest editor. `helm` works in the lab terminal.
+
+
+  SYMPTOM: helm install catalog fixitlab/webapp fails with ''exists and cannot be imported into the current release''.
+  Platform policy wants catalog managed by Helm with 3 replicas, image nginx:1.25 and Service port 8080.
+
+
+  OBJECTIVE: Install a Helm release over objects Helm does not own: understand the ownership metadata error, clear
+  the way, and install with the required values.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: `helm` is a small model of Helm 3: ownership is checked from the managed-by label and the meta.helm.sh
+  annotations exactly as Helm does, but there is one built-in repository (fixitlab) and no chart downloads, dependencies,
+  hooks or tests. A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime,
+  so what a container does when it starts is decided from a small contract per image (listening port, health paths,
+  required environment and files, memory working set). Timings are instant, port-forward is not available (`kubectl
+  top` and the HPA read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'
+initial_state: helm install catalog fixitlab/webapp fails with 'exists and cannot be imported into the current release'.
+  Platform policy wants catalog managed by Helm with 3 replicas, image nginx:1.25 and Service port 8080.
+objectives:
+- Run the install and read the ownership error
+- Remove or hand over the unmanaged catalog Deployment and Service
+- Install the release with the required values
+- Verify 3 Ready replicas answering on port 8080
+hints:
+- order: 1
+  cost: 0
+  content: 'Run the command the ticket describes and read the whole error: it names the object and what it lacks.'
+- order: 2
+  cost: 10
+  content: Helm only manages objects labelled app.kubernetes.io/managed-by=Helm and annotated with meta.helm.sh/release-name
+    and release-namespace for this release.
+- order: 3
+  cost: 25
+  content: Check what is in the way with kubectl get deploy,svc -n shop. catalog-metrics belongs to another team
+    and is not part of this release.
+- order: 4
+  cost: 40
+  content: 'Adopting the old Deployment would still fail: its selector differs from the chart''s and selectors are
+    immutable. Deleting the old catalog Deployment and Service is the clean way.'
+- order: 5
+  cost: 60
+  content: kubectl delete deployment catalog -n shop; kubectl delete service catalog -n shop; helm install catalog
+    fixitlab/webapp -n shop --set replicaCount=3 --set service.port=8080 --set image.repository=docker.io/library/nginx
+    --set image.tag=1.25
+summary: 'Install a Helm release over objects Helm does not own: understand the ownership metadata error, clear
+  the way, and install with the required values.'
+estimated_minutes: 25
+xp_reward: 230
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- helm
+- install
+- ownership
+- labels
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- How Helm decides whether it owns an object
+- Why existing objects block an install and how to clear them
+- Passing values with --set and verifying with helm get values
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'helm install catalog Fails: Object Exists and Cannot Be Imported'
+  description: 'Install a Helm release over objects Helm does not own: understand the ownership metadata error,
+    clear the way, and install with the required values.'
+  background: helm install catalog fixitlab/webapp fails with 'exists and cannot be imported into the current release'.
+    Platform policy wants catalog managed by Helm with 3 replicas, image nginx:1.25 and Service port 8080.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: An unmanaged catalog Deployment or Service still blocks the release, the release is missing or
+      has the wrong values, the live objects differ from the release, catalog is not Ready on 3 replicas, or catalog-metrics
+      was touched.
+solution:
+  summary: helm install (read the error); kubectl delete deployment catalog -n shop; kubectl delete service catalog
+    -n shop; helm install catalog fixitlab/webapp -n shop --set replicaCount=3 --set service.port=8080 --set image.repository=docker.io/library/nginx
+    --set image.tag=1.25; curl http://catalog.shop:8080/.
+  files_changed: []
+  commands_run:
+  - helm install (read the error); kubectl delete deployment catalog -n shop; kubectl delete service catalog -n
+    shop; helm install catalog fixitlab/webapp -n shop --set replicaCount=3 --set service.port=8080 --set image.repository=docker.io/library/nginx
+    --set image.tag=1.25; curl http://catalog.shop:8080/.
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Run the install and read the error
+    instruction: helm install catalog fixitlab/webapp -n shop --set replicaCount=3 ... fails and names the object
+      that is in the way. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: Run the install and read the error
+  - step: 2
+    task: resolved
+    command: '# task:resolved'
+    next_on: task_check
+    title: No unmanaged catalog Deployment or Service remains in the way
+    instruction: Helm only takes over objects that carry its ownership metadata. The simplest repair is kubectl
+      delete deployment catalog -n shop && kubectl delete service catalog -n shop. Press Check this task when you
+      are done; the check reads the live cluster state.
+    expected_output: No unmanaged catalog Deployment or Service remains in the way
+  - step: 3
+    task: installed
+    command: '# task:installed'
+    next_on: task_check
+    title: Release catalog is deployed with replicaCount 3, service.port 8080 and image ng…
+    instruction: helm install catalog fixitlab/webapp -n shop --set replicaCount=3 --set service.port=8080 --set
+      image.repository=docker.io/library/nginx --set image.tag=1.25; helm get values catalog -n shop. Press Check
+      this task when you are done; the check reads the live cluster state.
+    expected_output: Release catalog is deployed with replicaCount 3, service.port 8080 and image nginx:1.25
+  - step: 4
+    task: serving
+    command: '# task:serving'
+    next_on: task_check
+    title: catalog runs 3 Ready replicas, matches the release, and answers on port 8080
+    instruction: kubectl get pods -n shop; kubectl exec -n shop deploy/toolbox -- curl -s http://catalog.shop:8080/
+      Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: catalog runs 3 Ready replicas, matches the release, and answers on port 8080
+limitations:
+- '`helm` is a small model of Helm 3: ownership is checked from the managed-by label and the meta.helm.sh annotations
+  exactly as Helm does, but there is one built-in repository (fixitlab) and no chart downloads, dependencies, hooks
+  or tests.'
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small contract per image (listening port, health paths, required
+  environment and files, memory working set). Timings are instant, port-forward is not available (`kubectl top`
+  and the HPA read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'

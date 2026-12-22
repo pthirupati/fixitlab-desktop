@@ -1,0 +1,173 @@
+title: thumbnailer Keeps Getting OOMKilled
+slug: k8s-pod-oomkilled-limit
+technology: kubernetes
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1080
+max_score: 100
+is_free: true
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: thumbnailer Keeps Getting OOMKilled.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
+  CoreDNS, an NGINX ingress controller, and the shop namespace with a toolbox pod (curl, wget, nslookup) for testing
+  from inside the cluster. kubectl and ssh <node> work in the lab terminal; YAML can be edited in the Manifest editor.
+
+
+  SYMPTOM: The thumbnailer Deployment (3 replicas) in shop restarts constantly with exit code 137. The service needs
+  about 300Mi at runtime. The namespace quota allows requests.memory 1Gi and limits.memory 2Gi in total.
+
+
+  OBJECTIVE: Raise the memory limit above the real working set while keeping three replicas inside the namespace
+  ResourceQuota.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: Memory use is a fixed working set per image; the kernel OOM killer is modelled as ''limit below working
+  set''. A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what
+  a container does when it starts is decided from a small contract per image (listening port, health paths, required
+  environment and files, memory working set). Timings are instant, port-forward is not available (`kubectl top`
+  and the HPA read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'
+initial_state: The thumbnailer Deployment (3 replicas) in shop restarts constantly with exit code 137. The service
+  needs about 300Mi at runtime. The namespace quota allows requests.memory 1Gi and limits.memory 2Gi in total.
+objectives:
+- Confirm the container is OOMKilled
+- Raise the limit above the working set
+- Keep all three replicas within the quota
+- Verify no restarts and a working Service
+hints:
+- order: 1
+  cost: 0
+  content: 'Exit code 137 plus a growing restart count: look at the container''s Last State.'
+- order: 2
+  cost: 10
+  content: 'kubectl describe pod: Last State Terminated, Reason OOMKilled. The limit is 128Mi.'
+- order: 3
+  cost: 25
+  content: 'Raising the limit alone can overshoot: the namespace has a quota, and every replica counts against it.'
+- order: 4
+  cost: 40
+  content: kubectl describe quota compute -n shop shows used and hard values. A value that fits three replicas is
+    not necessarily the largest.
+- order: 5
+  cost: 60
+  content: kubectl set resources deployment thumbnailer -n shop --requests=memory=256Mi --limits=memory=512Mi keeps
+    3 x limit under 2Gi and 3 x request under 1Gi.
+summary: Raise the memory limit above the real working set while keeping three replicas inside the namespace ResourceQuota.
+estimated_minutes: 18
+xp_reward: 160
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- oomkilled
+- resources
+- quota
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- Recognising OOMKilled and exit code 137
+- Requests, limits and ResourceQuota arithmetic
+- Fixing resources without removing limits
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: thumbnailer Keeps Getting OOMKilled
+  description: Raise the memory limit above the real working set while keeping three replicas inside the namespace
+    ResourceQuota.
+  background: The thumbnailer Deployment (3 replicas) in shop restarts constantly with exit code 137. The service
+    needs about 300Mi at runtime. The namespace quota allows requests.memory 1Gi and limits.memory 2Gi in total.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The limit is below the working set, pods cannot be created inside the quota, pods are still restarting,
+      or the quota or replica count was changed.
+solution:
+  summary: kubectl set resources deployment thumbnailer -n shop --requests=memory=256Mi --limits=memory=512Mi (any
+    limit above ~300Mi that fits the quota for three replicas); 3/3 Ready with 0 restarts; curl http://thumbnailer.shop/resize.
+  files_changed: []
+  commands_run:
+  - kubectl set resources deployment thumbnailer -n shop --requests=memory=256Mi --limits=memory=512Mi (any limit
+    above ~300Mi that fits the quota for three replicas); 3/3 Ready with 0 restarts; curl http://thumbnailer.shop/resize.
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: limit
+    command: '# task:limit'
+    next_on: task_check
+    title: The memory limit is above what the service needs
+    instruction: 'kubectl describe pod thumbnailer-...: Last State Terminated, Reason OOMKilled, Exit Code 137,
+      with a 128Mi limit. Raise limits.memory (kubectl set resources). Press Check this task when you are done;
+      the check reads the live cluster state.'
+    expected_output: The memory limit is above what the service needs
+  - step: 2
+    task: quota
+    command: '# task:quota'
+    next_on: task_check
+    title: All 3 pods can be created inside the namespace quota
+    instruction: 'A limit that is too generous fails differently: kubectl describe rs shows ''exceeded quota: compute''.
+      kubectl describe quota compute -n shop shows what is left. Press Check this task when you are done; the check
+      reads the live cluster state.'
+    expected_output: All 3 pods can be created inside the namespace quota
+  - step: 3
+    task: running
+    command: '# task:running'
+    next_on: task_check
+    title: All 3 thumbnailer pods are Ready with no restarts
+    instruction: 'kubectl get pods -n shop: RESTARTS stays 0 on the new pods. Press Check this task when you are
+      done; the check reads the live cluster state.'
+    expected_output: All 3 thumbnailer pods are Ready with no restarts
+  - step: 4
+    task: serve
+    command: '# task:serve'
+    next_on: task_check
+    title: http://thumbnailer.shop/resize answers 200
+    instruction: kubectl exec -n shop deploy/toolbox -- curl -s http://thumbnailer.shop/resize Press Check this
+      task when you are done; the check reads the live cluster state.
+    expected_output: http://thumbnailer.shop/resize answers 200
+limitations:
+- Memory use is a fixed working set per image; the kernel OOM killer is modelled as 'limit below working set'.
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small contract per image (listening port, health paths, required
+  environment and files, memory working set). Timings are instant, port-forward is not available (`kubectl top`
+  and the HPA read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'

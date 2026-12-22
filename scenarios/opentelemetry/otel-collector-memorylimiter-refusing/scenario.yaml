@@ -1,0 +1,179 @@
+title: The Collector Is OOMKilled During a Traffic Burst
+slug: otel-collector-memorylimiter-refusing
+technology: opentelemetry
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Critical
+description: 'CONTEXT: Every night a batch job floods the Collector; the pod is OOMKilled (limit 512 MiB), restarts
+  for about eight seconds and telemetry from that window is gone. A memory_limiter exists but did not protect it.
+  Make the Collector refuse data politely instead of dying, and lose nothing.
+
+
+  ENVIRONMENT: FixitLab''s OpenTelemetry console: a Collector configuration (collector.yaml), the per-service SDK
+  environment (services.yaml) and read-only backends (traces, metrics, logs) fed by a deterministic synthetic workload
+  of 60 shop requests.
+
+
+  SYMPTOM: The pod is OOMKilled every night at the batch job and loses about eight seconds of telemetry.
+
+
+  OBJECTIVE: Protect a Collector from an OOM kill during a burst: processor order and limit sizing, then prove nothing
+  was lost.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated
+  against the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry
+  is a deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are
+  not byte-identical. Only the components and options the model knows are reproduced (see `otelcol components`);
+  other valid contrib components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all). Timing is scripted: SDK batch
+  delays, batch/tail-sampling waits and the memory spike are deterministic numbers, not measured; retry queues,
+  exporter back-pressure and real memory use are not modelled. Tempo, Prometheus and Loki are models: the viewers
+  and the curl-able APIs (search, query, query_range) return their documented JSON shapes for those endpoints only;
+  Jaeger and Zipkin UIs are not modelled and the trace viewer is this console''s own. The SDK side is the OTEL_*
+  environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides, auto-instrumentation specifics
+  and declarative file configuration are only modelled where a lab needs them (propagators, samplers, protocol/endpoint,
+  semantic-convention opt-in, temporality, metric views). Memory use is a scripted number (150 MiB idle plus the
+  burst), not measured.'
+objectives:
+- Place the limiter first
+- Size limits below the container limit
+- Survive the burst
+- Lose no data
+initial_state: The pod is OOMKilled every night at the batch job and loses about eight seconds of telemetry.
+hints:
+- order: 1
+  cost: 0
+  content: Processors run in the order listed; what is in front of the limiter is not protected by it.
+- order: 2
+  cost: 10
+  content: The limiter acts on the Collector's own memory use, which is bounded by the container limit.
+- order: 3
+  cost: 25
+  content: environment.txt gives the container limit; the documentation suggests staying near 80% of it.
+- order: 4
+  cost: 40
+  content: A limit that is too small makes the Collector refuse everything all the time.
+- order: 5
+  cost: 60
+  content: Fix the order in every pipeline and size limit_mib and spike_limit_mib; then check `kubectl describe
+    pod otel-collector`.
+summary: 'Protect a Collector from an OOM kill during a burst: processor order and limit sizing, then prove nothing
+  was lost.'
+estimated_minutes: 30
+xp_reward: 180
+prerequisites:
+- Basic distributed-systems and HTTP literacy
+tags:
+- fix
+- hands-on
+- opentelemetry
+- collector
+- observability
+- memory_limiter
+- reliability
+linked_tutorial: jaeger-tracing-zero-hero
+what_you_will_learn:
+- memory_limiter placement
+- Limit sizing
+- Refusing data versus dying
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab OpenTelemetry observability lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - otelcol
+  - curl
+  - jq
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The Collector Is OOMKilled During a Traffic Burst
+  description: 'Protect a Collector from an OOM kill during a burst: processor order and limit sizing, then prove
+    nothing was lost.'
+  background: The pod is OOMKilled every night at the batch job and loses about eight seconds of telemetry.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The limiter is not first, limits are unsafe, the pod is still killed, or data is lost.
+solution:
+  summary: Put memory_limiter first in all pipelines and use limit_mib 400 / spike_limit_mib 100; apply.
+  files_changed: []
+  commands_run:
+  - Put memory_limiter first in all pipelines and use limit_mib 400 / spike_limit_mib 100; apply.
+  reference_docs: opentelemetry-collector
+consoles:
+- otel
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: first
+    command: '# task:first'
+    next_on: task_check
+    title: memory_limiter is the first processor of every pipeline
+    instruction: Processors run in the listed order; what sits in front of the limiter is not protected by it. Press
+      Check this task when you are done; the check reads the live state of the environment.
+    expected_output: memory_limiter is the first processor of every pipeline
+  - step: 2
+    task: limits
+    command: '# task:limits'
+    next_on: task_check
+    title: The limits leave the limiter room to act (below 80% of the container limit, sof…
+    instruction: 'Docs: set limit_mib to about 80% of the memory available to the Collector. Press Check this task
+      when you are done; the check reads the live state of the environment.'
+    expected_output: The limits leave the limiter room to act (below 80% of the container limit, soft limit above
+      idle use)
+  - step: 3
+    task: survives
+    command: '# task:survives'
+    next_on: task_check
+    title: The Collector survives the burst without an OOM kill
+    instruction: Compare the peak (idle + burst) with the container limit and the limiter's soft limit. Press Check
+      this task when you are done; the check reads the live state of the environment.
+    expected_output: The Collector survives the burst without an OOM kill
+  - step: 4
+    task: no_loss
+    command: '# task:no_loss'
+    next_on: task_check
+    title: 'No telemetry is lost: complete traces for 99% of requests and logs present'
+    instruction: Refused data is retried by the SDK; a killed pod loses what it holds. Press Check this task when
+      you are done; the check reads the live state of the environment.
+    expected_output: 'No telemetry is lost: complete traces for 99% of requests and logs present'
+limitations:
+- 'This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated against
+  the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry is a
+  deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are not byte-identical.'
+- Only the components and options the model knows are reproduced (see `otelcol components`); other valid contrib
+  components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all).
+- 'Timing is scripted: SDK batch delays, batch/tail-sampling waits and the memory spike are deterministic numbers,
+  not measured; retry queues, exporter back-pressure and real memory use are not modelled.'
+- 'Tempo, Prometheus and Loki are models: the viewers and the curl-able APIs (search, query, query_range) return
+  their documented JSON shapes for those endpoints only; Jaeger and Zipkin UIs are not modelled and the trace viewer
+  is this console''s own.'
+- 'The SDK side is the OTEL_* environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides,
+  auto-instrumentation specifics and declarative file configuration are only modelled where a lab needs them (propagators,
+  samplers, protocol/endpoint, semantic-convention opt-in, temporality, metric views).'
+- Memory use is a scripted number (150 MiB idle plus the burst), not measured.
+scenario_type: fix

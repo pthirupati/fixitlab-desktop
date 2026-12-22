@@ -1,0 +1,168 @@
+title: 'releaseinfo Exits: The Build Argument Never Reaches the Container'
+slug: dock-build-arg-vs-env
+technology: docker
+category: Build
+difficulty: easy
+lab_mode: simulation
+simulation_type: docker
+time_limit: 840
+max_score: 100
+is_free: true
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: releaseinfo Exits: The Build Argument Never Reaches
+  the Container.
+
+
+  ENVIRONMENT: FixitLab''s Docker host console: a single lab host with a Docker CLI terminal, the project folder
+  (Dockerfile, compose file, env files) in a file editor, and container, image, network and volume inventories.
+  All commands run in the lab environment; no real containers are started.
+
+
+  SYMPTOM: CI builds acme/releaseinfo:2.4.1 with --build-arg APP_VERSION=2.4.1 but the container exits: required
+  environment variable APP_VERSION is not set.
+
+
+  OBJECTIVE: Persist a build-time ARG into the image environment so any host reports the right release, rebuild
+  with the argument and run without a -e override.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated container, volume or secret disturbed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: ARG and ENV scoping, default values and --build-arg are modelled; the other BuildKit built-in arguments
+  (BUILDPLATFORM, TARGETARCH...) are not. The application is a scripted model that requires APP_VERSION in its environment.'
+initial_state: 'CI builds acme/releaseinfo:2.4.1 with --build-arg APP_VERSION=2.4.1 but the container exits: required
+  environment variable APP_VERSION is not set.'
+objectives:
+- Explain the lifetime of ARG versus ENV
+- Copy the ARG into ENV in the Dockerfile
+- Rebuild with the build argument and verify the image environment
+- Run the image without runtime overrides
+hints:
+- order: 1
+  cost: 0
+  content: Something reaches the build but not the running container.
+- order: 2
+  cost: 10
+  content: 'docker inspect -f ''{{.Config.Env}}'' acme/releaseinfo:2.4.1 shows the environment baked into the image:
+    APP_VERSION is missing.'
+- order: 3
+  cost: 25
+  content: A build argument exists only while the image is built; the container sees only ENV values and run-time
+    options.
+- order: 4
+  cost: 40
+  content: Add ENV APP_VERSION=$APP_VERSION after the ARG APP_VERSION line, then pass the version again at build
+    time.
+- order: 5
+  cost: 60
+  content: docker build --build-arg APP_VERSION=2.4.1 -t acme/releaseinfo:2.4.1-fixed . then docker rm releaseinfo
+    and docker run -d --name releaseinfo -p 8083:8083 acme/releaseinfo:2.4.1-fixed.
+summary: Persist a build-time ARG into the image environment so any host reports the right release, rebuild with
+  the argument and run without a -e override.
+estimated_minutes: 14
+xp_reward: 110
+prerequisites:
+- Basic docker literacy
+tags:
+- fix
+- hands-on
+- docker
+- containers
+- build
+- arg
+- env
+- dockerfile
+linked_tutorial: docker-containers-zero-hero
+what_you_will_learn:
+- ARG versus ENV scope
+- Checking an image's environment with docker inspect
+- Why runtime -e overrides hide image defects
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Docker host
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - docker
+  - docker-compose
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'releaseinfo Exits: The Build Argument Never Reaches the Container'
+  description: Persist a build-time ARG into the image environment so any host reports the right release, rebuild
+    with the argument and run without a -e override.
+  background: 'CI builds acme/releaseinfo:2.4.1 with --build-arg APP_VERSION=2.4.1 but the container exits: required
+    environment variable APP_VERSION is not set.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The Dockerfile does not copy ARG into ENV, no image carries APP_VERSION=2.4.1, the container
+      is not running from it, or the version is supplied with -e instead of by the image.
+solution:
+  summary: add ENV APP_VERSION=$APP_VERSION after ARG APP_VERSION; docker build --build-arg APP_VERSION=2.4.1 -t
+    acme/releaseinfo:2.4.1-fixed .; docker rm releaseinfo; docker run -d --name releaseinfo -p 8083:8083 acme/releaseinfo:2.4.1-fixed
+  files_changed: []
+  commands_run:
+  - add ENV APP_VERSION=$APP_VERSION after ARG APP_VERSION; docker build --build-arg APP_VERSION=2.4.1 -t acme/releaseinfo:2.4.1-fixed
+    .; docker rm releaseinfo; docker run -d --name releaseinfo -p 8083:8083 acme/releaseinfo:2.4.1-fixed
+  reference_docs: docker-containers-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Find out what the container sees
+    instruction: docker logs releaseinfo; docker inspect -f '{{.Config.Env}}' acme/releaseinfo:2.4.1 shows the image
+      environment. Press Check this task when you are done; the check reads the live engine state.
+    expected_output: Find out what the container sees
+  - step: 2
+    task: dockerfile
+    command: '# task:dockerfile'
+    next_on: task_check
+    title: ARG is copied into ENV
+    instruction: ARG lives only during `docker build`. Add ENV APP_VERSION=$APP_VERSION after the ARG line. Press
+      Check this task when you are done; the check reads the live engine state.
+    expected_output: ARG is copied into ENV
+  - step: 3
+    task: image
+    command: '# task:image'
+    next_on: task_check
+    title: An image carries APP_VERSION=2.4.1
+    instruction: docker build --build-arg APP_VERSION=2.4.1 -t acme/releaseinfo:2.4.1-fixed . then docker inspect
+      -f '{{.Config.Env}}' on it. Press Check this task when you are done; the check reads the live engine state.
+    expected_output: An image carries APP_VERSION=2.4.1
+  - step: 4
+    task: running
+    command: '# task:running'
+    next_on: task_check
+    title: '`releaseinfo` runs from it with no -e override'
+    instruction: docker rm releaseinfo; docker run -d --name releaseinfo -p 8083:8083 acme/releaseinfo:2.4.1-fixed
+      Press Check this task when you are done; the check reads the live engine state.
+    expected_output: '`releaseinfo` runs from it with no -e override'
+  - step: 5
+    task: serving
+    command: '# task:serving'
+    next_on: task_check
+    title: http://localhost:8083/version answers
+    instruction: curl http://localhost:8083/version Press Check this task when you are done; the check reads the
+      live engine state.
+    expected_output: http://localhost:8083/version answers
+consoles:
+- docker
+limitations:
+- ARG and ENV scoping, default values and --build-arg are modelled; the other BuildKit built-in arguments (BUILDPLATFORM,
+  TARGETARCH...) are not.
+- The application is a scripted model that requires APP_VERSION in its environment.

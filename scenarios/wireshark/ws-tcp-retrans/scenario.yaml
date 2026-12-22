@@ -1,0 +1,173 @@
+title: 'TCP retransmissions and duplicate ACKs: where is the loss?'
+slug: ws-tcp-retrans
+technology: wireshark
+category: Fix
+description: 'CONTEXT: Backups from file-srv 10.0.1.20 are crawling and the network team says ''the link is fine''.
+  You have a SPAN capture taken at the file server (the sender). Find out what the TCP analysis flags say: which
+  transfer needed a fast retransmit, which one only recovered after its retransmission timer fired, and what the
+  duplicate ACKs imply about where the loss is.
+
+
+  ENVIRONMENT: FixitLab''s Wireshark console on a synthetic, deterministic capture: packet list, capture and display
+  filters, packet details, Follow TCP Stream, Statistics (Conversations, I/O Graph, Expert Information) and a Findings
+  panel.
+
+
+  SYMPTOM: Backups from file-srv are slow. The capture was taken at the server, which is the sending side, and contains
+  two transfers with retransmissions plus a healthy one.
+
+
+  OBJECTIVE: Read Wireshark''s TCP analysis flags on a server-side capture: separate a fast retransmit from a timer-driven
+  one and say what duplicate ACKs imply.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live session state AND every finding you record
+  must match what the capture shows. A filter alone does not pass a task; a wrong conclusion fails it. The checklist
+  updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+difficulty: medium
+lab_mode: simulation
+simulation_type: wireshark
+coding_mode: false
+jira_priority: High
+time_limit: 1200
+max_score: 100
+is_free: false
+dual_terminal: false
+objectives:
+- Filter on the analysis fields for retransmissions and duplicate ACKs
+- Tell a fast retransmit from a timer-driven retransmit
+- Record the streams and frames involved
+- Say where the loss is from who sent the duplicate ACKs
+initial_state: Backups from file-srv are slow. The capture was taken at the server, which is the sending side, and
+  contains two transfers with retransmissions plus a healthy one.
+hints:
+- order: 1
+  cost: 0
+  content: Wireshark computes TCP problems for you and exposes them as filterable fields in the tcp.analysis group.
+- order: 2
+  cost: 10
+  content: A filter that shows 'everything with a problem' is one field; filters that show one kind of problem are
+    separate fields.
+- order: 3
+  cost: 25
+  content: The packet details of a flagged frame carry a SEQ/ACK analysis section; the stream index is in the TCP
+    section.
+- order: 4
+  cost: 40
+  content: 'Count the duplicate ACKs before each retransmission and look at the time gap: three duplicates and a
+    few milliseconds is a different story from a quiet wait.'
+- order: 5
+  cost: 60
+  content: Whoever repeats the same ACK number is telling the other side which byte it is still waiting for. Ask
+    which host that is, and which way the missing data travels.
+summary: 'Read Wireshark''s TCP analysis flags on a server-side capture: separate a fast retransmit from a timer-driven
+  one and say what duplicate ACKs imply.'
+estimated_minutes: 20
+xp_reward: 120
+prerequisites:
+- Basic wireshark literacy
+tags:
+- fix
+- hands-on
+- wireshark
+- packet-analysis
+- tcp
+- retransmission
+linked_tutorial: wireshark-zero-hero
+what_you_will_learn:
+- Using tcp.analysis fields
+- Fast retransmit versus retransmission timeout
+- Reading duplicate ACKs
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab capture lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - systemctl
+  - wireshark
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'TCP retransmissions and duplicate ACKs: where is the loss?'
+  description: 'Read Wireshark''s TCP analysis flags on a server-side capture: separate a fast retransmit from a
+    timer-driven one and say what duplicate ACKs imply.'
+  background: Backups from file-srv are slow. The capture was taken at the server, which is the sending side, and
+    contains two transfers with retransmissions plus a healthy one.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'A task above is not complete: a filter showed unrelated frames, a finding does not match the
+      capture, or a frame was never opened.'
+solution:
+  summary: Filter tcp.analysis.retransmission and tcp.analysis.duplicate_ack; open the first retransmitted frame
+    of the stream that had three duplicate ACKs; record both stream numbers, the duplicate-ACK sender and the loss
+    direction.
+  files_changed: []
+  commands_run:
+  - Filter tcp.analysis.retransmission and tcp.analysis.duplicate_ack; open the first retransmitted frame of the
+    stream that had three duplicate ACKs; record both stream numbers, the duplicate-ACK sender and the loss direction.
+  reference_docs: wireshark-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: retx
+    command: '# task:retx'
+    next_on: task_check
+    title: Show every TCP retransmission with a display filter, and only analysis-flagged …
+    instruction: Wireshark flags these with a field you can filter on directly. Try the expert-info field name for
+      retransmissions; avoid a filter that also shows ordinary packets. Press Check this task when you are done;
+      the check reads the live capture-analysis state.
+    expected_output: Show every TCP retransmission with a display filter, and only analysis-flagged frames
+  - step: 2
+    task: dupack
+    command: '# task:dupack'
+    next_on: task_check
+    title: Show the duplicate ACKs the same way
+    instruction: There is an analysis field for duplicate ACKs. tcp.analysis.flags shows every flagged frame at
+      once. Press Check this task when you are done; the check reads the live capture-analysis state.
+    expected_output: Show the duplicate ACKs the same way
+  - step: 3
+    task: streams
+    command: '# task:streams'
+    next_on: task_check
+    title: Record the fast-retransmit stream, its first retransmitted frame (open that fra…
+    instruction: tcp.stream is shown in the packet details. A fast retransmission follows three duplicate ACKs within
+      a few milliseconds. Press Check this task when you are done; the check reads the live capture-analysis state.
+    expected_output: Record the fast-retransmit stream, its first retransmitted frame (open that frame), and the
+      timer-driven stream
+  - step: 4
+    task: conclude
+    command: '# task:conclude'
+    next_on: task_check
+    title: Say who sent the duplicate ACKs and what they and the other stream's silence im…
+    instruction: A duplicate ACK is the receiver repeating 'I still need the next byte'. Think about who is retransmitting
+      and who is complaining. Press Check this task when you are done; the check reads the live capture-analysis
+      state.
+    expected_output: Say who sent the duplicate ACKs and what they and the other stream's silence imply
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+scenario_type: fix

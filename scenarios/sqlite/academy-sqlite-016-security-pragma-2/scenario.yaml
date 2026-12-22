@@ -1,0 +1,176 @@
+title: Harden the members database
+slug: academy-sqlite-016-security-pragma-2
+technology: sqlite
+category: Harden
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: 'CONTEXT: Harden the members database. A team runs this service on SQLite and has raised
+  a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+
+  ENVIRONMENT: FixitLab SQL editor on a real SQLite engine. You write one SQL script; Check Solution runs
+  it on a fresh database and tests the resulting tables, rows, indexes and query plans.
+
+
+  SYMPTOM / STARTING STATE: Reporting reads the raw table, including API tokens; deleted tokens stay recoverable
+  in the file.
+
+
+  OBJECTIVE: The members table holds an api_token and email. A reporting tool needs to read names only.
+
+
+  VERIFY: Check Solution passes every visible and hidden test. Any correct SQL passes — the grader checks
+  behaviour, not wording.
+
+  '
+objectives:
+- Complete solution.sql so the visible tests pass
+- Pass Check Solution (hidden tests assert real behaviour)
+- Understand why each constraint, index or pragma is needed
+initial_state: Reporting reads the raw table, including API tokens; deleted tokens stay recoverable in
+  the file. solution.sql contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT — PRAGMA settings are per connection — set them at the top of your script.
+- order: 2
+  cost: 10
+  content: APPROACH — trusted_schema=OFF stops views/triggers from running unsafe SQL functions.
+- order: 3
+  cost: 25
+  content: WHICH TOOL — secure_delete=ON zero-fills freed pages so removed secrets can't be carved out
+    of the file.
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — A view is a stored SELECT: list only the columns that are safe to share.'
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION — CREATE VIEW public_members AS SELECT id, name FROM members;
+summary: Complete the pragma settings — security lab sqlite lab and verify success with the checker
+estimated_minutes: 20
+xp_reward: 100
+prerequisites:
+- Basic sqlite literacy
+tags:
+- fix
+- hands-on
+- sqlite
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Unsafe defaults related to PRAGMA settings are removed or constrained
+- Access follows least privilege and is auditable
+- Security checks pass without breaking required functionality
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQLite database file
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Harden the members database
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: This lab is graded against a real SQLite engine, not a script of expected commands.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing — re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: impl
+  instructions: "The members table holds an api_token and email. A reporting tool needs to read names\
+    \ only.\n\nHarden the connection and give reporting a safe interface:\n\n  - PRAGMA foreign_keys =\
+    \ ON            (referential integrity is enforced)\n  - PRAGMA trusted_schema = OFF         (defence\
+    \ against malicious views/triggers)\n  - PRAGMA secure_delete = ON           (deleted content is overwritten,\
+    \ not left in the file)\n  - CREATE VIEW public_members exposing ONLY id and name (never email or\
+    \ api_token)\n\nEdit solution.sql, then Check Solution to grade it.\n"
+  files:
+  - path: solution.sql
+    content: 'CREATE TABLE members (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, api_token
+      TEXT NOT NULL);
+
+      CREATE TABLE loans (id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL REFERENCES members(id), amount
+      INTEGER NOT NULL);
+
+      INSERT INTO members(name, email, api_token) VALUES (''ada'', ''ada@x.test'', ''tok-AAA''), (''bob'',
+      ''bob@x.test'', ''tok-BBB'');
+
+
+      -- TODO: harden this connection and expose a safe reporting view.
+
+      '
+    readonly: false
+  visible_tests:
+  - name: foreign keys are enforced
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('PRAGMA foreign_keys') == 1"
+  - name: schema is not trusted (untrusted views/triggers can't call risky functions)
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('PRAGMA trusted_schema') == 0"
+  - name: deleted data is overwritten
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('PRAGMA secure_delete') in (1, 2)"
+  hidden_tests:
+  - name: public_members view exists
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert 'public_members' in [r[0] for r in rows(\"SELECT\
+      \ name FROM sqlite_master WHERE type='view'\")]"
+  - name: the view exposes only id and name
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert [r[1] for r in rows('PRAGMA table_info(public_members)')]\
+      \ == ['id', 'name']"
+  - name: no secret reaches a report reader
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nflat = ' '.join(str(v) for r in rows('SELECT * FROM public_members')\
+      \ for v in r)\nassert 'tok-' not in flat and '@' not in flat, flat"
+  - name: view still returns the rows
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('SELECT COUNT(*) FROM public_members') ==\
+      \ 2"
+  - name: orphan rows are rejected
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert raises(\"INSERT INTO loans(member_id, amount) VALUES\
+      \ (99, 1)\")"
+  timeout: 8
+solution_explanation: 'One correct solution (others pass too — the grader tests behaviour):
+
+
+  PRAGMA foreign_keys = ON;
+
+  PRAGMA trusted_schema = OFF;
+
+  PRAGMA secure_delete = ON;
+
+  CREATE TABLE members (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, api_token TEXT
+  NOT NULL);
+
+  CREATE TABLE loans (id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL REFERENCES members(id), amount
+  INTEGER NOT NULL);
+
+  INSERT INTO members(name, email, api_token) VALUES (''ada'', ''ada@x.test'', ''tok-AAA''), (''bob'',
+  ''bob@x.test'', ''tok-BBB'');
+
+  CREATE VIEW public_members AS SELECT id, name FROM members;
+
+  '

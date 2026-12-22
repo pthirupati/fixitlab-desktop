@@ -1,0 +1,167 @@
+title: 'orders-app Health Check Fails: Three SELinux Denials and a Reboot-Proof Fix'
+slug: lx-sebool-persist-orders
+technology: rhel-linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: After the move to the hardened image the orders app answers 503 on /health: it cannot reach
+  the database, the local mail relay or the partner payments API on 9443. SELinux is enforcing and must stay so.
+  /root/SECURITY-REVIEW.txt lists what the security review allows.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `curl -s localhost/health` returns 503 with db, mail and payments all denied; /var/log/audit/audit.log
+  has AVC name_connect denials for httpd_t.
+
+
+  OBJECTIVE: Read the AVC denials, turn on the two narrow httpd booleans persistently and label the partner port
+  instead of opening every port.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: SELinux is modelled as file types, port types, a small set of booleans (runtime and persistent values)
+  and AVC records in audit.log; there is no policy compiler. The /health endpoint is a stand-in that checks exactly
+  these three permissions; audit2allow and policy modules are not available. audit2why maps httpd name_connect denials
+  to booleans for the database, smtp and generic cases only.'
+objectives:
+- Read the AVC denials with ausearch and audit2why to find which boolean or label each one needs
+- Allow the database and mail connections with the narrow booleans, not httpd_can_network_connect
+- Label port 9443/tcp so httpd may connect to it
+- Make the booleans survive a reboot and confirm /health returns 200
+initial_state: '`curl -s localhost/health` returns 503 with db, mail and payments all denied; /var/log/audit/audit.log
+  has AVC name_connect denials for httpd_t.'
+hints:
+- order: 1
+  cost: 0
+  content: '`curl -s localhost/health` names the failing dependencies. `ausearch -m avc` shows the denials: tcontext
+    type postgresql_port_t, smtp_port_t and an unreserved port.'
+- order: 2
+  cost: 10
+  content: '`ausearch -m avc | audit2why` explains the first two: the booleans httpd_can_network_connect_db and
+    httpd_can_sendmail. It also suggests httpd_can_network_connect for the third, which the review rejected.'
+- order: 3
+  cost: 25
+  content: '`getsebool -a | grep httpd` lists booleans. `setsebool -P NAME on` changes the runtime value AND the
+    stored policy; without -P it is lost at reboot.'
+- order: 4
+  cost: 40
+  content: 'For 9443/tcp use the port label httpd already may connect to: `semanage port -a -t http_port_t -p tcp
+    9443` (semanage port -l | grep http_port_t shows the current list).'
+- order: 5
+  cost: 60
+  content: setsebool -P httpd_can_network_connect_db on; setsebool -P httpd_can_sendmail on; semanage port -a -t
+    http_port_t -p tcp 9443; curl -s localhost/health.
+summary: Read the AVC denials, turn on the two narrow httpd booleans persistently and label the partner port instead
+  of opening every port.
+estimated_minutes: 25
+xp_reward: 250
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- selinux
+- setsebool
+- semanage
+- booleans
+- avc
+- audit2why
+- httpd
+linked_tutorial: rhel-linux-zero-hero
+what_you_will_learn:
+- Reading AVC denials
+- Boolean runtime vs persistent state (-P)
+- Choosing a port label over a broad boolean
+- Least privilege in SELinux
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'orders-app Health Check Fails: Three SELinux Denials and a Reboot-Proof Fix'
+  description: Read the AVC denials, turn on the two narrow httpd booleans persistently and label the partner port
+    instead of opening every port.
+  background: '`curl -s localhost/health` returns 503 with db, mail and payments all denied; /var/log/audit/audit.log
+    has AVC name_connect denials for httpd_t.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: setsebool -P httpd_can_network_connect_db on and httpd_can_sendmail on, label 9443/tcp http_port_t with
+    semanage port -a, leave httpd_can_network_connect off; /health then answers 200.
+  files_changed: []
+  commands_run:
+  - setsebool -P httpd_can_network_connect_db on and httpd_can_sendmail on, label 9443/tcp http_port_t with semanage
+    port -a, leave httpd_can_network_connect off; /health then answers 200.
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: httpd may connect to the database (httpd_can_network_connect_db on)
+    instruction: httpd may connect to the database (httpd_can_network_connect_db on). Work in the terminal, then
+      press Check this task; the check reads the live state of the host.
+    expected_output: httpd may connect to the database (httpd_can_network_connect_db on)
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: httpd may send mail (httpd_can_sendmail on)
+    instruction: httpd may send mail (httpd_can_sendmail on). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: httpd may send mail (httpd_can_sendmail on)
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Port 9443/tcp is labelled http_port_t
+    instruction: Port 9443/tcp is labelled http_port_t. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: Port 9443/tcp is labelled http_port_t
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: The booleans are persistent and /health answers 200
+    instruction: The booleans are persistent and /health answers 200. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: The booleans are persistent and /health answers 200
+limitations:
+- SELinux is modelled as file types, port types, a small set of booleans (runtime and persistent values) and AVC
+  records in audit.log; there is no policy compiler.
+- The /health endpoint is a stand-in that checks exactly these three permissions; audit2allow and policy modules
+  are not available.
+- audit2why maps httpd name_connect denials to booleans for the database, smtp and generic cases only.

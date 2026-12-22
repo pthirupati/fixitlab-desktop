@@ -1,0 +1,165 @@
+title: The Weekday 02:00 Backup Timer Never Fires and Misses Runs After Downtime
+slug: lx-timer-calendar-persistent
+technology: linux
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: backup-home.timer should run the home backup at 02:00 Monday to Friday. It is not listed
+  by `systemctl list-timers`, and when the host was down on Sunday night Monday''s run never happened. Fix the timer
+  (no cron workaround), make missed runs catch up after a reboot, and verify.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `systemctl list-timers` does not show backup-home.timer; `systemctl start backup-home.timer` fails with
+  a bad unit file setting.
+
+
+  OBJECTIVE: An invalid OnCalendar expression, no Persistent=true and a timer that was never enabled: fix the timer
+  unit, validate it with systemd-analyze and prove it comes back after a reboot.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Timers are modelled by their unit file (OnCalendar, Persistent, Unit, [Install]) and state; the trigger
+  never actually runs the service and the catch-up after downtime is not modelled. OnCalendar supports weekday ranges/lists,
+  dates, times, */step and the daily/weekly/hourly shortcuts; fuzzy forms (`~`, `UTC` suffix, microseconds) are
+  not.'
+objectives:
+- Validate the calendar expression with systemd-analyze calendar
+- Correct OnCalendar to 02:00 on Mon..Fri
+- Add Persistent=true so missed runs are made up
+- daemon-reload, enable --now and confirm with list-timers, then reboot
+initial_state: '`systemctl list-timers` does not show backup-home.timer; `systemctl start backup-home.timer` fails
+  with a bad unit file setting.'
+hints:
+- order: 1
+  cost: 0
+  content: '`systemctl cat backup-home.timer`, then `systemd-analyze calendar ''Mon-Fri 2:00''` (fails) and `journalctl
+    -u backup-home.timer`.'
+- order: 2
+  cost: 10
+  content: 'Day ranges use two dots: `Mon..Fri 02:00`. Check with `systemd-analyze calendar ''Mon..Fri 02:00''`:
+    it prints the normalized form and the next elapse.'
+- order: 3
+  cost: 25
+  content: Under [Timer] add `Persistent=true` (the last trigger time is stored on disk and a missed run fires at
+    boot). Keep [Install] WantedBy=timers.target.
+- order: 4
+  cost: 40
+  content: 'After editing: `systemctl daemon-reload` then `systemctl enable --now backup-home.timer`; `systemctl
+    list-timers` shows NEXT and LEFT.'
+- order: 5
+  cost: 60
+  content: printf '[Unit]\nDescription=Nightly home backup\n\n[Timer]\nOnCalendar=Mon..Fri 02:00\nPersistent=true\nUnit=backup-home.service\n\n[Install]\nWantedBy=timers.target\n'
+    > /etc/systemd/system/backup-home.timer; systemctl daemon-reload; systemctl enable --now backup-home.timer;
+    systemctl list-timers; reboot
+summary: 'An invalid OnCalendar expression, no Persistent=true and a timer that was never enabled: fix the timer
+  unit, validate it with systemd-analyze and prove it comes back after a reboot.'
+estimated_minutes: 30
+xp_reward: 300
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- systemd
+- timers
+- oncalendar
+- systemd-analyze
+- persistent
+- scheduling
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- OnCalendar syntax and systemd-analyze calendar
+- Persistent=true
+- Enabling and starting a .timer
+- systemctl list-timers
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The Weekday 02:00 Backup Timer Never Fires and Misses Runs After Downtime
+  description: 'An invalid OnCalendar expression, no Persistent=true and a timer that was never enabled: fix the
+    timer unit, validate it with systemd-analyze and prove it comes back after a reboot.'
+  background: '`systemctl list-timers` does not show backup-home.timer; `systemctl start backup-home.timer` fails
+    with a bad unit file setting.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Rewrite the timer with OnCalendar=Mon..Fri 02:00 and Persistent=true, daemon-reload, enable --now, then
+    reboot.
+  files_changed: []
+  commands_run:
+  - Rewrite the timer with OnCalendar=Mon..Fri 02:00 and Persistent=true, daemon-reload, enable --now, then reboot.
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: OnCalendar is a valid expression for 02:00 on Mon..Fri only
+    instruction: OnCalendar is a valid expression for 02:00 on Mon..Fri only. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: OnCalendar is a valid expression for 02:00 on Mon..Fri only
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Persistent=true is set
+    instruction: Persistent=true is set. Work in the terminal, then press Check this task; the check reads the live
+      state of the host.
+    expected_output: Persistent=true is set
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The timer is enabled and active (listed by systemctl list-timers)
+    instruction: The timer is enabled and active (listed by systemctl list-timers). Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: The timer is enabled and active (listed by systemctl list-timers)
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: After a reboot the timer is active again
+    instruction: After a reboot the timer is active again. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: After a reboot the timer is active again
+limitations:
+- Timers are modelled by their unit file (OnCalendar, Persistent, Unit, [Install]) and state; the trigger never
+  actually runs the service and the catch-up after downtime is not modelled.
+- OnCalendar supports weekday ranges/lists, dates, times, */step and the daily/weekly/hourly shortcuts; fuzzy forms
+  (`~`, `UTC` suffix, microseconds) are not.

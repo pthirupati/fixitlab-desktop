@@ -1,0 +1,154 @@
+title: The p95 Order Latency Reads 1000 Seconds
+slug: otel-histogram-bucket-views
+technology: Opentelemetry
+category: Core Skills
+difficulty: hard
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1500
+max_score: 100
+is_free: true
+infrastructure_type: docker
+jira_priority: Medium
+description: 'CONTEXT: The checkout.order.duration histogram (seconds) shows a nonsense p95 in Prometheus. Someone
+  added a metric view with explicit bucket boundaries copied from a milliseconds-based service. Orders really take
+  tens of milliseconds, with a few slow ones above a second. Make histogram_quantile() accurate for p50 and p95
+  and keep the payment.method label.
+
+
+  ENVIRONMENT: FixitLab''s OpenTelemetry console: a Collector configuration (collector.yaml), the per-service SDK
+  environment (services.yaml) and read-only backends (traces, metrics, logs) fed by a deterministic synthetic workload
+  of 60 shop requests.
+
+
+  SYMPTOM: The p95 of checkout.order.duration reads in the thousands of seconds in Prometheus.
+
+
+  OBJECTIVE: A metric view with bucket boundaries in the wrong unit ruins histogram_quantile: choose boundaries
+  that fit the data.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated
+  against the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry
+  is a deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are
+  not byte-identical. Only the components and options the model knows are reproduced (see `otelcol components`);
+  other valid contrib components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all). Timing is scripted: SDK batch
+  delays, batch/tail-sampling waits and the memory spike are deterministic numbers, not measured; retry queues,
+  exporter back-pressure and real memory use are not modelled. Tempo, Prometheus and Loki are models: the viewers
+  and the curl-able APIs (search, query, query_range) return their documented JSON shapes for those endpoints only;
+  Jaeger and Zipkin UIs are not modelled and the trace viewer is this console''s own. The SDK side is the OTEL_*
+  environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides, auto-instrumentation specifics
+  and declarative file configuration are only modelled where a lab needs them (propagators, samplers, protocol/endpoint,
+  semantic-convention opt-in, temporality, metric views).'
+objectives:
+- Read the view in services.yaml
+- Check the instrument's unit
+- Pick boundaries that resolve the data
+- Keep the labels
+initial_state: The p95 of checkout.order.duration reads in the thousands of seconds in Prometheus.
+hints:
+- order: 1
+  cost: 0
+  content: '`backend metrics checkout_order` shows count and sum: compute the mean and compare with the quantile.'
+- order: 2
+  cost: 10
+  content: The checkout service has a views block with explicit_bucket_histogram boundaries.
+- order: 3
+  cost: 25
+  content: checkout.order.duration is measured in seconds (unit s); the boundaries look like milliseconds.
+- order: 4
+  cost: 40
+  content: 'Orders take tens of milliseconds, a few take just over a second: boundaries must separate those ranges
+    finely enough.'
+- order: 5
+  cost: 60
+  content: Use boundaries such as [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 1.5, 2.5, 5]; very coarse buckets around
+    1 s still give a poor p95.
+estimated_minutes: 25
+xp_reward: 160
+summary: 'A metric view with bucket boundaries in the wrong unit ruins histogram_quantile: choose boundaries that
+  fit the data.'
+tags:
+- fix
+- hands-on
+- opentelemetry
+- collector
+- observability
+- metrics
+- histogram
+- views
+what_you_will_learn:
+- Explicit-bucket histograms
+- Units and bucket boundaries
+- histogram_quantile accuracy
+consoles:
+- otel
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: p50
+    command: '# task:p50'
+    next_on: task_check
+    title: histogram_quantile(0.5) is within 35% of the real median
+    instruction: Compare the bucket boundaries with the unit of the instrument (seconds). Press Check this task
+      when you are done; the check reads the live state of the environment.
+    expected_output: histogram_quantile(0.5) is within 35% of the real median
+  - step: 2
+    task: p95
+    command: '# task:p95'
+    next_on: task_check
+    title: histogram_quantile(0.95) is within 35% of the real p95
+    instruction: The slow orders (about 1.1 s) need buckets around one second. Press Check this task when you are
+      done; the check reads the live state of the environment.
+    expected_output: histogram_quantile(0.95) is within 35% of the real p95
+  - step: 3
+    task: labels
+    command: '# task:labels'
+    next_on: task_check
+    title: All orders are counted, the payment.method label is kept and both quantiles are…
+    instruction: Edit the view of checkout in services.yaml. Press Check this task when you are done; the check
+      reads the live state of the environment.
+    expected_output: All orders are counted, the payment.method label is kept and both quantiles are accurate
+tasks:
+- id: task_1
+  title: The p95 Order Latency Reads 1000 Seconds
+  description: 'A metric view with bucket boundaries in the wrong unit ruins histogram_quantile: choose boundaries
+    that fit the data.'
+  background: The p95 of checkout.order.duration reads in the thousands of seconds in Prometheus.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A quantile is still off by more than 35%, or the payment.method label or orders were lost.
+solution:
+  summary: Replace the boundaries of the checkout.order.duration view with second-based ones (0.01 ... 1, 1.5, 2.5,
+    5) and apply services.yaml.
+  files_changed: []
+  commands_run:
+  - Replace the boundaries of the checkout.order.duration view with second-based ones (0.01 ... 1, 1.5, 2.5, 5)
+    and apply services.yaml.
+  reference_docs: opentelemetry-collector
+limitations:
+- 'This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated against
+  the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry is a
+  deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are not byte-identical.'
+- Only the components and options the model knows are reproduced (see `otelcol components`); other valid contrib
+  components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all).
+- 'Timing is scripted: SDK batch delays, batch/tail-sampling waits and the memory spike are deterministic numbers,
+  not measured; retry queues, exporter back-pressure and real memory use are not modelled.'
+- 'Tempo, Prometheus and Loki are models: the viewers and the curl-able APIs (search, query, query_range) return
+  their documented JSON shapes for those endpoints only; Jaeger and Zipkin UIs are not modelled and the trace viewer
+  is this console''s own.'
+- 'The SDK side is the OTEL_* environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides,
+  auto-instrumentation specifics and declarative file configuration are only modelled where a lab needs them (propagators,
+  samplers, protocol/endpoint, semantic-convention opt-in, temporality, metric views).'
+scenario_type: fix

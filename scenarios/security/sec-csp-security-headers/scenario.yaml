@@ -1,0 +1,167 @@
+title: 'shop.acme.test: a CSP that blocks injection and the other security headers'
+slug: sec-csp-security-headers
+technology: security
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: shop.acme.test: a CSP that blocks injection and the other security headers.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: A reflected-XSS finding shows the site sends `default-src * ''unsafe-inline'' ''unsafe-eval''`, which
+  blocks nothing. Write a real Content-Security-Policy that keeps the page working, add the defence-in-depth directives
+  and the other security headers, and mind nginx''s add_header inheritance: the /api/ location currently drops every
+  server-level header.
+
+
+  OBJECTIVE: Write a Content-Security-Policy that blocks injected script yet keeps the page working, and apply the
+  other security headers on every response.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: A model of nginx''s directive grammar, add_header inheritance and the CSP matching rules (fallback,
+  host/scheme/self sources, nonce, sha256, unsafe-inline ignored when a nonce or hash is present); it is not a browser,
+  so strict-dynamic, report-only and Trusted Types are not modelled. The nonce is fixed for the lab (a real app
+  generates a new one per response); a static nonce is not secure in production. Referrer-Policy and Permissions-Policy
+  values are checked against a fixed acceptable set.'
+objectives:
+- Replace the wildcard policy with source lists the page needs
+- Add object-src, base-uri, form-action and frame-ancestors
+- Send headers on errors and inside the /api/ location
+- Set cookie flags and hide the server version
+initial_state: 'A reflected-XSS finding shows the site sends `default-src * ''unsafe-inline'' ''unsafe-eval''`,
+  which blocks nothing. Write a real Content-Security-Policy that keeps the page working, add the defence-in-depth
+  directives and the other security headers, and mind nginx''s add_header inheritance: the /api/ location currently
+  drops every server-level header.'
+hints:
+- order: 1
+  cost: 0
+  content: Run csp-eval to see what the current policy lets through and what it would block.
+- order: 2
+  cost: 10
+  content: default-src * with unsafe-inline and unsafe-eval blocks nothing. List the sources per type the page uses
+    (page.html).
+- order: 3
+  cost: 25
+  content: An inline block is allowed by nonce or by hash, and a nonce makes unsafe-inline ignored. The page's nonce
+    is in page.html; csp-hash prints hashes.
+- order: 4
+  cost: 40
+  content: 'object-src, base-uri, form-action and frame-ancestors do not fall back to default-src (except object-src):
+    set them explicitly.'
+- order: 5
+  cost: 60
+  content: A location with its own add_header drops every server-level header; repeat the headers there. Without
+    `always`, error responses carry none.
+summary: Write a Content-Security-Policy that blocks injected script yet keeps the page working, and apply the other
+  security headers on every response.
+estimated_minutes: 30
+xp_reward: 250
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- hardening
+- csp
+- security-headers
+- nginx
+- xss
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- CSP source matching, nonces and hashes
+- Defence-in-depth directives
+- nginx add_header inheritance
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'shop.acme.test: a CSP that blocks injection and the other security headers'
+  description: Write a Content-Security-Policy that blocks injected script yet keeps the page working, and apply
+    the other security headers on every response.
+  background: 'A reflected-XSS finding shows the site sends `default-src * ''unsafe-inline'' ''unsafe-eval''`, which
+    blocks nothing. Write a real Content-Security-Policy that keeps the page working, add the defence-in-depth directives
+    and the other security headers, and mind nginx''s add_header inheritance: the /api/ location currently drops
+    every server-level header.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Injection still loads, a resource the page needs is blocked, a header is missing on some response,
+      or cookies lack flags.
+solution:
+  summary: Nonce/hash plus host lists, the four defence directives, always on every add_header, headers repeated
+    in /api/, proxy_cookie_flags, server_tokens off.
+  files_changed: []
+  commands_run:
+  - Nonce/hash plus host lists, the four defence directives, always on every add_header, headers repeated in /api/,
+    proxy_cookie_flags, server_tokens off.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The CSP lets the whole page work (nonce'd inline, self, the chart CDN, fonts, images, API…
+    instruction: 'script-src ''self'' ''nonce-r4nd0mN0nc3'' https://cdn.jsdelivr.net; style-src ''self'' ''nonce-...''
+      https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src ''self'' https://api.acme.test;
+      img-src ''self'' data: https://images.acme-cdn.com. Remove the wildcard default-src and the unsafe-* keywords.
+      Press Check this task when you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: The CSP lets the whole page work (nonce'd inline, self, the chart CDN, fonts, images, API)
+      and blocks injected script, handlers, javascript:, eval and attacker hosts
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: 'Defence in depth: object-src, base-uri, form-action and frame-ancestors are locked down a…'
+    instruction: object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'. These directives
+      do NOT fall back to default-src (except object-src). Press Check this task when you are done; the check runs
+      your files against the lab's hidden cases.
+    expected_output: 'Defence in depth: object-src, base-uri, form-action and frame-ancestors are locked down and
+      script-src has no unsafe-*'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: nosniff, Referrer-Policy, Permissions-Policy and the CSP are sent on /, /api/ and 404 res…
+    instruction: Use `always`; repeat the headers inside location /api/ (or put them in an include file) because
+      a location with its own add_header drops the server-level ones; proxy_cookie_flags ~ Secure HttpOnly SameSite=Lax;
+      Press Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: nosniff, Referrer-Policy, Permissions-Policy and the CSP are sent on /, /api/ and 404 responses;
+      server_tokens off; session cookies are Secure, HttpOnly, SameSite
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- A model of nginx's directive grammar, add_header inheritance and the CSP matching rules (fallback, host/scheme/self
+  sources, nonce, sha256, unsafe-inline ignored when a nonce or hash is present); it is not a browser, so strict-dynamic,
+  report-only and Trusted Types are not modelled.
+- The nonce is fixed for the lab (a real app generates a new one per response); a static nonce is not secure in
+  production.
+- Referrer-Policy and Permissions-Policy values are checked against a fixed acceptable set.

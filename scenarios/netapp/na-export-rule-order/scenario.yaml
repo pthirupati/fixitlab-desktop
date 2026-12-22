@@ -1,0 +1,165 @@
+title: app01 Mounts vol_db_data but Cannot Write
+slug: na-export-rule-order
+technology: netapp
+category: Foundations
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: netapp
+infrastructure_type: docker
+time_limit: 1200
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: Understand first-match export rule evaluation and fix a read-only mount without opening the volume to everyone.
+estimated_minutes: 20
+xp_reward: 200
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- export-policy
+- fix
+- foundations
+- netapp
+- nfs
+what_you_will_learn:
+- First-match rule evaluation
+- Rule ordering with setindex
+- Least-privilege export rules
+description: 'CONTEXT: Ticket STG-2088: app01 can mount vol_db_data but every write fails with ''permission denied''.
+  An export rule granting read-write to the wider application network exists.
+
+
+  IMPACT: The application is up but read-only, so nightly processing is failing.
+
+
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA
+  pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data,
+  vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP
+  System Manager or the clustershell terminal (type ''help''). Nothing here touches real storage.
+
+
+  SYMPTOM: app01 mounts vol_db_data, but every write fails with ''permission denied''. Reads work.
+
+
+  OBJECTIVE: app01 can mount vol_db_data read-write, with every export rule still scoped.
+
+
+  TASK: Work through the checklist in order, using ONTAP System Manager or the clustershell terminal. Press Check
+  to verify against the live cluster; each checklist item turns green on its own as the infrastructure reaches that
+  state. RULES: Keep every rule scoped: no world-open client match, and no rule granting superuser access. LIMITATIONS:
+  A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication
+  are modelled state, not real data paths. `mount-test` / the ''Test mount'' button stands in for running mount
+  on the client app01 (10.0.20.15); it is not an ONTAP command. Only AUTH_SYS-style rorule/rwrule values (any, none,
+  never, sys, krb5) are modelled as allow/deny; Kerberos negotiation, anon mapping and protocol-specific rules are
+  not. Policies attach to volumes only (real ONTAP also supports qtrees).'
+initial_state: app01 mounts vol_db_data, but every write fails with 'permission denied'. Reads work.
+objectives:
+- The rule that denies app01 read-write access has been identified with a read-write mount test
+- app01 is evaluated against a read-write rule and every rule is still scoped
+- app01 can mount vol_db_data read-write
+hints:
+- order: 1
+  cost: 10
+  content: 'Where to look: Run mount-test -host app01 -volume vol_db_data -mode rw and read the error. ONTAP evaluates
+    rules in index order and the first rule whose client match covers the client decides.'
+- order: 2
+  cost: 20
+  content: 'Step by step: Both rules match app01. Which one is evaluated first? Either change rule 1''s rwrule,
+    or move rule 2 ahead of rule 1.'
+- order: 3
+  cost: 40
+  content: 'Full solution: Move rule 2 to index 1 (or set rule 1''s rwrule to sys), then run the rw mount test.
+    CLI: vserver export-policy rule setindex -vserver svm-prod -policyname pol_db_data -ruleindex 2 -destination-ruleindex
+    1.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: The rule that denies app01 read-write access has been identified with a read-write mount test
+  description: Run a read-write mount test from app01 and read which rule denied it
+  background: Understand first-match export rule evaluation and fix a read-only mount without opening the volume
+    to everyone.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Make app01 match a read-write rule first, keep rules scoped, and run a read-write mount test.
+- id: task_2
+  title: app01 is evaluated against a read-write rule and every rule is still scoped
+  description: Change the policy so app01 is evaluated against a read-write rule, keeping every rule scoped
+  background: Understand first-match export rule evaluation and fix a read-only mount without opening the volume
+    to everyone.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Make app01 match a read-write rule first, keep rules scoped, and run a read-write mount test.
+- id: task_3
+  title: app01 can mount vol_db_data read-write
+  description: 'Prove it: app01 mounts vol_db_data read-write'
+  background: Understand first-match export rule evaluation and fix a read-only mount without opening the volume
+    to everyone.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Make app01 match a read-write rule first, keep rules scoped, and run a read-write mount test.
+solution:
+  summary: Move rule 2 to index 1 (or set rule 1's rwrule to sys), then run the rw mount test.
+  files_changed: []
+  commands_run:
+  - Move rule 2 to index 1 (or set rule 1's rwrule to sys), then run the rw mount test.
+  reference_docs: netapp-fundamentals
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- Only AUTH_SYS-style rorule/rwrule values (any, none, never, sys, krb5) are modelled as allow/deny; Kerberos negotiation,
+  anon mapping and protocol-specific rules are not. Policies attach to volumes only (real ONTAP also supports qtrees).
+guided_mode:
+  enabled: true
+  authored: true
+  steps:
+  - step: 1
+    title: Run a read-write mount test from app01 and read which rule denied it
+    instruction: Run a read-write mount test from app01 and read which rule denied it. Press Check this task when
+      you are done; the check reads the live cluster state.
+    command: '# task:diagnose'
+    task: diagnose
+    expected_output: The rule that denies app01 read-write access has been identified with a read-write mount test
+    next_on: task_check
+  - step: 2
+    title: Change the policy so app01 is evaluated against a read-write rule, keeping…
+    instruction: Change the policy so app01 is evaluated against a read-write rule, keeping every rule scoped. Press
+      Check this task when you are done; the check reads the live cluster state.
+    command: '# task:fix'
+    task: fix
+    expected_output: app01 is evaluated against a read-write rule and every rule is still scoped
+    next_on: task_check
+  - step: 3
+    title: 'Prove it: app01 mounts vol_db_data read-write'
+    instruction: 'Prove it: app01 mounts vol_db_data read-write. Press Check this task when you are done; the check
+      reads the live cluster state.'
+    command: '# task:proof'
+    task: proof
+    expected_output: app01 can mount vol_db_data read-write
+    next_on: task_check

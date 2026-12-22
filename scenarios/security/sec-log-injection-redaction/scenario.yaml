@@ -1,0 +1,170 @@
+title: 'Audit log: stop forged entries and keep secrets out of it'
+slug: sec-log-injection-redaction
+technology: security
+category: Fix
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: 'CONTEXT: Audit log: stop forged entries and keep secrets out of it.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: An attacker put a newline in their username and the log now shows `admin logged in`; the same log contains
+  passwords, bearer tokens, cookies and full card numbers from request dumps and exception messages. Make every
+  event one line with control characters neutralised, redact secret-named fields (any nesting, any case) and secrets
+  inside free text, mask card numbers to the last four (Luhn-valid 13-19 digits only), and keep ordinary values
+  readable.
+
+
+  OBJECTIVE: Stop forged log lines, redact secrets by key and by pattern, mask Luhn-valid card numbers and keep
+  ordinary values readable.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: The logger is a list of strings; real systems also need structured (JSON) logging, which removes
+  most injection by construction, and secret scanning of log pipelines. Your files run in the same sandbox as the
+  coding labs (a container with no network in production, an rlimit-bounded subprocess in development); if it is
+  unavailable the check fails closed instead of passing. Like every coding lab, the hidden cases live in the harness
+  file inside that sandbox, so code that reads its own sandbox could see them: that is cheating, and the grading
+  here is not designed to stop it.'
+objectives:
+- Neutralise newlines and control characters in every part of an event
+- Redact secret-named fields at any nesting depth
+- Redact Bearer tokens and key=value secrets in free text
+- Mask card numbers only when they pass the Luhn check
+initial_state: An attacker put a newline in their username and the log now shows `admin logged in`; the same log
+  contains passwords, bearer tokens, cookies and full card numbers from request dumps and exception messages. Make
+  every event one line with control characters neutralised, redact secret-named fields (any nesting, any case) and
+  secrets inside free text, mask card numbers to the last four (Luhn-valid 13-19 digits only), and keep ordinary
+  values readable.
+hints:
+- order: 1
+  cost: 0
+  content: Run run-tests and read which logged line contains a newline or a secret.
+- order: 2
+  cost: 10
+  content: Escape every character matched by [\x00-\x08\x0a-\x1f\x7f\u0085\u2028\u2029] in the level, the message,
+    the field names and the values.
+- order: 3
+  cost: 25
+  content: Walk dicts and lists recursively; compare str(key).lower() with a set such as {'password', 'authorization',
+    'cookie', 'set-cookie', 'api_key', 'x-api-key', 'access_token', 'refresh_token', 'client_secret', 'secret',
+    'token'}.
+- order: 4
+  cost: 40
+  content: In free text replace password=... token=... and 'Bearer <token>' with a fixed [REDACTED]; a fixed marker
+    also hides the secret's length.
+- order: 5
+  cost: 60
+  content: Match 13-19 digits with optional spaces or dashes, run a Luhn check, and keep only the last four digits;
+    order ids that fail Luhn stay untouched.
+summary: Stop forged log lines, redact secrets by key and by pattern, mask Luhn-valid card numbers and keep ordinary
+  values readable.
+estimated_minutes: 30
+xp_reward: 230
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- secure-coding
+- logging
+- log-injection
+- owasp-a09
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- Log forging and why one event must be one line
+- Redaction by key and by pattern
+- 'False positives: Luhn and exact key names'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Audit log: stop forged entries and keep secrets out of it'
+  description: Stop forged log lines, redact secrets by key and by pattern, mask Luhn-valid card numbers and keep
+    ordinary values readable.
+  background: An attacker put a newline in their username and the log now shows `admin logged in`; the same log
+    contains passwords, bearer tokens, cookies and full card numbers from request dumps and exception messages.
+    Make every event one line with control characters neutralised, redact secret-named fields (any nesting, any
+    case) and secrets inside free text, mask card numbers to the last four (Luhn-valid 13-19 digits only), and keep
+    ordinary values readable.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A log line can be forged, a secret or card number reaches the log, or ordinary values and ids
+      are altered.
+solution:
+  summary: _clean() escaping control characters and redacting key=value, Bearer and Luhn-valid card patterns; recursive
+    key-based [REDACTED]; one line per event with field order preserved.
+  files_changed: []
+  commands_run:
+  - _clean() escaping control characters and redacting key=value, Bearer and Luhn-valid card patterns; recursive
+    key-based [REDACTED]; one line per event with field order preserved.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Newlines, carriage returns, Unicode line separators, NUL and escape sequences cannot crea…
+    instruction: Escape or replace every control character (and U+0085, U+2028, U+2029) in the message, in every
+      field name and in every value before formatting. Press Check this task when you are done; the check runs your
+      files against the lab's hidden cases.
+    expected_output: Newlines, carriage returns, Unicode line separators, NUL and escape sequences cannot create
+      or alter log lines; normal text is unchanged
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Secret-named fields (password, secret, token, authorization, cookie, set-cookie, api_key,…
+    instruction: Walk dicts and lists recursively; match key names exactly (lower-cased); regex 'password=\S+' and
+      'Bearer \S+' in strings; mask a 13-19 digit run (spaces or dashes allowed) only when it passes the Luhn check.
+      Press Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: Secret-named fields (password, secret, token, authorization, cookie, set-cookie, api_key, x-api-key,
+      access_token, refresh_token, client_secret), Bearer tokens, key=value secrets in text and Luhn-valid card
+      numbers are redacted; look-alike names and numbers are not
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The redaction placeholder is fixed (no length leak), level and message cannot be forged, …
+    instruction: Always write '[REDACTED]'; apply the same sanitising to level and message; do not sort fields.
+      Press Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: The redaction placeholder is fixed (no length leak), level and message cannot be forged, and
+      each event stays one line with its field order
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- The logger is a list of strings; real systems also need structured (JSON) logging, which removes most injection
+  by construction, and secret scanning of log pipelines.
+- 'Your files run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded
+  subprocess in development); if it is unavailable the check fails closed instead of passing. Like every coding
+  lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox could see
+  them: that is cheating, and the grading here is not designed to stop it.'

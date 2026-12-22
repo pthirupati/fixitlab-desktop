@@ -1,0 +1,444 @@
+title: 'Class imbalance: the model is 98% accurate and catches nothing'
+slug: ml-class-imbalance
+technology: ai-ml
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: Class imbalance: the model is 98% accurate and catches nothing. A team that ships ML and
+  LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor.
+
+
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs
+  (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD
+  marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part
+  changes nothing.
+
+
+  SYMPTOM / STARTING STATE: Fraud recall is 0 even though dashboards show 98% accuracy.
+
+
+  OBJECTIVE: Only 2% of transactions are fraud, so a model that always answers ''not fraud'' is 98% accurate and
+  useless. The metric helpers in solution.py report accuracy where precision/recall/F1 belong, and the decision
+  threshold is stuck at 0.5 although this model''s fraud scores rarely reach it.
+
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt
+  in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
+
+
+  VERIFY: Check Solution runs every visible and hidden test against what your code or prompt actually produces.
+  Any correct solution passes; the grader checks outputs, not wording.
+
+
+  LIMITATIONS: Scores come from a synthetic stub model; real model calibration is messier. The threshold is chosen
+  on the same scores it is evaluated on; in practice choose it on validation data and report on a held-out test
+  set.
+
+  '
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: Fraud recall is 0 even though dashboards show 98% accuracy. solution.py is runnable; the tests fail
+  until you fix it.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT — Run it. The accuracy line looks excellent and the recall line is 0. Hold both facts in your
+    head: what does accuracy reward when 98% of rows are one class?'
+- order: 2
+  cost: 10
+  content: 'APPROACH — For a rare positive class the questions are: of the alarms we raised, how many were real
+    (precision), and of the real ones, how many did we catch (recall)? F1 is their harmonic mean.'
+- order: 3
+  cost: 25
+  content: WHICH TOOL — precision_recall_f1 returns accuracy three times. Build precision = tp / (tp + fp) and recall
+    = tp / (tp + fn) from confusion(), guarding each division.
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — A threshold is a decision, not a constant: sweep the distinct observed scores, compute
+    F1 for each, keep the best. Compare that F1 with the F1 at 0.5.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — best_threshold: for t in sorted(set(scores)): preds = [s >= t]; keep the t with the
+    highest F1. class_weights: n / (2 * count_c), raising ValueError if either count is 0.'
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: "Only 2% of transactions are fraud, so a model that always answers 'not fraud' is 98% accurate and\
+    \ useless. The metric helpers in solution.py report accuracy where precision/recall/F1 belong, and the decision\
+    \ threshold is stuck at 0.5 although this model's fraud scores rarely reach it.\nFix solution.py:\n  precision_recall_f1(y_true,\
+    \ y_pred): class 1 is positive; a zero denominator gives 0.0, never an exception.\n  best_threshold(scores,\
+    \ y_true): the observed score that maximises F1 (prediction = score >= threshold).\n  class_weights(y): balanced\
+    \ weights n / (2 * count_c); ValueError when a class is missing.\nRun shows the accuracy trap, then Check Solution.\n\
+    Click Run to try it, then Check Solution to grade.\n"
+  files:
+  - path: solution.py
+    content: "\"\"\"Fraud model: 98% accurate, catches nothing. Fix the metrics and the decision threshold.\n\n\
+      Positive class = fraud = 1. Predictions are 1 when score >= threshold.\n\"\"\"\n\n\ndef confusion(y_true,\
+      \ y_pred):\n    \"\"\"Return (tp, fp, fn, tn) counting class 1 as the positive class.\"\"\"\n    tp = sum(1\
+      \ for t, p in zip(y_true, y_pred) if t == 1 and p == 1)\n    fp = sum(1 for t, p in zip(y_true, y_pred) if\
+      \ t == 0 and p == 1)\n    fn = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 0)\n    tn = sum(1\
+      \ for t, p in zip(y_true, y_pred) if t == 0 and p == 0)\n    return tp, fp, fn, tn\n\n\ndef precision_recall_f1(y_true,\
+      \ y_pred):\n    \"\"\"Return (precision, recall, f1) for class 1. When a denominator is zero the value is\
+      \ 0.0 (never raise).\"\"\"\n    tp, fp, fn, tn = confusion(y_true, y_pred)\n    accuracy = (tp + tn) / len(y_true)\n\
+      \    return accuracy, accuracy, accuracy\n\n\ndef best_threshold(scores, y_true):\n    \"\"\"Return the score\
+      \ threshold (one of the observed scores) that maximises F1 for class 1 when\n    prediction = score >= threshold.\"\
+      \"\"\n    return 0.5\n\n\ndef class_weights(y):\n    \"\"\"'Balanced' weights {0: w0, 1: w1} with w_c = n_samples\
+      \ / (2 * count_c). Raise ValueError if a class is missing.\"\"\"\n    return {0: 1.0, 1: 1.0}\n\n\n# ==========================================================================\n\
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)\n# ==========================================================================\n\
+      class LCG:\n    \"\"\"Tiny deterministic generator (same numbers on every machine; no `random` module state).\"\
+      \"\"\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n\
+      \        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def\
+      \ shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n   \
+      \         j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return\
+      \ items\n\ndef make_scored():\n    \"\"\"1000 card transactions, exactly 20 fraud (2%). `scores` are a stub\
+      \ model's fraud probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely\
+      \ fraudulent ones rarely cross 0.5.\"\"\"\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g =\
+      \ LCG(5)\n    scores = []\n    for label in y:\n        if label:\n            scores.append(round(0.12 +\
+      \ 0.4 * g.rand(), 4))\n        elif g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2,\
+      \ 4))\n        else:\n            scores.append(round(0.2 + 0.25 * g.rand(), 4))\n    return y, scores\n\n\
+      \ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y, scores) if a == 1 and s >= thr)\n    fp =\
+      \ sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn = sum(y) - tp\n    p = tp / (tp + fp) if\
+      \ tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return 2 * p * r / (p + r) if p + r else\
+      \ 0.0\n\n\nif __name__ == \"__main__\":\n    y, scores = make_scored()\n    preds = [1 if s >= 0.5 else 0\
+      \ for s in scores]\n    print(\"fraud rate: %.1f%%\" % (100 * sum(y) / len(y)))\n    print(\"accuracy at threshold\
+      \ 0.5: %.3f\" % (sum(1 for a, b in zip(y, preds) if a == b) / len(y)))\n    print(\"precision/recall/f1 at\
+      \ 0.5:\", tuple(round(v, 3) for v in precision_recall_f1(y, preds)))\n    t = best_threshold(scores, y)\n\
+      \    print(\"best threshold:\", t, \"-> f1 %.3f\" % f1_at(y, scores, t))\n    print(\"class weights:\", class_weights(y))\n"
+    readonly: false
+  visible_tests:
+  - name: precision, recall and F1 on a tiny example
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef
+      make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\''s fraud
+      probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones
+      rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores =
+      []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif
+      g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2
+      + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y,
+      scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn
+      = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return
+      2 * p * r / (p + r) if p + r else 0.0\n'', W.__dict__)
+
+      p, r, f = precision_recall_f1([1, 1, 0, 0, 0, 0], [1, 0, 1, 0, 0, 0])
+
+      assert abs(p - 0.5) < 1e-9 and abs(r - 0.5) < 1e-9 and abs(f - 0.5) < 1e-9, (p, r, f)
+
+      '
+  - name: class_weights balances the classes
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef
+      make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\''s fraud
+      probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones
+      rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores =
+      []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif
+      g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2
+      + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y,
+      scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn
+      = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return
+      2 * p * r / (p + r) if p + r else 0.0\n'', W.__dict__)
+
+      w = class_weights([0] * 8 + [1] * 2)
+
+      assert abs(w[0] - 0.625) < 1e-9 and abs(w[1] - 2.5) < 1e-9, w
+
+      '
+  hidden_tests:
+  - name: an always-negative model has 98% accuracy and F1 of exactly 0
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef
+      make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\''s fraud
+      probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones
+      rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores =
+      []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif
+      g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2
+      + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y,
+      scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn
+      = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return
+      2 * p * r / (p + r) if p + r else 0.0\n\n'', W.__dict__)
+
+      y, _ = W.make_scored()
+
+      p, r, f = precision_recall_f1(y, [0] * len(y))
+
+      assert (p, r, f) == (0.0, 0.0, 0.0), (p, r, f)
+
+      acc = sum(1 for a in y if a == 0) / len(y)
+
+      assert acc == 0.98
+
+      '
+  - name: precision and recall are not mixed up
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef
+      make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\''s fraud
+      probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones
+      rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores =
+      []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif
+      g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2
+      + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y,
+      scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn
+      = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return
+      2 * p * r / (p + r) if p + r else 0.0\n\n'', W.__dict__)
+
+      p, r, f = precision_recall_f1([1, 1, 1, 1, 0, 0], [1, 1, 0, 0, 0, 0])
+
+      assert abs(p - 1.0) < 1e-9 and abs(r - 0.5) < 1e-9, (p, r)
+
+      p, r, f = precision_recall_f1([1, 0, 0, 0], [1, 1, 1, 0])
+
+      assert abs(p - 1 / 3) < 1e-9 and abs(r - 1.0) < 1e-9, (p, r)
+
+      assert abs(f - 0.5) < 1e-9, f
+
+      '
+  - name: zero denominators give 0.0 instead of raising
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef
+      make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\''s fraud
+      probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones
+      rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores =
+      []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif
+      g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2
+      + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y,
+      scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn
+      = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return
+      2 * p * r / (p + r) if p + r else 0.0\n\n'', W.__dict__)
+
+      assert precision_recall_f1([0, 0, 0], [0, 0, 0]) == (0.0, 0.0, 0.0)
+
+      assert precision_recall_f1([0, 0, 0], [1, 0, 0]) == (0.0, 0.0, 0.0)
+
+      assert precision_recall_f1([1, 1], [0, 0]) == (0.0, 0.0, 0.0)
+
+      '
+  - name: the fixed 0.5 threshold catches nothing on this model
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef
+      make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\''s fraud
+      probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones
+      rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores =
+      []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif
+      g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2
+      + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y,
+      scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn
+      = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return
+      2 * p * r / (p + r) if p + r else 0.0\n\n'', W.__dict__)
+
+      y, s = W.make_scored()
+
+      preds = [1 if v >= 0.5 else 0 for v in s]
+
+      assert precision_recall_f1(y, preds)[1] == 0.0
+
+      '
+  - name: best_threshold reaches the best achievable F1
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef
+      make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\''s fraud
+      probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones
+      rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores =
+      []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif
+      g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2
+      + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y,
+      scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn
+      = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return
+      2 * p * r / (p + r) if p + r else 0.0\n\n'', W.__dict__)
+
+      y, s = W.make_scored()
+
+      t = best_threshold(s, y)
+
+      assert t in set(s), "the threshold must be one of the observed scores"
+
+      best = max(W.f1_at(y, s, c) for c in set(s))
+
+      got = W.f1_at(y, s, t)
+
+      assert abs(got - best) < 1e-9, (got, best)
+
+      assert got > 0.4, got
+
+      assert t < 0.5
+
+      '
+  - name: best_threshold works on a different dataset and on perfect scores
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\ndef
+      make_scored():\n    """1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\''s fraud
+      probabilities: calibrated on a\n    balanced training set, so on real traffic the genuinely fraudulent ones
+      rarely cross 0.5."""\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\n    g = LCG(5)\n    scores =
+      []\n    for label in y:\n        if label:\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\n        elif
+      g.rand() > 0.04:\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\n        else:\n            scores.append(round(0.2
+      + 0.25 * g.rand(), 4))\n    return y, scores\n\n\ndef f1_at(y, scores, thr):\n    tp = sum(1 for a, s in zip(y,
+      scores) if a == 1 and s >= thr)\n    fp = sum(1 for a, s in zip(y, scores) if a == 0 and s >= thr)\n    fn
+      = sum(y) - tp\n    p = tp / (tp + fp) if tp + fp else 0.0\n    r = tp / (tp + fn) if tp + fn else 0.0\n    return
+      2 * p * r / (p + r) if p + r else 0.0\n\n'', W.__dict__)
+
+      y = [0, 0, 1, 1, 0, 1]
+
+      s = [0.1, 0.2, 0.8, 0.9, 0.3, 0.7]
+
+      t = best_threshold(s, y)
+
+      assert W.f1_at(y, s, t) == 1.0, t
+
+      y2, s2 = W.make_scored()
+
+      y2, s2 = y2[::-1], s2[::-1]
+
+      t2 = best_threshold(s2, y2)
+
+      assert abs(W.f1_at(y2, s2, t2) - max(W.f1_at(y2, s2, c) for c in set(s2))) < 1e-9
+
+      '
+  - name: class_weights follows n / (2 * count) and rejects a missing class
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('class LCG:\\n    \"\"\"Tiny deterministic\
+      \ generator (same numbers on every machine; no `random` module state).\"\"\"\\n    def __init__(self, seed):\\\
+      n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\\n    def rand(self):\\n        self.s = (1103515245\
+      \ * self.s + 12345) & 0x7FFFFFFF\\n        return self.s / 2147483648.0\\n    def shuffle(self, items):\\\
+      n        items = list(items)\\n        for i in range(len(items) - 1, 0, -1):\\n            j = int(self.rand()\
+      \ * (i + 1))\\n            items[i], items[j] = items[j], items[i]\\n        return items\\n\\ndef make_scored():\\\
+      n    \"\"\"1000 card transactions, exactly 20 fraud (2%). `scores` are a stub model\\'s fraud probabilities:\
+      \ calibrated on a\\n    balanced training set, so on real traffic the genuinely fraudulent ones rarely cross\
+      \ 0.5.\"\"\"\\n    y = [1 if i % 50 == 7 else 0 for i in range(1000)]\\n    g = LCG(5)\\n    scores = []\\\
+      n    for label in y:\\n        if label:\\n            scores.append(round(0.12 + 0.4 * g.rand(), 4))\\n \
+      \       elif g.rand() > 0.04:\\n            scores.append(round(0.3 * g.rand() ** 2.2, 4))\\n        else:\\\
+      n            scores.append(round(0.2 + 0.25 * g.rand(), 4))\\n    return y, scores\\n\\n\\ndef f1_at(y, scores,\
+      \ thr):\\n    tp = sum(1 for a, s in zip(y, scores) if a == 1 and s >= thr)\\n    fp = sum(1 for a, s in zip(y,\
+      \ scores) if a == 0 and s >= thr)\\n    fn = sum(y) - tp\\n    p = tp / (tp + fp) if tp + fp else 0.0\\n \
+      \   r = tp / (tp + fn) if tp + fn else 0.0\\n    return 2 * p * r / (p + r) if p + r else 0.0\\n\\n', W.__dict__)\n\
+      w = class_weights([0] * 980 + [1] * 20)\nassert abs(w[1] - 25.0) < 1e-9 and abs(w[0] - 1000 / 1960) < 1e-9,\
+      \ w\nassert abs(w[0] * 980 - w[1] * 20) < 1e-9, \"weighted class totals must be equal\"\nfor bad in ([0, 0,\
+      \ 0], [1, 1], []):\n    try:\n        class_weights(bad)\n    except ValueError:\n        continue\n    raise\
+      \ AssertionError(\"expected ValueError for %r\" % (bad,))\n"
+  timeout: 12
+summary: Replace accuracy with precision, recall and F1 for the rare class, then choose the decision threshold and
+  class weights that actually catch fraud.
+estimated_minutes: 20
+xp_reward: 150
+prerequisites:
+- Basic Python
+tags:
+- ai-ml
+- hands-on
+- graded-by-execution
+linked_tutorial: ai-infrastructure-zero-hero
+what_you_will_learn:
+- The accuracy paradox on imbalanced data
+- Precision, recall and F1 from a confusion matrix
+- Choosing a decision threshold by the metric that matters
+- Balanced class weights
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Python editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Class imbalance: the model is 98% accurate and catches nothing'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+solution_explanation: "Accuracy rewards the majority class, so on 2% fraud a constant 'no' scores 0.98. Report precision,\
+  \ recall and F1 for the class you care about, and treat the decision threshold as a tunable parameter selected\
+  \ on validation data. Class weights are the training-time counterpart of the same idea.\n\nOne correct solution\
+  \ (others pass too; the grader tests behaviour):\n\n\"\"\"Fraud model: 98% accurate, catches nothing. Fix the\
+  \ metrics and the decision threshold.\n\nPositive class = fraud = 1. Predictions are 1 when score >= threshold.\n\
+  \"\"\"\n\n\ndef confusion(y_true, y_pred):\n    \"\"\"Return (tp, fp, fn, tn) counting class 1 as the positive\
+  \ class.\"\"\"\n    tp = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 1)\n    fp = sum(1 for t, p\
+  \ in zip(y_true, y_pred) if t == 0 and p == 1)\n    fn = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p\
+  \ == 0)\n    tn = sum(1 for t, p in zip(y_true, y_pred) if t == 0 and p == 0)\n    return tp, fp, fn, tn\n\n\n\
+  def precision_recall_f1(y_true, y_pred):\n    \"\"\"Return (precision, recall, f1) for class 1. When a denominator\
+  \ is zero the value is 0.0 (never raise).\"\"\"\n    tp, fp, fn, tn = confusion(y_true, y_pred)\n    precision\
+  \ = tp / (tp + fp) if tp + fp else 0.0\n    recall = tp / (tp + fn) if tp + fn else 0.0\n    f1 = 2 * precision\
+  \ * recall / (precision + recall) if precision + recall else 0.0\n    return precision, recall, f1\n\n\ndef best_threshold(scores,\
+  \ y_true):\n    \"\"\"Return the score threshold (one of the observed scores) that maximises F1 for class 1 when\n\
+  \    prediction = score >= threshold.\"\"\"\n    best_t, best_f1 = None, -1.0\n    for t in sorted(set(scores)):\n\
+  \        preds = [1 if s >= t else 0 for s in scores]\n        f1 = precision_recall_f1(y_true, preds)[2]\n  \
+  \      if f1 > best_f1 + 1e-12:\n            best_t, best_f1 = t, f1\n    return best_t\n\n\ndef class_weights(y):\n\
+  \    \"\"\"'Balanced' weights {0: w0, 1: w1} with w_c = n_samples / (2 * count_c). Raise ValueError if a class\
+  \ is missing.\"\"\"\n    n1 = sum(1 for v in y if v == 1)\n    n0 = len(y) - n1\n    if n0 == 0 or n1 == 0:\n\
+  \        raise ValueError(\"both classes are required\")\n    return {0: len(y) / (2 * n0), 1: len(y) / (2 * n1)}\n"
+solution:
+  summary: Fix the code or prompt so every visible and hidden test passes.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero

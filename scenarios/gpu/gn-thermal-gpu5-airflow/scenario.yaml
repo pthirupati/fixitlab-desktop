@@ -1,0 +1,167 @@
+title: 'One GPU Throttles Under the Same Load: Contain a Cooling Fault'
+slug: gn-thermal-gpu5-airflow
+technology: gpu
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+time_limit: 1200
+max_score: 100
+is_free: false
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: One GPU Throttles Under the Same Load: Contain a Cooling
+  Fault.
+
+
+  ENVIRONMENT: A GPU server you reach through the lab terminal (typed commands, real command grammar) and a Files
+  tab for its configuration files: gpu-node-07, Ubuntu 22.04, NVIDIA data-centre GPUs, Docker, containerd and a
+  single-node Kubernetes. A live checklist shows each task as the node reaches that state.
+
+
+  SYMPTOM: Training on gpu-node-07 is held back by GPU 5, which runs far hotter than its peers at the same power
+  draw. It looks like an airflow or heatsink fault for a technician.
+
+
+  OBJECTIVE: Compare GPU temperatures, keep GPU 5 under its slowdown temperature by limiting only that GPU, and
+  stop new work landing on the node.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live state of the node and every constraint
+  (production workloads untouched, existing settings kept, nothing hidden) must hold. The checklist updates as you
+  work and each task can be checked on its own; nothing is checked by a marker file, and one-command shortcuts that
+  skip the diagnosis fail a constraint.
+
+
+  LIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure
+  is computed by a small deterministic model from the node state, never measured; do not use these numbers to size
+  or tune real hardware. Temperature is `33 + k * draw` with a larger k for GPU 5: a model of airflow, not of any
+  real heatsink; the slowdown threshold is a lab value. Datacenter GPU fan speed is chassis-controlled and reads
+  N/A, as on real HGX boards.'
+initial_state: Training on gpu-node-07 is held back by GPU 5, which runs far hotter than its peers at the same power
+  draw. It looks like an airflow or heatsink fault for a technician.
+objectives:
+- Compare temperature, power and throttle reasons across the GPUs
+- Bring GPU 5 under its slowdown temperature by limiting its power only
+- Cordon the node so no new jobs land on it
+- Confirm under load with a sampled run
+hints:
+- order: 1
+  cost: 0
+  content: A one-line query of index, temperature, power draw and throttle reasons for all GPUs shows the outlier
+    at a glance.
+- order: 2
+  cost: 10
+  content: 'Same power, higher temperature: the cooling path of that GPU is worse. Software cannot fix it, but it
+    can keep the GPU out of thermal slowdown.'
+- order: 3
+  cost: 25
+  content: 'Lowering GPU 5''s power limit reduces heat. Do not raise a temperature target or lock clocks: that hides
+    the fault.'
+- order: 4
+  cost: 40
+  content: Pick a limit that keeps GPU 5 a few degrees under its slowdown temperature yet leaves it at least 80%
+    of its peers' speed. Leave the other GPUs alone.
+- order: 5
+  cost: 60
+  content: nvidia-smi -i 5 -pl <watts>; kubectl cordon gpu-node-07 (a cordon keeps the running job); nvidia-smi
+    dmon -c 3 to confirm.
+summary: Compare GPU temperatures, keep GPU 5 under its slowdown temperature by limiting only that GPU, and stop
+  new work landing on the node.
+estimated_minutes: 20
+xp_reward: 160
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- gpu
+- nvidia
+- thermal
+- power-cap
+- throttling
+linked_tutorial: gpu-nvidia-zero-hero
+what_you_will_learn:
+- Thermal slowdown and its throttle reason
+- Mitigating one GPU without masking a hardware fault
+- Cordoning a node with running work
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'One GPU Throttles Under the Same Load: Contain a Cooling Fault'
+  description: Compare GPU temperatures, keep GPU 5 under its slowdown temperature by limiting only that GPU, and
+    stop new work landing on the node.
+  background: Training on gpu-node-07 is held back by GPU 5, which runs far hotter than its peers at the same power
+    draw. It looks like an airflow or heatsink fault for a technician.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: GPU 5 still exceeds its slowdown temperature, other GPUs were changed, a thermal threshold was
+      raised, or the node accepts new work.
+solution:
+  summary: nvidia-smi --query-gpu=...; nvidia-smi -i 5 -pl 300; kubectl cordon gpu-node-07; nvidia-smi dmon -c 3.
+  files_changed: []
+  commands_run:
+  - nvidia-smi --query-gpu=...; nvidia-smi -i 5 -pl 300; kubectl cordon gpu-node-07; nvidia-smi dmon -c 3.
+  reference_docs: gpu-fundamentals
+consoles:
+- gpu
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Compare temperature, power and throttle reasons across the GPUs
+    instruction: nvidia-smi --query-gpu=index,temperature.gpu,power.draw,clocks_throttle_reasons.active --format=csv.
+      Press Check this task when you are done; the check reads the live state of the node.
+    expected_output: Compare temperature, power and throttle reasons across the GPUs
+  - step: 2
+    task: mitigate
+    command: '# task:mitigate'
+    next_on: task_check
+    title: Bring GPU 5 under its slowdown temperature by limiting only GPU 5's power
+    instruction: nvidia-smi -i 5 -pl <watts> (a value that leaves it at least 80% of its peers' clocks). Press Check
+      this task when you are done; the check reads the live state of the node.
+    expected_output: Bring GPU 5 under its slowdown temperature by limiting only GPU 5's power
+  - step: 3
+    task: cordon
+    command: '# task:cordon'
+    next_on: task_check
+    title: Cordon the node so no new jobs land on it
+    instruction: kubectl cordon gpu-node-07. Press Check this task when you are done; the check reads the live state
+      of the node.
+    expected_output: Cordon the node so no new jobs land on it
+  - step: 4
+    task: verify
+    command: '# task:verify'
+    next_on: task_check
+    title: Confirm with a sampled run after the change
+    instruction: nvidia-smi dmon -c 3. Press Check this task when you are done; the check reads the live state of
+      the node.
+    expected_output: Confirm with a sampled run after the change
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- 'Temperature is `33 + k * draw` with a larger k for GPU 5: a model of airflow, not of any real heatsink; the slowdown
+  threshold is a lab value.'
+- Datacenter GPU fan speed is chassis-controlled and reads N/A, as on real HGX boards.

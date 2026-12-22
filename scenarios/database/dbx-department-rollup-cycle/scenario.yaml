@@ -1,0 +1,290 @@
+title: 'The org-chart budget rollup never finishes: someone created a loop'
+slug: dbx-department-rollup-cycle
+technology: database
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: |-
+  CONTEXT: The org-chart budget rollup never finishes: someone created a loop. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope.
+
+  SYMPTOM / STARTING STATE: The rollup report hangs. Three legacy departments point at each other in a circle, and the recursive query keeps going round it.
+
+  OBJECTIVE: Sum budgets over each department's whole subtree with a recursive query that terminates even when the data contains a cycle.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: PostgreSQL needs a CYCLE clause or an explicit path to detect loops; SQLite's UNION de-duplication is the shortcut used here.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: roll up a tree of any depth with a recursive CTE'
+initial_state: The rollup report hangs. Three legacy departments point at each other in a circle, and the recursive
+  query keeps going round it. solution.sql contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Compute Engineering by hand: its own budget plus Platform, Apps and SRE. How many levels deep
+    does the data go? The query must work for any depth.'
+- order: 2
+  cost: 10
+  content: APPROACH - A recursive CTE repeatedly joins the nodes found so far to their children. Start with every
+    department as its own root.
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - tree(root_id, node_id): base case (id, id); recursive case joins tree to departments d
+    ON d.parent_id = tree.node_id and keeps root_id.'
+- order: 4
+  cost: 40
+  content: NARROW DOWN - With UNION (not UNION ALL) a (root_id, node_id) pair that was already produced is not produced
+    again, so the loop stops after one lap.
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION - Aggregate over the finished tree: SUM of the budgets of node_id per root_id, and COUNT(*)
+    - 1 for the descendants.'
+summary: Sum budgets over each department's whole subtree with a recursive query that terminates even when the data
+  contains a cycle.
+estimated_minutes: 35
+xp_reward: 230
+prerequisites:
+- Basic database administration SQL literacy
+tags:
+- fix
+- hands-on
+- database
+- recursive-cte
+- hierarchy
+- rollup
+- cycles
+linked_tutorial: database-engineering-zero-hero
+what_you_will_learn:
+- Roll up a tree of any depth with a recursive CTE
+- Make recursion terminate on cyclic data by using UNION set semantics
+- Verify against an independent traversal
+limitations:
+- PostgreSQL needs a CYCLE clause or an explicit path to detect loops; SQLite's UNION de-duplication is the shortcut
+  used here.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'The org-chart budget rollup never finishes: someone created a loop'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    departments(id, parent_id, name, budget_cents) is a hierarchy (parent_id NULL is the top). Create the view
+
+        dept_rollup(dept_id, name, subtree_budget_cents, descendants)
+
+    with one row per department: subtree_budget_cents is its own budget plus the budget of every department below it, any depth; descendants is how many other departments are below it. Each department is counted once per subtree even if the data loops back (the legacy loop 20 -> 21 -> 22 -> 20 must terminate: every member of a loop has all the other members below it, and each one's subtree includes itself exactly once).
+
+    The checks add departments (deeper chains, new loops) afterwards.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE departments (id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT NOT NULL, budget_cents INTEGER NOT NULL);
+      INSERT INTO departments VALUES
+       (1, NULL, 'Company', 1000), (2, 1, 'Engineering', 5000), (3, 2, 'Platform', 3000), (4, 2, 'Apps', 2000), (5, 3, 'SRE', 700),
+       (6, 1, 'Sales', 4000), (7, 6, 'EMEA', 1500), (8, 6, 'APAC', 1200),
+       (20, 21, 'Legacy A', 100), (21, 22, 'Legacy B', 200), (22, 20, 'Legacy C', 400);   -- someone created a loop in the legacy data
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- Broken: only the direct children, and no recursion.
+      CREATE VIEW dept_rollup AS
+      SELECT d.id AS dept_id, d.name, d.budget_cents + COALESCE((SELECT SUM(c.budget_cents) FROM departments c WHERE c.parent_id = d.id), 0) AS subtree_budget_cents,
+             (SELECT COUNT(*) FROM departments c WHERE c.parent_id = d.id) AS descendants
+      FROM departments d;
+    readonly: false
+  visible_tests:
+  - name: the whole company rolls up
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT subtree_budget_cents, descendants FROM dept_rollup WHERE dept_id = 1')
+      assert r == [(1000 + 5000 + 3000 + 2000 + 700 + 4000 + 1500 + 1200, 7)], r
+  - name: a leaf is just its own budget
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT subtree_budget_cents, descendants FROM dept_rollup WHERE dept_id = 5') == [(700, 0)]
+  hidden_tests:
+  - name: every department matches an independent traversal
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def expected_rollup():
+          deps = {i: (p, b) for i, p, b in rows('SELECT id, parent_id, budget_cents FROM departments')}
+          kids = {}
+          for i, (p, b) in deps.items():
+              kids.setdefault(p, []).append(i)
+          out = {}
+          for root in deps:
+              seen, stack = {root}, [root]
+              while stack:
+                  for k in kids.get(stack.pop(), []):
+                      if k not in seen:
+                          seen.add(k); stack.append(k)
+              out[root] = (sum(deps[x][1] for x in seen), len(seen) - 1)
+          return out
+      got = {r[0]: r[1:] for r in rows('SELECT dept_id, subtree_budget_cents, descendants FROM dept_rollup')}
+      assert got == expected_rollup(), {k: (got.get(k), v) for k, v in expected_rollup().items() if got.get(k) != v}
+  - name: the loop terminates and counts each member once
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT dept_id, subtree_budget_cents, descendants FROM dept_rollup WHERE dept_id IN (20, 21, 22) ORDER BY dept_id')
+      assert r == [(20, 700, 2), (21, 700, 2), (22, 700, 2)], r
+  - name: a deeper chain is followed to the bottom
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def expected_rollup():
+          deps = {i: (p, b) for i, p, b in rows('SELECT id, parent_id, budget_cents FROM departments')}
+          kids = {}
+          for i, (p, b) in deps.items():
+              kids.setdefault(p, []).append(i)
+          out = {}
+          for root in deps:
+              seen, stack = {root}, [root]
+              while stack:
+                  for k in kids.get(stack.pop(), []):
+                      if k not in seen:
+                          seen.add(k); stack.append(k)
+              out[root] = (sum(deps[x][1] for x in seen), len(seen) - 1)
+          return out
+      db.execute("INSERT INTO departments VALUES (30, 5, 'a', 10), (31, 30, 'b', 20), (32, 31, 'c', 30), (33, 32, 'd', 40)")
+      got = {r[0]: r[1:] for r in rows('SELECT dept_id, subtree_budget_cents, descendants FROM dept_rollup')}
+      assert got == expected_rollup() and got[5] == (700 + 100, 4), got[5]
+  - name: a newly introduced loop is handled
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def expected_rollup():
+          deps = {i: (p, b) for i, p, b in rows('SELECT id, parent_id, budget_cents FROM departments')}
+          kids = {}
+          for i, (p, b) in deps.items():
+              kids.setdefault(p, []).append(i)
+          out = {}
+          for root in deps:
+              seen, stack = {root}, [root]
+              while stack:
+                  for k in kids.get(stack.pop(), []):
+                      if k not in seen:
+                          seen.add(k); stack.append(k)
+              out[root] = (sum(deps[x][1] for x in seen), len(seen) - 1)
+          return out
+      db.execute("UPDATE departments SET parent_id = 5 WHERE id = 1")   # company now reports to SRE, which reports up to the company
+      got = {r[0]: r[1:] for r in rows('SELECT dept_id, subtree_budget_cents, descendants FROM dept_rollup')}
+      assert got == expected_rollup()
+  - name: every department appears exactly once
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM dept_rollup') == scalar('SELECT COUNT(*) FROM departments') == scalar('SELECT COUNT(DISTINCT dept_id) FROM dept_rollup')
+  - name: a department with no budget row changes nothing
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO departments VALUES (50, 8, 'zero', 0)")
+      assert rows('SELECT subtree_budget_cents, descendants FROM dept_rollup WHERE dept_id = 8') == [(1200, 1)]
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE VIEW dept_rollup AS
+  WITH RECURSIVE tree(root_id, node_id) AS (
+    SELECT id, id FROM departments
+    UNION
+    SELECT t.root_id, d.id FROM tree t JOIN departments d ON d.parent_id = t.node_id)
+  SELECT r.id AS dept_id, r.name,
+         SUM(n.budget_cents) AS subtree_budget_cents,
+         COUNT(*) - 1 AS descendants
+  FROM tree t
+  JOIN departments r ON r.id = t.root_id
+  JOIN departments n ON n.id = t.node_id
+  GROUP BY r.id, r.name;

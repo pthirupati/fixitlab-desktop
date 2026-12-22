@@ -1,0 +1,177 @@
+title: Tempo Is Empty After the Health-Check Filter Went Live
+slug: otel-filter-processor-drops-everything
+technology: opentelemetry
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: To cut cost, a filter processor was added to drop the Kubernetes health-check spans (GET
+  /healthz). Since then Tempo shows almost nothing. Fix the filter so that real requests flow again, health checks
+  stay out, and error and slow requests arrive as complete traces.
+
+
+  ENVIRONMENT: FixitLab''s OpenTelemetry console: a Collector configuration (collector.yaml), the per-service SDK
+  environment (services.yaml) and read-only backends (traces, metrics, logs) fed by a deterministic synthetic workload
+  of 60 shop requests.
+
+
+  SYMPTOM: Tempo has almost no traces since a filter processor was added to cut health-check cost.
+
+
+  OBJECTIVE: A filter processor meant to drop health checks drops everything else: fix the OTTL condition and verify
+  what is dropped and what is kept.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated
+  against the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry
+  is a deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are
+  not byte-identical. Only the components and options the model knows are reproduced (see `otelcol components`);
+  other valid contrib components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all). Timing is scripted: SDK batch
+  delays, batch/tail-sampling waits and the memory spike are deterministic numbers, not measured; retry queues,
+  exporter back-pressure and real memory use are not modelled. Tempo, Prometheus and Loki are models: the viewers
+  and the curl-able APIs (search, query, query_range) return their documented JSON shapes for those endpoints only;
+  Jaeger and Zipkin UIs are not modelled and the trace viewer is this console''s own. The SDK side is the OTEL_*
+  environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides, auto-instrumentation specifics
+  and declarative file configuration are only modelled where a lab needs them (propagators, samplers, protocol/endpoint,
+  semantic-convention opt-in, temporality, metric views).'
+objectives:
+- Read the OTTL condition
+- Remember that a filter drops what matches
+- Keep real requests and errors
+- Verify with the backend
+initial_state: Tempo has almost no traces since a filter processor was added to cut health-check cost.
+hints:
+- order: 1
+  cost: 0
+  content: The filter processor DROPS telemetry for which a condition is true.
+- order: 2
+  cost: 10
+  content: 'Read the condition as a sentence: ''drop every span whose ...''.'
+- order: 3
+  cost: 25
+  content: Health-check spans have a recognisable name and a route attribute.
+- order: 4
+  cost: 40
+  content: Compare `backend traces` before and after; real requests have 7 spans, health checks have one.
+- order: 5
+  cost: 60
+  content: 'You want exactly one class of span to match: the health checks. Check the comparison operator. The file
+    to edit is collector.yaml.'
+summary: 'A filter processor meant to drop health checks drops everything else: fix the OTTL condition and verify
+  what is dropped and what is kept.'
+estimated_minutes: 20
+xp_reward: 120
+prerequisites:
+- Basic distributed-systems and HTTP literacy
+tags:
+- fix
+- hands-on
+- opentelemetry
+- collector
+- observability
+- filter
+- ottl
+linked_tutorial: jaeger-tracing-zero-hero
+what_you_will_learn:
+- Filter processor semantics
+- OTTL conditions
+- Verifying drops at the backend
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab OpenTelemetry observability lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - otelcol
+  - curl
+  - jq
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Tempo Is Empty After the Health-Check Filter Went Live
+  description: 'A filter processor meant to drop health checks drops everything else: fix the OTTL condition and
+    verify what is dropped and what is kept.'
+  background: Tempo has almost no traces since a filter processor was added to cut health-check cost.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Real requests are still missing, health checks still arrive, or error traces are incomplete.
+solution:
+  summary: Change the condition so it matches the health-check spans (name == "GET /healthz") and apply (the file
+    is collector.yaml).
+  files_changed: []
+  commands_run:
+  - Change the condition so it matches the health-check spans (name == "GET /healthz") and apply (the file is collector.yaml).
+  reference_docs: opentelemetry-collector
+consoles:
+- otel
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: flowing
+    command: '# task:flowing'
+    next_on: task_check
+    title: Real user requests reach Tempo again
+    instruction: A filter processor DROPS the telemetry its conditions match; read the condition aloud. Press Check
+      this task when you are done; the check reads the live state of the environment.
+    expected_output: Real user requests reach Tempo again
+  - step: 2
+    task: health_dropped
+    command: '# task:health_dropped'
+    next_on: task_check
+    title: Health-check spans (/healthz) are no longer stored
+    instruction: Keep the filter, correct what it matches. Press Check this task when you are done; the check reads
+      the live state of the environment.
+    expected_output: Health-check spans (/healthz) are no longer stored
+  - step: 3
+    task: errors_whole
+    command: '# task:errors_whole'
+    next_on: task_check
+    title: Every error request is a complete trace
+    instruction: Check `backend traces --status error`. Press Check this task when you are done; the check reads
+      the live state of the environment.
+    expected_output: Every error request is a complete trace
+  - step: 4
+    task: all_whole
+    command: '# task:all_whole'
+    next_on: task_check
+    title: Every request is a complete trace
+    instruction: Nothing but health checks may be dropped. Press Check this task when you are done; the check reads
+      the live state of the environment.
+    expected_output: Every request is a complete trace
+limitations:
+- 'This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated against
+  the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry is a
+  deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are not byte-identical.'
+- Only the components and options the model knows are reproduced (see `otelcol components`); other valid contrib
+  components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all).
+- 'Timing is scripted: SDK batch delays, batch/tail-sampling waits and the memory spike are deterministic numbers,
+  not measured; retry queues, exporter back-pressure and real memory use are not modelled.'
+- 'Tempo, Prometheus and Loki are models: the viewers and the curl-able APIs (search, query, query_range) return
+  their documented JSON shapes for those endpoints only; Jaeger and Zipkin UIs are not modelled and the trace viewer
+  is this console''s own.'
+- 'The SDK side is the OTEL_* environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides,
+  auto-instrumentation specifics and declarative file configuration are only modelled where a lab needs them (propagators,
+  samplers, protocol/endpoint, semantic-convention opt-in, temporality, metric views).'
+scenario_type: fix

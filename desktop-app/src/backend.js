@@ -1,0 +1,110 @@
+'use strict'
+// Starts/stops the local FixItLab engine and tells the shell which port it is on.
+const { spawn, execFile } = require('node:child_process')
+const path = require('node:path')
+const fs = require('node:fs')
+const http = require('node:http')
+
+const READY_RE = /FIXITLAB_READY port=(\d+)/
+
+/** Where the engine lives: bundled next to the app when packaged, else a dev override / the repo venv. */
+function resolveCommand({ isPackaged, resourcesPath, repoRoot, env = process.env }) {
+  if (env.FIXITLAB_BACKEND_CMD) {
+    const [cmd, ...args] = env.FIXITLAB_BACKEND_CMD.split(' ').filter(Boolean)
+    return { cmd, args, cwd: env.FIXITLAB_BACKEND_CWD || repoRoot }
+  }
+  if (isPackaged) {
+    const exe = path.join(resourcesPath, 'backend', process.platform === 'win32' ? 'fixitlab-backend.exe' : 'fixitlab-backend')
+    return { cmd: exe, args: [], cwd: path.dirname(exe) }
+  }
+  const py = process.platform === 'win32'
+    ? path.join(repoRoot, 'backend', '.venv', 'Scripts', 'python.exe')
+    : path.join(repoRoot, 'backend', '.venv', 'bin', 'python')
+  return { cmd: py, args: ['-m', 'desktop.run_server'], cwd: path.join(repoRoot, 'backend') }
+}
+
+function getJson(port, urlPath, timeoutMs = 1500) {
+  return new Promise((resolve, reject) => {
+    const req = http.get({ host: '127.0.0.1', port, path: urlPath, timeout: timeoutMs }, (res) => {
+      let body = ''
+      res.on('data', (c) => { body += c })
+      res.on('end', () => {
+        if (res.statusCode !== 200) return reject(new Error(`HTTP ${res.statusCode}`))
+        try { resolve(JSON.parse(body)) } catch (e) { reject(e) }
+      })
+    })
+    req.on('timeout', () => req.destroy(new Error('timeout')))
+    req.on('error', reject)
+  })
+}
+
+class Backend {
+  constructor(opts) {
+    this.opts = opts
+    this.child = null
+    this.port = null
+    this.exited = null // { code, signal } once the process is gone
+    this.logTail = []
+  }
+
+  /** Resolves with the port once the HTTP API answers. Rejects if the process dies or times out. */
+  start({ timeoutMs = 120000 } = {}) {
+    const { cmd, args, cwd } = resolveCommand(this.opts)
+    if (!fs.existsSync(cmd) && !this.opts.env?.FIXITLAB_BACKEND_CMD && !process.env.FIXITLAB_BACKEND_CMD) {
+      return Promise.reject(new Error(`Engine not found: ${cmd}`))
+    }
+    const env = { ...process.env, ...(this.opts.env || {}), PYTHONUNBUFFERED: '1', PYTHONDONTWRITEBYTECODE: '1' }
+    this.child = spawn(cmd, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+
+    return new Promise((resolve, reject) => {
+      let settled = false
+      const done = (fn, v) => { if (!settled) { settled = true; clearTimeout(timer); fn(v) } }
+      const timer = setTimeout(() => done(reject, new Error('The engine did not start in time')), timeoutMs)
+
+      const onData = (chunk) => {
+        const text = chunk.toString()
+        this.logTail.push(...text.split('\n').filter(Boolean))
+        if (this.logTail.length > 80) this.logTail.splice(0, this.logTail.length - 80)
+        const m = READY_RE.exec(text)
+        if (m && !this.port) {
+          this.port = Number(m[1])
+          this._waitHealthy(this.port, timeoutMs).then(() => done(resolve, this.port), (e) => done(reject, e))
+        }
+      }
+      this.child.stdout.on('data', onData)
+      this.child.stderr.on('data', onData)
+      this.child.on('error', (e) => done(reject, e))
+      this.child.on('exit', (code, signal) => {
+        this.exited = { code, signal }
+        done(reject, new Error(`The engine stopped unexpectedly (code ${code ?? signal})`))
+        this.onExit?.(this.exited)
+      })
+    })
+  }
+
+  async _waitHealthy(port, timeoutMs) {
+    const until = Date.now() + timeoutMs
+    while (Date.now() < until) {
+      if (this.exited) throw new Error('The engine stopped during startup')
+      try { await getJson(port, '/api/desktop/status/'); return } catch { await new Promise((r) => setTimeout(r, 300)) }
+    }
+    throw new Error('The engine never became healthy')
+  }
+
+  /** Graceful stop (SIGTERM lets the engine stop the Ollama it started), then force after a grace period. */
+  stop(graceMs = 6000) {
+    const child = this.child
+    if (!child || this.exited) return Promise.resolve()
+    return new Promise((resolve) => {
+      const force = setTimeout(() => {
+        if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {})
+        else { try { child.kill('SIGKILL') } catch { /* already gone */ } }
+      }, graceMs)
+      child.once('exit', () => { clearTimeout(force); resolve() })
+      if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/T'], () => {})
+      else { try { child.kill('SIGTERM') } catch { resolve() } }
+    })
+  }
+}
+
+module.exports = { Backend, resolveCommand, getJson, READY_RE }

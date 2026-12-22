@@ -1,0 +1,253 @@
+title: Top Earner Per Department (Window RANK with Ties)
+slug: pg-window-rank-top-earner-per-dept
+technology: postgresql
+category: Build
+description: 'CONTEXT: A team operating PostgreSQL has raised a ticket for `Top Earner Per Department
+  (Window RANK with Ties)`. A customer-facing workflow is degraded and the on-call engineer (you) must
+  diagnose and resolve it. Business impact: reduced service reliability and blocked users until the underlying
+  state is repaired.
+
+  ENVIRONMENT: You are working in FixitLab''s offline PostgreSQL cluster. The architecture is a single
+  lab-primary node exposing psql, pg_hba.conf, roles, and WAL; treat it as the production host for this
+  incident. All tools run locally — no paid APIs or external cloud calls are required.
+
+  SYMPTOM / STARTING STATE: An HR report should return the top-paid employee(s) per department including
+  all ties, but it uses ROW_NUMBER() which assigns 1 to only one of several tied rows. Switch to a ranking
+  function whose ties share the same rank.
+
+  OBJECTIVE: Partition a window by department to rank within each group; See why ROW_NUMBER drops tied
+  top earners; Use RANK so all rows tied for the maximum share rank 1. Acceptance criteria: the change
+  is minimal and reversible, and success means all hidden tests pass.
+
+  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
+  already on the host. Make the smallest configuration change that moves the system toward the objective
+  (edit the relevant psql, pg_hba.conf, roles, and WAL), changing one thing at a time. Check your work
+  continuously against the objective — success means all hidden tests pass.
+
+  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
+  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
+  once.
+
+  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
+  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
+  Never stack unverified changes.
+
+  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
+  marker files — the checker validates real system state.'
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+jira_priority: Medium
+time_limit: 1200
+max_score: 100
+is_free: true
+dual_terminal: false
+objectives:
+- Partition a window by department to rank within each group
+- See why ROW_NUMBER drops tied top earners
+- Use RANK so all rows tied for the maximum share rank 1
+initial_state: An HR report should return the top-paid employee(s) per department including all ties,
+  but it uses ROW_NUMBER() which assigns 1 to only one of several tied rows. Switch to a ranking function
+  whose ties share the same rank.
+solution_explanation: 'ROW_NUMBER() assigns a strictly distinct number to every row in a partition, so
+  among employees tied for
+
+  the highest salary exactly one gets number 1 and the rest are silently demoted. RANK() instead gives
+
+  every row tied at the top the same value (1), then skips ahead — which is exactly the "include all ties"
+
+  semantics the report wants. Partitioning by dept evaluates the window independently per department,
+  so a
+
+  low-paying department still surfaces its own top earner.
+
+  '
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Fix solution(conn). It must return (dept, name, salary) for the highest-paid employee
+    in each
+
+    department; if several employees tie for the top salary in a department, return ALL of them. Order
+
+    the result by dept ASC, then name ASC.
+
+    The conn argument is a fresh sqlite3 connection with an `employees(id, dept, name, salary)` table.
+
+    Click Run to try it, then Check Solution to grade against all tests.
+
+    '
+  files:
+  - path: solution.py
+    content: "import sqlite3\n\ndef solution(conn):\n    # BUG: ROW_NUMBER() gives a unique number per\
+      \ row, so when several\n    # employees tie for the top salary only ONE of them gets number 1 and\n\
+      \    # the other tied top earners are dropped. RANK() lets ties share 1.\n    return conn.execute(\n\
+      \        \"\"\"\n        WITH ranked AS (\n            SELECT dept, name, salary,\n            \
+      \       ROW_NUMBER() OVER (PARTITION BY dept ORDER BY salary DESC) AS rnk\n            FROM employees\n\
+      \        )\n        SELECT dept, name, salary\n        FROM ranked\n        WHERE rnk = 1\n    \
+      \    ORDER BY dept ASC, name ASC\n        \"\"\"\n    ).fetchall()\n"
+    readonly: false
+  visible_tests:
+  - name: tied top earners both returned
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO\
+      \ employees (dept, name, salary) VALUES \"\n    \"('eng','Ada',120),('eng','Linus',150),('eng','Grace',150),\"\
+      \n    \"('sales','Tom',90),('sales','Sue',70),('ops','Mia',60);\"\n)\nassert solution(conn) == [\n\
+      \    ('eng', 'Grace', 150), ('eng', 'Linus', 150),\n    ('ops', 'Mia', 60),\n    ('sales', 'Tom',\
+      \ 90),\n], solution(conn)\n"
+  - name: single top earner per non-tied dept
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO\
+      \ employees (dept, name, salary) VALUES \"\n    \"('eng','Ada',120),('eng','Linus',150),('eng','Grace',150),\"\
+      \n    \"('sales','Tom',90),('sales','Sue',70),('ops','Mia',60);\"\n)\nassert [r for r in solution(conn)\
+      \ if r[0] == 'sales'] == [('sales', 'Tom', 90)], solution(conn)\n"
+  hidden_tests:
+  - name: no ties, single dept
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO\
+      \ employees (dept,name,salary) VALUES ('a','x',10),('a','y',20),('a','z',15);\"\n)\nassert solution(conn)\
+      \ == [('a', 'y', 20)], solution(conn)\n"
+  - name: entire department tied returns everyone
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO\
+      \ employees (dept,name,salary) VALUES ('a','x',50),('a','y',50),('a','z',50);\"\n)\nassert solution(conn)\
+      \ == [('a','x',50),('a','y',50),('a','z',50)], solution(conn)\n"
+  - name: ranked per dept, not globally
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO\
+      \ employees (dept,name,salary) VALUES ('big','rich',1000),('small','poor',1);\"\n)\nassert solution(conn)\
+      \ == [('big','rich',1000),('small','poor',1)], solution(conn)\n"
+  - name: empty table
+    code: 'import sqlite3
+
+      conn = sqlite3.connect('':memory:'')
+
+      conn.executescript("CREATE TABLE employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary
+      INTEGER);")
+
+      assert solution(conn) == [], solution(conn)
+
+      '
+  timeout: 8
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT — what to observe and why:
+
+    Do not touch anything yet. First observe the symptom: top earner per department (Window RANK with
+    ties) is not behaving as the scenario objectives require. This lab is about top earner per department
+    (Window RANK with ties) — how top earner per department (Window RANK with ties) behaves in a PostgreSQL
+    environment. Read the objectives and the current state, and note precisely what looks wrong versus
+    healthy before you form any theory.'
+- order: 2
+  cost: 10
+  content: 'APPROACH — the troubleshooting method:
+
+    Work from evidence, not guesses. For top earner per department (Window RANK with ties) problems the
+    reliable method is: (1) reproduce/observe the failure, (2) narrow from the whole system down to the
+    one component that owns the symptom, (3) change exactly one thing, (4) re-check. Fix the underlying
+    misconfiguration you identified (not just the noisy log line), changing one thing at a time.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — the diagnostic command(s):
+
+    Open `solution.py`, read the instructions, and run the visible tests to see which assertion fails
+    first.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — isolate the subsystem:
+
+    1. From the evidence above, decide which single part of top earner per department (Window RANK with
+    ties) is at fault.
+
+    2. Re-run the most relevant of psql, pg_hba.conf, roles, and WAL focused on just that part to confirm
+    it.
+
+    3. State a one-line hypothesis: the smallest change that would move the state from ''top earner per
+    department (Window RANK with ties) is not behaving as the scenario objectives require'' toward ''all
+    hidden tests pass''.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
+
+    1. Edit `solution.py` with the smallest correct change.
+
+    2. Re-run visible tests, then Check Solution (includes hidden tests).
+
+    3. Confirm every test passes.
+
+    WHY: coding labs grade against hidden test cases, not marker files.'
+summary: Complete the top earner per department (window rank with ties) postgresql lab and verify success
+  with the checker
+estimated_minutes: 20
+xp_reward: 100
+prerequisites:
+- Basic postgresql literacy
+tags:
+- fix
+- hands-on
+- postgresql
+linked_tutorial: postgresql-dba-zero-hero
+what_you_will_learn:
+- Partition a window by department to rank within each group
+- See why ROW_NUMBER drops tied top earners
+- Use RANK so all rows tied for the maximum share rank 1
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab PostgreSQL cluster
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - postgresql
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Top Earner Per Department (Window RANK with Ties)
+  description: Restore healthy behavior for Top Earner Per Department (Window RANK with Ties) by investigating
+    the failure, applying the smallest safe fix, and validating the outcome.
+  background: 'This postgresql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
+      submit again.
+solution:
+  summary: The solution passes all hidden tests by implementing the required behavior in code.
+  files_changed: []
+  commands_run: []
+  reference_docs: postgresql-fundamentals
+guided_mode:
+  enabled: true
+  steps:
+  - step: 1
+    title: Inspect current state
+    instruction: Run a read-only diagnostic before changing anything.
+    command: check.sh
+    expected_output: Output shows the current failure mode
+    explanation: Evidence-first troubleshooting avoids guessing.
+    next_on: command_success
+  - step: 2
+    title: Apply the minimal fix
+    instruction: Make one reversible change aligned with the objectives.
+    command: '# your fix command here'
+    expected_output: State moves toward the objective
+    explanation: Small changes make rollback easy if the hypothesis was wrong.
+    next_on: command_success
+  - step: 3
+    title: Verify with the grader
+    instruction: Run the same verification the checker uses.
+    command: check.sh
+    expected_output: all hidden tests pass
+    explanation: The lab passes only when real state is healthy.
+    next_on: command_success

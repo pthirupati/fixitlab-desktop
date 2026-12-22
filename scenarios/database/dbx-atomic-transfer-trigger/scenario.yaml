@@ -1,0 +1,271 @@
+title: Money left one account and never arrived in the other
+slug: dbx-atomic-transfer-trigger
+technology: database
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: |-
+  CONTEXT: Money left one account and never arrived in the other. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope.
+
+  SYMPTOM / STARTING STATE: The transfer service runs four statements. A crash between them left 40.00 debited from Ana with no matching credit, and a transfer larger than the balance wrote the ledger leg before the balance check failed.
+
+  OBJECTIVE: Make a funds transfer a single all-or-nothing statement that writes both ledger legs and both balances, or nothing at all.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: SQLite's INSTEAD OF triggers and RAISE(ABORT) are SQLite syntax; other engines would use a stored procedure inside a transaction.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: make a multi-step business operation one atomic statement'
+initial_state: The transfer service runs four statements. A crash between them left 40.00 debited from Ana with
+  no matching credit, and a transfer larger than the balance wrote the ledger leg before the balance check failed.
+  solution.sql contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT - Why can the four-statement version leave money in the air? Each statement succeeds or fails
+    on its own, and a crash can fall between them.
+- order: 2
+  cost: 10
+  content: APPROACH - A single INSERT statement is atomic. If the application can only issue ONE statement, the
+    database can do the rest inside it.
+- order: 3
+  cost: 25
+  content: WHICH TOOL - A view cannot be inserted into directly, but an INSTEAD OF INSERT trigger can replace the
+    insert with whatever statements you like.
+- order: 4
+  cost: 40
+  content: NARROW DOWN - Inside the trigger, validate first with SELECT RAISE(ABORT, 'message') WHERE <bad condition>;
+    then write the two ledger rows and update both balances.
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - The CHECK (balance_cents >= 0) on accounts will abort the whole outer statement if the
+    debit would overdraw, and SQLite backs out the ledger rows already written by the same statement.
+summary: Make a funds transfer a single all-or-nothing statement that writes both ledger legs and both balances,
+  or nothing at all.
+estimated_minutes: 35
+xp_reward: 230
+prerequisites:
+- Basic database administration SQL literacy
+tags:
+- fix
+- hands-on
+- database
+- transactions
+- atomicity
+- triggers
+- ledger
+linked_tutorial: database-engineering-zero-hero
+what_you_will_learn:
+- Make a multi-step business operation one atomic statement
+- Use INSTEAD OF triggers on a view as an API
+- Prove conservation of money with ledger invariants
+limitations:
+- SQLite's INSTEAD OF triggers and RAISE(ABORT) are SQLite syntax; other engines would use a stored procedure inside
+  a transaction.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Money left one account and never arrived in the other
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    Tables: accounts(id, owner, balance_cents CHECK >= 0) and ledger(id, transfer_id, account_id, delta_cents). The application should do ONE statement:
+
+        INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 2500);
+
+    Create in solution.sql the view transfers(from_id, to_id, amount_cents) and an INSTEAD OF INSERT trigger on it so that one INSERT:
+      - writes two ledger rows with the SAME new transfer_id (-amount for from_id, +amount for to_id) and updates both balances;
+      - is rejected (and changes nothing at all, not even a half-written ledger) when the amount is not positive, the accounts are the same, an account does not exist, or the source balance would go below zero.
+
+    Any statement that fails must leave accounts and ledger exactly as they were.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, balance_cents INTEGER NOT NULL CHECK (balance_cents >= 0));
+      CREATE TABLE ledger (id INTEGER PRIMARY KEY, transfer_id INTEGER NOT NULL, account_id INTEGER NOT NULL REFERENCES accounts(id), delta_cents INTEGER NOT NULL);
+      INSERT INTO accounts VALUES (1, 'ana', 10000), (2, 'ben', 500), (3, 'cat', 0);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- accounts and ledger exist (see schema.sql). Create the transfers view and its INSTEAD OF trigger.
+    readonly: false
+  visible_tests:
+  - name: a transfer writes both legs and both balances
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 2500)')
+      assert rows('SELECT id, balance_cents FROM accounts ORDER BY id') == [(1, 7500), (2, 3000), (3, 0)]
+      r = rows('SELECT transfer_id, account_id, delta_cents FROM ledger ORDER BY id')
+      assert len(r) == 2 and r[0][0] == r[1][0] and sorted(x[2] for x in r) == [-2500, 2500], r
+  - name: an overdraft is rejected and leaves nothing behind
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (2, 1, 501)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0
+      assert rows('SELECT balance_cents FROM accounts ORDER BY id') == [(10000,), (500,), (0,)]
+  hidden_tests:
+  - name: each transfer gets its own id
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 100)')
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (2, 3, 50)')
+      assert scalar('SELECT COUNT(DISTINCT transfer_id) FROM ledger') == 2 and scalar('SELECT COUNT(*) FROM ledger') == 4
+  - name: zero and negative amounts are rejected
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 0)')
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, -5)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0
+  - name: a transfer to the same account is rejected
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 1, 10)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0
+  - name: an unknown account is rejected
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 99, 10)')
+      assert raises('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (98, 1, 10)')
+      assert scalar('SELECT COUNT(*) FROM ledger') == 0 and scalar('SELECT SUM(balance_cents) FROM accounts') == 10500
+  - name: spending the exact balance is allowed
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (2, 3, 500)')
+      assert rows('SELECT balance_cents FROM accounts ORDER BY id') == [(10000,), (0,), (500,)]
+  - name: money is conserved and the ledger nets to zero
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      for a, b, c in ((1, 2, 3000), (2, 3, 1000), (3, 1, 200), (1, 3, 99)):
+          db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (?, ?, ?)', (a, b, c))
+      assert scalar('SELECT SUM(balance_cents) FROM accounts') == 10500
+      assert scalar('SELECT SUM(delta_cents) FROM ledger') == 0
+      assert rows('SELECT transfer_id FROM ledger GROUP BY transfer_id HAVING COUNT(*) <> 2 OR SUM(delta_cents) <> 0') == []
+  - name: balances equal the opening balance plus the ledger
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 3, 1234)')
+      db.execute('INSERT INTO transfers(from_id, to_id, amount_cents) VALUES (1, 2, 66)')
+      opening = {1: 10000, 2: 500, 3: 0}
+      for acc, bal in rows('SELECT id, balance_cents FROM accounts'):
+          assert bal == opening[acc] + scalar('SELECT COALESCE(SUM(delta_cents), 0) FROM ledger WHERE account_id = ?', (acc,)), acc
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE VIEW transfers AS SELECT 0 AS from_id, 0 AS to_id, 0 AS amount_cents WHERE 0;
+
+  CREATE TRIGGER transfers_insert INSTEAD OF INSERT ON transfers
+  BEGIN
+    SELECT RAISE(ABORT, 'amount must be positive') WHERE NEW.amount_cents IS NULL OR NEW.amount_cents <= 0;
+    SELECT RAISE(ABORT, 'cannot transfer to the same account') WHERE NEW.from_id = NEW.to_id;
+    SELECT RAISE(ABORT, 'unknown account') WHERE (SELECT COUNT(*) FROM accounts WHERE id IN (NEW.from_id, NEW.to_id)) <> 2;
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT COALESCE(MAX(transfer_id), 0) + 1 FROM ledger), NEW.from_id, -NEW.amount_cents);
+    INSERT INTO ledger(transfer_id, account_id, delta_cents)
+      VALUES ((SELECT MAX(transfer_id) FROM ledger), NEW.to_id, NEW.amount_cents);
+    UPDATE accounts SET balance_cents = balance_cents - NEW.amount_cents WHERE id = NEW.from_id;
+    UPDATE accounts SET balance_cents = balance_cents + NEW.amount_cents WHERE id = NEW.to_id;
+  END;

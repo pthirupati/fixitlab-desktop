@@ -1,0 +1,84 @@
+# FixItLab Desktop
+
+Hands-on DevOps, Linux and cloud troubleshooting labs, 8,000+ scenarios, tutorials and
+AI mock interviews that run **entirely on the user's computer**. Free, no account, offline-first.
+
+This is the desktop edition of the FixItLab platform. The server code is the same; a settings
+profile (`backend/config/settings_desktop.py`) swaps the server infrastructure for local equivalents:
+
+| Server | Desktop |
+|---|---|
+| Postgres | SQLite (WAL) in the user data folder |
+| Redis cache and channels | in-memory |
+| RabbitMQ, Celery workers and beat | eager tasks plus an in-process scheduler |
+| nginx, gunicorn | Daphne on `127.0.0.1`, random free port |
+| RSA JWT, login, billing | one local user with complimentary access, per-install HS256 secret |
+| Hosted LLM | optional local Ollama (free); the rule engine works without it |
+
+```
+desktop-app/   Electron shell (security-hardened) that starts the engine and shows the UI
+backend/       Django engine (+ backend/desktop/: setup, updates, Ollama, seeding, SPA serving)
+frontend/      React UI; `npm run build:desktop` builds the desktop variant (src/desktop/ has the new screens)
+scenarios/     Scenario content, bundled into the app and updatable through packs
+site/          Landing page and update manifest, deployed to Vercel
+tools/         build_catalog_db.py and release/ (make_pack; keygen and sign_manifest are optional)
+packaging/     PyInstaller spec for the engine
+```
+
+## Develop
+
+```
+make setup
+make dev                                   # engine on 127.0.0.1:8765
+cd frontend && npm run dev:desktop         # UI with hot reload, proxied to the engine
+make test
+```
+
+## Build installers
+
+Releases are built by CI (`.github/workflows/release.yml`): push a tag like `v0.1.0` and macOS arm64,
+macOS x64 and Windows x64 installers are attached to a GitHub Release (with SHA256SUMS).
+Locally: `make app-mac` on a Mac, `make app-win` on Windows.
+
+Installers are **unsigned** (no paid certificates). First launch needs one confirmation:
+macOS: right-click the app, Open (or System Settings, Privacy & Security, Open Anyway).
+Windows: SmartScreen, More info, Run anyway. Because an unsigned Mac app cannot replace itself,
+the in-app "Update app" button opens the download page; **scenario packs update in place**.
+
+## Website and downloads (Vercel)
+
+1. Create the GitHub repo `pthirupati/fixitlab-desktop` (edit `site/config.js` if the name differs).
+2. In Vercel, import the repo with **Root Directory = `site`**, no build command. Free Hobby plan is enough.
+3. The default manifest URL baked into the app is `https://fixitlab-desktop.vercel.app/manifest.json`
+   (`UPDATE_MANIFEST_URL` in `settings_desktop.py`). If your Vercel domain differs, change it and rebuild,
+   or set `FIXITLAB_UPDATE_URL`.
+4. Download counts: GitHub shows per-asset counts on each Release and the site displays them. The app sends
+   no telemetry.
+
+## Publishing updates
+
+Updates are described by a plain `manifest.json` served over HTTPS from the project site. **No signing key is
+needed.** Content packs are checked by SHA-256 and size before unpacking. (If a manifest does carry an Ed25519
+`signature` it must verify, and `FIXITLAB_REQUIRE_SIGNED=1` makes signatures mandatory.)
+
+New or changed scenarios:
+```
+python tools/release/make_pack.py --id core-scenarios --version 2026.12.3 --title "Core scenarios" \
+    --src scenarios --out dist-packs --url https://github.com/pthirupati/fixitlab-desktop/releases/download/packs-2026.12.3/core-scenarios-2026.12.3.zip
+# upload the zip to a GitHub Release, paste the printed JSON into "packs" in site/manifest.src.json
+make site-manifest      # copies the source file; commit site/manifest.json, Vercel redeploys, apps notice within 30 minutes
+```
+New app version: bump `desktop-app/package.json` and `FIXITLAB_APP_VERSION`, tag the release, then update
+`app.version` and `app.downloads` in `site/manifest.src.json` and run `make site-manifest`.
+
+## Data and privacy
+
+User data lives in `~/Library/Application Support/FixItLab` (macOS) or `%APPDATA%\FixItLab` (Windows); deleting
+it resets the app. The only network traffic is the manifest check, optional pack/app downloads, and, if the user
+opts in, Ollama and model downloads.
+
+## Known limits
+
+- Windows and macOS x64 builds are produced by CI only; validate each release on real machines.
+- Docker-backed labs need Docker Desktop; without it everything runs in the built-in simulator.
+- The Team and Admin areas of the server product are hidden in the desktop build.

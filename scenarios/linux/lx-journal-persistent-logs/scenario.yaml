@@ -1,0 +1,146 @@
+title: 'journalctl -b -1 Says ''No Such Boot'': Make the Journal Persistent'
+slug: lx-journal-persistent-logs
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: orderd crashed at 03:12 and the host rebooted itself. In the morning the logs of the crash
+  are gone (`journalctl -b -1` finds nothing). Make the journal survive reboots, cap it at 200M so /var cannot fill,
+  and prove it with a reboot.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `journalctl --list-boots` shows a single boot; /var/log/journal does not exist.
+
+
+  OBJECTIVE: The default journal is volatile on this host: switch journald to persistent storage with a size limit
+  and prove the previous boot''s logs survive.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The journal is modelled per boot (entries carry a boot number); rotation, vacuum and forward-secure
+  sealing are not.'
+objectives:
+- Check the current storage mode and where the journal lives
+- Enable persistent storage in journald's configuration
+- Cap the disk use at 200M
+- Reboot and list the boots
+initial_state: '`journalctl --list-boots` shows a single boot; /var/log/journal does not exist.'
+hints:
+- order: 1
+  cost: 0
+  content: '`journalctl --list-boots`, `ls -d /var/log/journal`, `grep -i storage /etc/systemd/journald.conf`: with
+    Storage=auto the journal is persistent only if /var/log/journal exists.'
+- order: 2
+  cost: 10
+  content: Set `Storage=persistent` (journald then creates /var/log/journal itself) and `SystemMaxUse=200M` in the
+    [Journal] section of /etc/systemd/journald.conf, or a drop-in in journald.conf.d.
+- order: 3
+  cost: 25
+  content: '`sed -i ''s/^#Storage=auto/Storage=persistent/; s/^#SystemMaxUse=/SystemMaxUse=200M/'' /etc/systemd/journald.conf`,
+    then `systemctl restart systemd-journald`.'
+- order: 4
+  cost: 40
+  content: After the reboot `journalctl --list-boots` must list at least two boots and `journalctl -b -1` must work.
+- order: 5
+  cost: 60
+  content: sed -i 's/^#Storage=auto/Storage=persistent/; s/^#SystemMaxUse=/SystemMaxUse=200M/' /etc/systemd/journald.conf;
+    systemctl restart systemd-journald; reboot; journalctl --list-boots
+summary: 'The default journal is volatile on this host: switch journald to persistent storage with a size limit
+  and prove the previous boot''s logs survive.'
+estimated_minutes: 20
+xp_reward: 200
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- journald
+- journalctl
+- logging
+- persistence
+- reboot
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Volatile versus persistent journal
+- journald.conf settings
+- journalctl --list-boots and -b -1
+- Size limits for logs
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'journalctl -b -1 Says ''No Such Boot'': Make the Journal Persistent'
+  description: 'The default journal is volatile on this host: switch journald to persistent storage with a size
+    limit and prove the previous boot''s logs survive.'
+  background: '`journalctl --list-boots` shows a single boot; /var/log/journal does not exist.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Storage=persistent and SystemMaxUse=200M in journald.conf, restart journald, reboot and check --list-boots.
+  files_changed: []
+  commands_run:
+  - Storage=persistent and SystemMaxUse=200M in journald.conf, restart journald, reboot and check --list-boots.
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: journald is configured for persistent storage
+    instruction: journald is configured for persistent storage. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: journald is configured for persistent storage
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The journal is capped at SystemMaxUse=200M
+    instruction: The journal is capped at SystemMaxUse=200M. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: The journal is capped at SystemMaxUse=200M
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: After a reboot journalctl lists the previous boot
+    instruction: After a reboot journalctl lists the previous boot. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: After a reboot journalctl lists the previous boot
+limitations:
+- The journal is modelled per boot (entries carry a boot number); rotation, vacuum and forward-secure sealing are
+  not.

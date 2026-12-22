@@ -1,0 +1,316 @@
+title: Which transactions are deadlocked, and which one do we kill?
+slug: pgx-deadlock-wait-graph
+technology: postgresql
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: |-
+  CONTEXT: Which transactions are deadlocked, and which one do we kill?. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables below imitate the shape of PostgreSQL's catalog and statistics views (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a PostgreSQL server.
+
+  SYMPTOM / STARTING STATE: The database log shows 'deadlock detected' storms and long lock waits. Eight sessions are blocked right now; some are in real cycles and some are just queued behind a cycle.
+
+  OBJECTIVE: From a snapshot of who-waits-for-whom, find the transactions inside a deadlock cycle and choose the cheapest victim of each.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: lock_waits and txns are a fixed written snapshot, not a live pg_locks. PostgreSQL's real deadlock detector picks the victim itself (the session whose deadlock_timeout fires); the cheapest-victim policy here is the operator's decision when killing sessions.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: model blocking as a graph and find cycles with a recursive CTE'
+initial_state: The database log shows 'deadlock detected' storms and long lock waits. Eight sessions are blocked
+  right now; some are in real cycles and some are just queued behind a cycle. solution.sql contains the starting
+  point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Draw it: an arrow from each waiter to its holder. A deadlock is a loop of arrows. Which sessions
+    only hang off a loop?'
+- order: 2
+  cost: 10
+  content: APPROACH - 'Can this transaction reach itself by following waits?' is a reachability question. A recursive
+    CTE walks the arrows, one hop per round.
+- order: 3
+  cost: 25
+  content: WHICH TOOL - WITH RECURSIVE reach(src, cur) AS (SELECT waiter, holder FROM lock_waits UNION SELECT r.src,
+    w.holder FROM reach r JOIN lock_waits w ON w.waiter = r.cur) ... UNION (not UNION ALL) stops the recursion once
+    no new pair appears, even on a cycle.
+- order: 4
+  cost: 40
+  content: NARROW DOWN - A transaction is deadlocked when (src, src) is in reach. Two deadlocked transactions are
+    in the same deadlock when each reaches the other.
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - For the victim, group the cycle members, order them by rows_changed then txn, and take
+    the first. The group id is the lowest txn id in the group.
+summary: From a snapshot of who-waits-for-whom, find the transactions inside a deadlock cycle and choose the cheapest
+  victim of each.
+estimated_minutes: 35
+xp_reward: 230
+prerequisites:
+- Basic PostgreSQL SQL literacy
+tags:
+- fix
+- hands-on
+- postgresql
+- deadlock
+- locks
+- recursive-cte
+- diagnosis
+linked_tutorial: postgresql-dba-zero-hero
+what_you_will_learn:
+- Model blocking as a graph and find cycles with a recursive CTE
+- Tell a deadlock from a queue behind one
+- Pick the cheapest victim deterministically
+limitations:
+- lock_waits and txns are a fixed written snapshot, not a live pg_locks. PostgreSQL's real deadlock detector picks
+  the victim itself (the session whose deadlock_timeout fires); the cheapest-victim policy here is the operator's
+  decision when killing sessions.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Which transactions are deadlocked, and which one do we kill?
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    lock_waits(waiter, holder, resource) is a MODELLED snapshot in the shape of pg_locks: waiter is blocked until holder finishes. txns(txn, app, rows_changed) says how much work each transaction has done.
+
+    Create two views in solution.sql:
+
+      deadlocked(txn)                  every transaction that is part of a wait cycle. A transaction that is only waiting behind a cycle (it can never be reached again by following its own waits) is blocked, not deadlocked.
+      deadlock_victims(deadlock_id, victim)
+                                       one row per separate deadlock. deadlock_id is the lowest txn id in that cycle; victim is the member with the fewest rows_changed (cheapest to roll back), lowest txn id on a tie.
+
+    Cycles can be any length and the checks add more waits after your script ran: do not hard-code ids.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      -- MODELLED snapshot shaped like pg_locks / pg_stat_activity: who waits for whom.
+      CREATE TABLE txns (txn INTEGER PRIMARY KEY, app TEXT NOT NULL, rows_changed INTEGER NOT NULL);
+      CREATE TABLE lock_waits (waiter INTEGER NOT NULL, holder INTEGER NOT NULL, resource TEXT NOT NULL);
+      INSERT INTO txns VALUES (101,'billing',40),(102,'billing',12),(201,'orders',500),(202,'orders',90),(203,'orders',90),(301,'report',0),(302,'report',3),(401,'etl',7);
+      INSERT INTO lock_waits VALUES
+       (101,102,'invoice:7'),(102,101,'invoice:9'),
+       (201,202,'order:1'),(202,203,'order:2'),(203,201,'order:3'),
+       (301,302,'stock:5'),(302,201,'order:1'),
+       (401,301,'stock:5');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- Broken: lists every transaction that waits for anything, not only those in a cycle.
+      CREATE VIEW deadlocked AS SELECT DISTINCT waiter AS txn FROM lock_waits;
+      CREATE VIEW deadlock_victims AS SELECT MIN(waiter) AS deadlock_id, MIN(waiter) AS victim FROM lock_waits;
+    readonly: false
+  visible_tests:
+  - name: the transactions inside cycles
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows('SELECT txn FROM deadlocked ORDER BY txn')]
+      assert r == [101, 102, 201, 202, 203], r
+  - name: queued-behind sessions are not deadlocked
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows('SELECT txn FROM deadlocked')]
+      assert not ({301, 302, 401} & set(r)), r
+  hidden_tests:
+  - name: one victim per deadlock, cheapest first
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT deadlock_id, victim FROM deadlock_victims ORDER BY deadlock_id') == [(101, 102), (201, 202)], rows('SELECT deadlock_id, victim FROM deadlock_victims')
+  - name: a new two-session cycle is detected
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def expected():
+          waits = rows('SELECT waiter, holder FROM lock_waits')
+          nodes = set(a for a, b in waits) | set(b for a, b in waits)
+          reach = {n: set() for n in nodes}
+          for a, b in waits: reach[a].add(b)
+          changed = True
+          while changed:
+              changed = False
+              for n in nodes:
+                  new = set().union(*[reach[m] for m in reach[n]]) if reach[n] else set()
+                  if not new <= reach[n]:
+                      reach[n] |= new; changed = True
+          cyc = sorted(n for n in nodes if n in reach[n])
+          cost = dict(rows('SELECT txn, rows_changed FROM txns'))
+          groups = {}
+          for n in cyc:
+              g = min(m for m in cyc if m in reach[n] and n in reach[m])
+              groups.setdefault(g, []).append(n)
+          victims = sorted((g, min(ms, key=lambda t: (cost[t], t))) for g, ms in groups.items())
+          return cyc, victims
+      db.execute("INSERT INTO lock_waits VALUES (302, 301, 'stock:9')")   # 301 -> 302 and 302 -> 301
+      cyc, victims = expected()
+      assert [x[0] for x in rows('SELECT txn FROM deadlocked ORDER BY txn')] == cyc, (cyc, rows('SELECT txn FROM deadlocked'))
+      assert rows('SELECT deadlock_id, victim FROM deadlock_victims ORDER BY deadlock_id') == victims, victims
+  - name: breaking a cycle clears it
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('DELETE FROM lock_waits WHERE waiter = 203')
+      assert [x[0] for x in rows('SELECT txn FROM deadlocked ORDER BY txn')] == [101, 102]
+      assert rows('SELECT deadlock_id, victim FROM deadlock_victims') == [(101, 102)]
+  - name: a long cycle is found and the graph matches an independent solver
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      def expected():
+          waits = rows('SELECT waiter, holder FROM lock_waits')
+          nodes = set(a for a, b in waits) | set(b for a, b in waits)
+          reach = {n: set() for n in nodes}
+          for a, b in waits: reach[a].add(b)
+          changed = True
+          while changed:
+              changed = False
+              for n in nodes:
+                  new = set().union(*[reach[m] for m in reach[n]]) if reach[n] else set()
+                  if not new <= reach[n]:
+                      reach[n] |= new; changed = True
+          cyc = sorted(n for n in nodes if n in reach[n])
+          cost = dict(rows('SELECT txn, rows_changed FROM txns'))
+          groups = {}
+          for n in cyc:
+              g = min(m for m in cyc if m in reach[n] and n in reach[m])
+              groups.setdefault(g, []).append(n)
+          victims = sorted((g, min(ms, key=lambda t: (cost[t], t))) for g, ms in groups.items())
+          return cyc, victims
+      db.execute('DELETE FROM lock_waits')
+      chain = [(10, 11), (11, 12), (12, 13), (13, 14), (14, 15), (15, 10), (20, 21), (21, 22), (22, 20), (30, 10)]
+      for a, b in chain: db.execute('INSERT INTO lock_waits VALUES (?, ?, ?)', (a, b, 'r'))
+      for t in (10, 11, 12, 13, 14, 15, 20, 21, 22, 30):
+          db.execute('INSERT OR IGNORE INTO txns VALUES (?, ?, ?)', (t, 'x', (t * 7) % 11))
+      cyc, victims = expected()
+      assert 30 not in cyc and len(cyc) == 9
+      assert [x[0] for x in rows('SELECT txn FROM deadlocked ORDER BY txn')] == cyc
+      assert rows('SELECT deadlock_id, victim FROM deadlock_victims ORDER BY deadlock_id') == victims, (victims, rows('SELECT * FROM deadlock_victims'))
+  - name: no waits means no deadlocks
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('DELETE FROM lock_waits')
+      assert rows('SELECT * FROM deadlocked') == [] and rows('SELECT * FROM deadlock_victims') == []
+  - name: the snapshot tables were not edited
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM txns') == 8 and scalar('SELECT COUNT(*) FROM lock_waits') == 8
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  -- Transactions that can reach themselves by following waits are inside a deadlock.
+  CREATE VIEW deadlocked AS
+  WITH RECURSIVE reach(src, cur, depth) AS (
+    SELECT waiter, holder, 1 FROM lock_waits
+    UNION
+    SELECT r.src, w.holder, r.depth + 1 FROM reach r JOIN lock_waits w ON w.waiter = r.cur WHERE r.depth < 50)
+  SELECT DISTINCT src AS txn FROM reach WHERE cur = src;
+
+  -- Members of one deadlock reach each other. Roll back the cheapest member of each (fewest rows changed, then lowest id).
+  CREATE VIEW deadlock_victims AS
+  WITH RECURSIVE reach(src, cur, depth) AS (
+    SELECT waiter, holder, 1 FROM lock_waits
+    UNION
+    SELECT r.src, w.holder, r.depth + 1 FROM reach r JOIN lock_waits w ON w.waiter = r.cur WHERE r.depth < 50),
+  cyc AS (SELECT DISTINCT src AS txn FROM reach WHERE cur = src),
+  grp AS (
+    SELECT a.txn, MIN(b.txn) AS deadlock_id
+    FROM cyc a JOIN cyc b
+      ON EXISTS (SELECT 1 FROM reach WHERE src = a.txn AND cur = b.txn)
+     AND EXISTS (SELECT 1 FROM reach WHERE src = b.txn AND cur = a.txn)
+    GROUP BY a.txn)
+  SELECT g.deadlock_id,
+         (SELECT t.txn FROM grp g2 JOIN txns t ON t.txn = g2.txn
+          WHERE g2.deadlock_id = g.deadlock_id ORDER BY t.rows_changed, t.txn LIMIT 1) AS victim
+  FROM (SELECT DISTINCT deadlock_id FROM grp) g;

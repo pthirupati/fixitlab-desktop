@@ -1,0 +1,177 @@
+title: Repair orphaned invoices
+slug: academy-sqlite-090-integration-integrity-9
+technology: sqlite
+category: Project
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: database
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: 'CONTEXT: Repair orphaned invoices. A team runs this service on SQLite and has raised a ticket;
+  the on-call engineer (you) fixes it in the SQL editor.
+
+
+  ENVIRONMENT: FixitLab SQL editor on a real SQLite engine. You write one SQL script; Check Solution runs
+  it on a fresh database and tests the resulting tables, rows, indexes and query plans.
+
+
+  SYMPTOM / STARTING STATE: Reports show invoices belonging to clients that do not exist.
+
+
+  OBJECTIVE: A bulk import ran with foreign keys off and loaded invoices that point at clients that do
+  not exist. Repair the database:
+
+
+  VERIFY: Check Solution passes every visible and hidden test. Any correct SQL passes — the grader checks
+  behaviour, not wording.
+
+  '
+objectives:
+- Complete solution.sql so the visible tests pass
+- Pass Check Solution (hidden tests assert real behaviour)
+- Understand why each constraint, index or pragma is needed
+initial_state: Reports show invoices belonging to clients that do not exist. solution.sql contains the
+  starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT — PRAGMA foreign_key_check returns one row per violating row.
+- order: 2
+  cost: 10
+  content: APPROACH — Orphans are invoices whose client_id has no matching clients.id.
+- order: 3
+  cost: 25
+  content: WHICH TOOL — DELETE FROM invoices WHERE client_id NOT IN (SELECT id FROM clients) removes just
+    those.
+- order: 4
+  cost: 40
+  content: NARROW DOWN — Foreign keys are enforced only when PRAGMA foreign_keys = ON for the connection.
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION — Re-run PRAGMA foreign_key_check — it must come back empty.
+cross_technology: true
+summary: Complete the integrity checks — integration lab sqlite lab and verify success with the checker
+estimated_minutes: 20
+xp_reward: 100
+prerequisites:
+- Basic sqlite literacy
+tags:
+- do
+- hands-on
+- sqlite
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- integrity checks is connected to the adjacent system successfully
+- Handoff points are authenticated and observable
+- End-to-end workflow completes without manual intervention
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQLite database file
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Repair orphaned invoices
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: This lab is graded against a real SQLite engine, not a script of expected commands.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing — re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: impl
+  instructions: "A bulk import ran with foreign keys off and loaded invoices that point at clients that\
+    \ do not\nexist. Repair the database:\n\n  1. find the orphans (PRAGMA foreign_key_check lists them)\n\
+    \  2. remove ONLY the orphans — the 12 valid rows must survive\n  3. turn foreign-key enforcement\
+    \ on so it cannot happen again\n\nThe grader re-runs PRAGMA foreign_key_check, checks the surviving\
+    \ data, and tries to\ninsert a new orphan and delete a parent that still has children.\n\nEdit solution.sql,\
+    \ then Check Solution to grade it.\n"
+  files:
+  - path: solution.sql
+    content: 'CREATE TABLE clients (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+
+      CREATE TABLE invoices (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL REFERENCES clients(id),
+      amount INTEGER NOT NULL);
+
+      INSERT INTO clients(name) VALUES (''a''), (''b''), (''c''), (''d''), (''e'');
+
+      INSERT INTO invoices(client_id, amount) VALUES (1,10),(1,20),(2,30),(3,40),(3,50),(4,60),(5,70),(5,80),(5,90),(2,15),(4,25),(1,35);
+
+      -- A bulk import ran with foreign keys off and let orphans in:
+
+      INSERT INTO invoices(client_id, amount) VALUES (77, 1), (88, 2), (99, 3);
+
+
+      -- TODO: find the orphans, repair the data, and make the database refuse new ones.
+
+      '
+    readonly: false
+  visible_tests:
+  - name: no foreign-key violations remain
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert rows('PRAGMA foreign_key_check') == [], rows('PRAGMA\
+      \ foreign_key_check')"
+  - name: foreign keys are enforced from now on
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('PRAGMA foreign_keys') == 1"
+  hidden_tests:
+  - name: valid rows were preserved (only orphans removed)
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('SELECT COUNT(*) FROM invoices') == 12, scalar('SELECT\
+      \ COUNT(*) FROM invoices')"
+  - name: parents untouched
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('SELECT COUNT(*) FROM clients') == 5"
+  - name: new orphans are refused
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert raises(\"INSERT INTO invoices(client_id, amount)\
+      \ VALUES (555, 1)\")"
+  - name: a client that still has invoices cannot be deleted
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert raises('DELETE FROM clients WHERE id = 1')"
+  - name: the orphan amounts are gone, the valid ones are not
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('SELECT COUNT(*) FROM invoices WHERE amount\
+      \ IN (1,2,3)') == 0\nassert scalar('SELECT SUM(amount) FROM invoices') == 10+20+30+40+50+60+70+80+90+15+25+35"
+  timeout: 8
+solution_explanation: 'One correct solution (others pass too — the grader tests behaviour):
+
+
+  CREATE TABLE clients (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+
+  CREATE TABLE invoices (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL REFERENCES clients(id), amount
+  INTEGER NOT NULL);
+
+  INSERT INTO clients(name) VALUES (''a''), (''b''), (''c''), (''d''), (''e'');
+
+  INSERT INTO invoices(client_id, amount) VALUES (1,10),(1,20),(2,30),(3,40),(3,50),(4,60),(5,70),(5,80),(5,90),(2,15),(4,25),(1,35);
+
+  -- A bulk import ran with foreign keys off and let orphans in:
+
+  INSERT INTO invoices(client_id, amount) VALUES (77, 1), (88, 2), (99, 3);
+
+  DELETE FROM invoices WHERE client_id NOT IN (SELECT id FROM clients);
+
+  PRAGMA foreign_keys = ON;
+
+  '

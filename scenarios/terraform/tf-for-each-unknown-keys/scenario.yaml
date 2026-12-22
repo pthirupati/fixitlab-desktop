@@ -1,0 +1,145 @@
+title: for_each Keys Depend on Resources That Do Not Exist Yet
+slug: tf-for-each-unknown-keys
+difficulty: hard
+category: Fix
+description: 'CONTEXT: The platform team has raised a ticket: for_each Keys Depend on Resources That Do Not Exist
+  Yet.
+
+
+  ENVIRONMENT: FixitLab''s Terraform workspace: the HCL files of the stack in the editor, a Terraform CLI console
+  (init, validate, plan, apply, destroy, import, state, workspace, force-unlock, output), a read-only aws CLI, a
+  Runbook tab with the ticket and CI status, and a modelled AWS account.
+
+
+  SYMPTOM: terraform plan fails with ''Invalid for_each argument'': the set includes values derived from resource
+  attributes that cannot be determined until apply (aws_subnet.private[*].id).
+
+
+  OBJECTIVE: The flow-log buckets are keyed by subnet ids that are only known after apply. Re-key them on known
+  values.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the real workspace (files, state, backend,
+  locks and the account) and every constraint (nothing else changed or destroyed, guard rails kept) must hold. The
+  checklist updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: a subset of the language,
+  resource types and CLI flags, and the AWS account is an in-session model.'
+initial_state: 'terraform plan fails with ''Invalid for_each argument'': the set includes values derived from resource
+  attributes that cannot be determined until apply (aws_subnet.private[*].id).'
+objectives:
+- Explain why for_each needs keys known at plan time
+- Re-key the buckets on a value Terraform knows (the availability zones)
+- Deploy one bucket per subnet
+- Finish with a clean plan
+lab_mode: simulation
+simulation_type: terraform
+time_limit: 1500
+max_score: 100
+is_free: false
+hints:
+- order: 1
+  cost: 0
+  content: 'Read the error: it points at the for_each line of aws_s3_bucket.flowlogs and the subnet ids.'
+- order: 2
+  cost: 10
+  content: Terraform must know every instance key to build the plan; values may be unknown, keys may not.
+- order: 3
+  cost: 25
+  content: Subnet ids exist only after the subnets are created, so toset(aws_subnet.private[*].id) has unknown members.
+- order: 4
+  cost: 40
+  content: var.azs is known at plan time and there is one subnet per zone, so it can supply the keys.
+- order: 5
+  cost: 60
+  content: Use for_each = toset(var.azs) with bucket = "flowlogs-${each.key}" (or a map built from var.azs), then
+    apply and plan. Avoid the -target workaround.
+requires_companion_hosts: false
+dual_terminal: false
+jira_priority: Medium
+technology: terraform
+summary: The flow-log buckets are keyed by subnet ids that are only known after apply. Re-key them on known values.
+estimated_minutes: 25
+xp_reward: 190
+prerequisites:
+- Basic terraform literacy
+tags:
+- fix
+- hands-on
+- terraform
+- iac
+- for_each
+- unknown-values
+- plan
+linked_tutorial: terraform-iac-zero-hero
+what_you_will_learn:
+- Known keys versus unknown values
+- Why -target is a workaround not a fix
+- Keying instances on stable inputs
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Terraform workspace
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - terraform
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: for_each Keys Depend on Resources That Do Not Exist Yet
+  description: The flow-log buckets are keyed by subnet ids that are only known after apply. Re-key them on known
+    values.
+  background: 'terraform plan fails with ''Invalid for_each argument'': the set includes values derived from resource
+    attributes that cannot be determined until apply (aws_subnet.private[*].id).'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: plan still fails, the buckets are keyed by subnet id, or the subnets and buckets are not all
+      deployed.
+solution:
+  summary: for_each = toset(var.azs) and bucket = "flowlogs-${each.key}" on aws_s3_bucket.flowlogs; terraform apply
+    -auto-approve; terraform plan (no changes). Keys must not be subnet ids.
+  files_changed: []
+  commands_run:
+  - for_each = toset(var.azs) and bucket = "flowlogs-${each.key}" on aws_s3_bucket.flowlogs; terraform apply -auto-approve;
+    terraform plan (no changes). Keys must not be subnet ids.
+  reference_docs: terraform-iac-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: plan-works
+    command: '# task:plan-works'
+    next_on: task_check
+    title: terraform plan runs without errors
+    instruction: for_each keys must be known at plan time; values may be unknown. Keys derived from a resource id
+      are not known until that resource exists. Press Check this task when you are done; the check reads the real
+      workspace state.
+    expected_output: terraform plan runs without errors
+  - step: 2
+    task: keyed-by-az
+    command: '# task:keyed-by-az'
+    next_on: task_check
+    title: One flow-log bucket per subnet, keyed by something other than the subnet id
+    instruction: 'var.azs is known at plan time: toset(var.azs), or a map built from it, gives stable keys. Press
+      Check this task when you are done; the check reads the real workspace state.'
+    expected_output: One flow-log bucket per subnet, keyed by something other than the subnet id
+  - step: 3
+    task: converged
+    command: '# task:converged'
+    next_on: task_check
+    title: Both subnets exist and plan is clean
+    instruction: Apply and run plan again; with static keys the second plan is empty. Press Check this task when
+      you are done; the check reads the real workspace state.
+    expected_output: Both subnets exist and plan is clean
+limitations:
+- 'A training model of Terraform 1.7 and the AWS provider, not the real binaries: a subset of the language, resource
+  types and CLI flags, and the AWS account is an in-session model.'

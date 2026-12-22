@@ -1,0 +1,168 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import toast from 'react-hot-toast'
+import { desktopApi, waitForJob, openExternal, errMsg } from './api'
+import { ChoiceCard, Pill, ProgressBar, Spinner } from './ui'
+import OllamaPanel from './OllamaPanel'
+import { RefreshCw, WifiOff } from '../ui/eagerIcons'
+
+function fmtSize(bytes) {
+  if (!bytes) return ''
+  return bytes > 1048576 ? `${(bytes / 1048576).toFixed(0)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+function Section({ title, children, right }) {
+  return (
+    <section className="glass-card rounded-2xl p-5 mb-5">
+      <div className="flex items-center justify-between gap-3 mb-3">
+        <h2 className="text-lg font-semibold m-0 text-white">{title}</h2>{right}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+export default function DesktopSettings() {
+  const [status, setStatus] = useState(null)
+  const [cfg, setCfg] = useState(null)
+  const [upd, setUpd] = useState(null)
+  const [checking, setChecking] = useState(false)
+  const [installing, setInstalling] = useState('')
+  const [job, setJob] = useState(null)
+  const [catalog, setCatalog] = useState(null)
+  const alive = useRef(true)
+
+  const load = useCallback(async () => {
+    try {
+      const [s, c, u, cat] = await Promise.all([desktopApi.status(), desktopApi.getSetup(), desktopApi.updates(), desktopApi.catalog()])
+      if (!alive.current) return
+      setStatus(s); setCfg(c); setUpd(u); setCatalog(cat)
+    } catch (e) { toast.error(errMsg(e)) }
+  }, [])
+  useEffect(() => { alive.current = true; load(); return () => { alive.current = false } }, [load])
+
+  const check = async () => {
+    setChecking(true)
+    try { setUpd(await desktopApi.checkUpdates()) } catch (e) { toast.error(errMsg(e)) } finally { setChecking(false) }
+  }
+
+  const installPack = async (id) => {
+    setInstalling(id); setJob(null)
+    try {
+      const j = await desktopApi.installPack(id)
+      await waitForJob(j.id, (s) => alive.current && setJob(s))
+      toast.success('Content updated')
+      await load()
+    } catch (e) { toast.error(errMsg(e)) } finally { if (alive.current) { setInstalling(''); setJob(null) } }
+  }
+
+  const refreshCatalog = async () => {
+    setInstalling('catalog'); setJob(null)
+    try {
+      const j = await desktopApi.refreshCatalog()
+      await waitForJob(j.id, (s) => alive.current && setJob(s), { intervalMs: 1500 })
+      toast.success('Content refreshed'); await load()
+    } catch (e) { toast.error(errMsg(e)) } finally { if (alive.current) { setInstalling(''); setJob(null) } }
+  }
+
+  const saveCfg = async (patch) => {
+    try { setCfg(await desktopApi.saveSetup(patch)); toast.success('Saved') } catch (e) { toast.error(errMsg(e)) }
+  }
+
+  if (!status || !cfg) {
+    return <div className="p-8 text-surface-400 flex items-center gap-2"><Spinner /> Loading…</div>
+  }
+  const app = upd?.app
+  const packs = (upd?.packs || []).filter((p) => p.compatible)
+
+  return (
+    <div className="max-w-3xl mx-auto p-4 sm:p-6">
+      <h1 className="text-2xl font-bold text-white mt-0 mb-1">Settings &amp; Updates</h1>
+      <p className="text-sm text-surface-400 mt-0 mb-6">FixItLab Desktop {status.version}. Runs entirely on this computer.</p>
+
+      <Section title="Updates" right={
+        <button className="btn-secondary text-sm inline-flex items-center gap-2" onClick={check} disabled={checking}>
+          <RefreshCw size={14} className={checking ? 'animate-spin' : ''} /> {checking ? 'Checking…' : 'Check for updates'}
+        </button>}>
+        {upd?.offline && (
+          <p className="text-sm text-amber-300 flex items-center gap-2 mt-0"><WifiOff size={14} /> You are offline. Updates are checked automatically when you reconnect.</p>
+        )}
+        {upd?.error && <p role="alert" className="text-sm text-amber-300 mt-0">{upd.error}</p>}
+        {app && (
+          <div className="rounded-xl border border-white/10 p-3 mb-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="m-0 text-sm font-semibold text-white">App version {app.current}</p>
+                <p className="m-0 text-xs text-surface-400">
+                  {app.update_available ? `Version ${app.latest} is available${app.required ? ' (required)' : ''}` : 'You have the latest version'}
+                </p>
+              </div>
+              {app.update_available && app.download_url && (
+                <button className="btn-primary text-sm" onClick={() => openExternal(app.download_url)}>Download {app.latest}</button>)}
+            </div>
+            {app.update_available && app.notes && <p className="text-xs text-surface-300 mt-2 mb-0 whitespace-pre-line">{app.notes}</p>}
+            {app.update_available && <p className="text-xs text-surface-500 mt-2 mb-0">Your progress is kept. Download the new installer and open it over the current app.</p>}
+          </div>
+        )}
+        {packs.length > 0 && <h3 className="text-sm font-semibold text-white mt-4 mb-2">Scenario &amp; content packs</h3>}
+        {packs.map((p) => (
+          <div key={p.id} className="rounded-xl border border-white/10 p-3 mb-2">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="m-0 text-sm font-semibold text-white">{p.title}</p>
+                <p className="m-0 text-xs text-surface-400">
+                  {p.installed ? `Installed ${p.installed}` : 'Not installed'}{p.update_available ? ` · ${p.latest} available${p.size ? ` (${fmtSize(p.size)})` : ''}` : ' · up to date'}
+                </p>
+              </div>
+              {p.update_available
+                ? <button className="btn-primary text-sm" disabled={!!installing} onClick={() => installPack(p.id)}>{installing === p.id ? 'Installing…' : p.installed ? 'Update' : 'Install'}</button>
+                : <Pill ok>Up to date</Pill>}
+            </div>
+            {installing === p.id && <div className="mt-3"><ProgressBar percent={job?.percent ?? 0} label={job?.message} /></div>}
+            {p.notes && <p className="text-xs text-surface-400 mt-2 mb-0">{p.notes}</p>}
+          </div>
+        ))}
+        {upd && !upd.offline && !upd.error && !app?.update_available && packs.every((p) => !p.update_available) && (
+          <p className="text-sm text-surface-400 m-0">Everything is up to date.</p>)}
+        {catalog?.needs_refresh && (
+          <div className="rounded-xl border border-accent-cyan/30 bg-accent-cyan/5 p-3 mt-3">
+            <p className="text-sm text-white m-0">New built-in content is ready to apply.</p>
+            <button className="btn-primary text-sm mt-2" disabled={!!installing} onClick={refreshCatalog}>{installing === 'catalog' ? 'Applying…' : 'Apply now'}</button>
+            {installing === 'catalog' && <div className="mt-3"><ProgressBar percent={job?.percent ?? 0} label={job?.message} /></div>}
+          </div>
+        )}
+      </Section>
+
+      <Section title="Labs">
+        <div role="radiogroup" aria-label="Lab runtime" className="space-y-2">
+          {[['auto', 'Automatic', 'Use Docker when it is running, otherwise the built-in simulator.'],
+            ['simulation', 'Built-in simulator', 'Lightest option. Works everywhere.'],
+            ['docker', 'Docker containers', 'Real containers. Falls back to the simulator if Docker stops.']].map(([v, t, d]) => (
+            <ChoiceCard key={v} selected={cfg.lab_runtime === v} onClick={() => saveCfg({ lab_runtime: v })} title={t}>{d}</ChoiceCard>
+          ))}
+        </div>
+        <p className="text-xs text-surface-500 mt-3 mb-0">Currently using: <strong>{status.lab_runtime}</strong></p>
+      </Section>
+
+      <Section title="Interview AI">
+        <div role="radiogroup" aria-label="Interview engine" className="space-y-2 mb-4">
+          <ChoiceCard selected={cfg.interview_llm !== 'ollama'} onClick={() => saveCfg({ interview_llm: 'builtin' })} title="Built-in engine">Offline, no download.</ChoiceCard>
+          <ChoiceCard selected={cfg.interview_llm === 'ollama'} onClick={() => cfg.ollama_model ? saveCfg({ interview_llm: 'ollama' }) : toast('Set up a model below first')} title={`Local AI${cfg.ollama_model ? ` (${cfg.ollama_model})` : ''}`}>
+            More natural wording from a free model running on this computer.
+          </ChoiceCard>
+        </div>
+        <OllamaPanel recommendedModel={cfg.ollama_model || 'qwen2.5:1.5b'} onReady={(m) => { if (m !== cfg.ollama_model) saveCfg({ ollama_model: m, interview_llm: 'ollama' }) }} />
+      </Section>
+
+      <Section title="About &amp; privacy">
+        <dl className="text-sm text-surface-300 grid grid-cols-[auto,1fr] gap-x-4 gap-y-1.5 m-0">
+          <dt className="text-surface-500">Version</dt><dd className="m-0">{status.version}</dd>
+          <dt className="text-surface-500">Data folder</dt><dd className="m-0 break-all">{status.data_dir}</dd>
+        </dl>
+        <p className="text-xs text-surface-500 mt-3 mb-0">
+          Your progress, notes and interview transcripts never leave this computer. The only network request the app makes by itself is the update check.
+        </p>
+        <button className="btn-secondary text-sm mt-4" onClick={async () => { await desktopApi.saveSetup({ setup_complete: false }); window.location.assign('/') }}>Run setup again</button>
+      </Section>
+    </div>
+  )
+}

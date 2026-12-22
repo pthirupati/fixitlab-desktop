@@ -1,0 +1,704 @@
+title: 'Evaluation harness design: contamination, slices, errors and confidence'
+slug: ml-eval-harness
+technology: ai-ml
+category: Build
+difficulty: hard
+scenario_type: build
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 2700
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: Evaluation harness design: contamination, slices, errors and confidence. A team that ships
+  ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor.
+
+
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs
+  (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD
+  marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part
+  changes nothing.
+
+
+  SYMPTOM / STARTING STATE: Model B beats model A by two points in the harness; in production it does not. Nobody
+  trusts the numbers.
+
+
+  OBJECTIVE: The harness compares strings exactly, scores the few-shot examples the model was shown, crashes when
+  the model raises, averages batch averages and reports one number with no uncertainty. Implement the contract in
+  solution.py:
+
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt
+  in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
+
+
+  VERIFY: Check Solution runs every visible and hidden test against what your code or prompt actually produces.
+  Any correct solution passes; the grader checks outputs, not wording.
+
+
+  LIMITATIONS: Exact match on short answers only; open-ended outputs need rubric or model-graded evaluation, which
+  is not modelled here. Twenty-four items is deliberately small so that the interval is wide enough to matter.
+
+  '
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: Model B beats model A by two points in the harness; in production it does not. Nobody trusts the
+  numbers. solution.py is runnable; the tests fail until you fix it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT — Run it. Which of the three models gets a wrong score, and in which direction? Work out by hand
+    what each of them should score.
+- order: 2
+  cost: 10
+  content: 'APPROACH — Every number the harness returns has a precise meaning: what counts as correct, which items
+    are scored, how the average is formed, how sure we are. Check each against the contract.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — Three silent failures: (1) strict string equality marks ''PARIS.'' wrong, (2) the model
+    was shown some of the test items and they are scored anyway, (3) one exception aborts the whole evaluation.'
+- order: 4
+  cost: 40
+  content: NARROW DOWN — Normalise both sides before comparing; compute contamination from normalised inputs; wrap
+    model(...) in try/except; keep running totals instead of averaging batch averages.
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — wilson: p=k/n; d=1+z*z/n; centre=(p+z*z/(2n))/d; half=z*sqrt(p*(1-p)/n+z*z/(4n*n))/d.
+    evaluate: skip contaminated ids, count scored/correct/errors, group by slice with [correct, total] pairs.'
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: impl
+  instructions: "The harness compares strings exactly, scores the few-shot examples the model was shown, crashes\
+    \ when the model raises, averages batch averages and reports one number with no uncertainty. Implement the contract\
+    \ in solution.py:\n  normalize / exact_match: case, whitespace and trailing punctuation do not change correctness;\
+    \ a non-string answer is wrong.\n  wilson_interval(k, n): the closed form in the docstring (n == 0 -> (0, 1)).\n\
+    \  evaluate(model, dataset, seen_inputs): drop contaminated items (and list them), count model exceptions as\
+    \ wrong errors, report accuracy over the items actually scored, per-slice n and accuracy, and the Wilson interval.\n\
+    The graders are five stub models with known true scores (perfect, shouting, always-yes, flaky, memoriser).\n\
+    Click Run to try it, then Check Solution to grade.\n"
+  files:
+  - path: solution.py
+    content: "\"\"\"The team's eval harness says model B is 'better' by 2 points. Make the harness trustworthy.\n\
+      \nAn eval harness is code too, and its bugs decide what you ship. Fix it so that its numbers mean what they\
+      \ say.\n\"\"\"\nimport math\n\n\ndef normalize(s):\n    \"\"\"Comparison form of an answer: strip the ends,\
+      \ case-fold, collapse every run of whitespace to one space and drop\n    trailing punctuation (. , ! ? ; :).\
+      \ 'PARIS.  ' -> 'paris'.\"\"\"\n    return s\n\n\ndef exact_match(pred, gold):\n    \"\"\"True if `pred` is\
+      \ a string whose normalized form equals the normalized gold. A non-string prediction is wrong.\"\"\"\n   \
+      \ return pred == gold\n\n\ndef wilson_interval(k, n, z=1.96):\n    \"\"\"95% Wilson score interval for k successes\
+      \ out of n: with p = k/n, d = 1 + z^2/n,\n    centre = (p + z^2/(2n)) / d, half = z * sqrt(p(1-p)/n + z^2/(4\
+      \ n^2)) / d  ->  (max(0, centre-half), min(1, centre+half)).\n    n == 0 -> (0.0, 1.0).\"\"\"\n    return\
+      \ (0.0, 1.0)\n\n\ndef evaluate(model, dataset, seen_inputs=()):\n    \"\"\"Score `model` (text -> text) on\
+      \ `dataset` (list of {id, input, gold, slice}).\n\n    - Items whose normalized input appears in `seen_inputs`\
+      \ (few-shot examples, training data) are CONTAMINATED: do not\n      score them; list their ids, sorted, under\
+      \ \"contaminated\".\n    - A model that raises counts as wrong and increments \"errors\"; the harness itself\
+      \ never raises.\n    - Return {\"n\", \"correct\", \"accuracy\", \"errors\", \"contaminated\", \"by_slice\"\
+      , \"ci\"} where n counts scored items,\n      accuracy = correct / n (0.0 when n == 0), by_slice = {slice:\
+      \ {\"n\", \"accuracy\"}} over scored items and\n      ci = wilson_interval(correct, n).\n    \"\"\"\n    batches\
+      \ = [dataset[i:i + 10] for i in range(0, len(dataset), 10)]\n    accs = []\n    for batch in batches:\n  \
+      \      accs.append(sum(exact_match(model(it[\"input\"]), it[\"gold\"]) for it in batch) / len(batch))\n  \
+      \  return {\"n\": len(dataset), \"accuracy\": sum(accs) / len(accs)}\n\n\n# ==========================================================================\n\
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)\n# ==========================================================================\n\
+      import math\n\nCAPITALS = [(\"France\", \"Paris\"), (\"Japan\", \"Tokyo\"), (\"Kenya\", \"Nairobi\"), (\"\
+      Peru\", \"Lima\"), (\"Norway\", \"Oslo\"),\n            (\"Egypt\", \"Cairo\"), (\"Chile\", \"Santiago\"),\
+      \ (\"Spain\", \"Madrid\"), (\"Italy\", \"Rome\"), (\"Canada\", \"Ottawa\"),\n            (\"Ghana\", \"Accra\"\
+      ), (\"Cuba\", \"Havana\")]\nYES_NO = [(\"Is Paris in France?\", \"yes\"), (\"Is Lima in Chile?\", \"no\"),\
+      \ (\"Is Tokyo in Japan?\", \"yes\"),\n          (\"Is Cairo in Kenya?\", \"no\"), (\"Is Rome in Italy?\",\
+      \ \"yes\"), (\"Is Oslo in Spain?\", \"no\"),\n          (\"Is Madrid in Spain?\", \"yes\"), (\"Is Accra in\
+      \ Cuba?\", \"no\"), (\"Is Havana in Cuba?\", \"yes\"),\n          (\"Is Ottawa in Peru?\", \"no\"), (\"Is\
+      \ Nairobi in Kenya?\", \"yes\"), (\"Is Santiago in Egypt?\", \"no\")]\n\n\ndef make_dataset():\n    items\
+      \ = []\n    for i, (country, capital) in enumerate(CAPITALS):\n        items.append({\"id\": \"cap-%02d\"\
+      \ % i, \"input\": \"What is the capital of %s?\" % country, \"gold\": capital, \"slice\": \"factual\"})\n\
+      \    for i, (q, a) in enumerate(YES_NO):\n        items.append({\"id\": \"yn-%02d\" % i, \"input\": q, \"\
+      gold\": a, \"slice\": \"yes_no\"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD = {it[\"input\"\
+      ]: it[\"gold\"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text ---------------------------------------------------------\n\
+      def perfect(text):\n    return _GOLD[text]\n\ndef shouty(text):                     # right answers, different\
+      \ surface form\n    return \"  \" + _GOLD[text].upper() + \".  \"\n\ndef always_yes(text):\n    return \"\
+      yes\"\n\ndef flaky(text):                      # raises on every third item it is asked about\n    if sum(map(ord,\
+      \ text)) % 3 == 0:\n        raise RuntimeError(\"upstream 503\")\n    return _GOLD[text]\n\ndef memorizer_of(seen_inputs):\
+      \        # only knows what it was shown\n    known = set(seen_inputs)\n    return lambda text: _GOLD[text]\
+      \ if text in known else \"I do not know\"\n\ndef returns_none(text):\n    return None\n\n\n# --- the oracle\
+      \ the grader compares you with ---------------------------------------------------------------------\ndef\
+      \ _norm(s):\n    return \" \".join(s.strip().casefold().split()).rstrip(\".,!?;:\").strip()\n\n\ndef reference_wilson(k,\
+      \ n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p\
+      \ + z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0,\
+      \ c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s)\
+      \ for s in seen_inputs}\n    contaminated = sorted(it[\"id\"] for it in dataset if _norm(it[\"input\"]) in\
+      \ seen)\n    scored = [it for it in dataset if it[\"id\"] not in contaminated]\n    correct = errors = 0\n\
+      \    by = {}\n    for it in scored:\n        try:\n            out = model(it[\"input\"])\n            ok\
+      \ = isinstance(out, str) and _norm(out) == _norm(it[\"gold\"])\n        except Exception:\n            ok,\
+      \ errors = False, errors + 1\n        correct += ok\n        s = by.setdefault(it[\"slice\"], [0, 0])\n  \
+      \      s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return {\"n\": n, \"correct\": correct, \"\
+      accuracy\": correct / n if n else 0.0, \"errors\": errors,\n            \"contaminated\": contaminated,\n\
+      \            \"by_slice\": {k: {\"n\": v[1], \"accuracy\": v[0] / v[1]} for k, v in by.items()},\n       \
+      \     \"ci\": reference_wilson(correct, n)}\n\n\nif __name__ == \"__main__\":\n    for name, model in ((\"\
+      perfect\", perfect), (\"shouty (right answers, other casing)\", shouty), (\"always says yes\", always_yes)):\n\
+      \        try:\n            print(\"%-38s\" % name, evaluate(model, DATASET))\n        except Exception as\
+      \ exc:\n            print(\"%-38s harness crashed: %s: %s\" % (name, type(exc).__name__, exc))\n"
+    readonly: false
+  visible_tests:
+  - name: normalisation makes casing, spacing and trailing punctuation irrelevant
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru",
+      "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"),
+      ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is
+      Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo
+      in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?",
+      "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"),
+      ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for
+      i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What
+      is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id":
+      "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD
+      = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text
+      ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef
+      shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper()
+      + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every
+      third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return
+      _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return
+      lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n#
+      --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef
+      _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k,
+      n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p +
+      z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0,
+      c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for
+      s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored
+      = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it
+      in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and
+      _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct
+      += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return
+      {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated":
+      contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci":
+      reference_wilson(correct, n)}\n'', W.__dict__)
+
+      assert normalize("  PARIS.  ") == "paris", repr(normalize("  PARIS.  "))
+
+      assert normalize("New   York!") == "new york"
+
+      assert exact_match("PARIS.", "Paris") is True and exact_match("Lyon", "Paris") is False
+
+      '
+  - name: a perfect model scores 1.0 and a shouting one too
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('import math\\n\\nCAPITALS = [(\"France\"\
+      , \"Paris\"), (\"Japan\", \"Tokyo\"), (\"Kenya\", \"Nairobi\"), (\"Peru\", \"Lima\"), (\"Norway\", \"Oslo\"\
+      ),\\n            (\"Egypt\", \"Cairo\"), (\"Chile\", \"Santiago\"), (\"Spain\", \"Madrid\"), (\"Italy\", \"\
+      Rome\"), (\"Canada\", \"Ottawa\"),\\n            (\"Ghana\", \"Accra\"), (\"Cuba\", \"Havana\")]\\nYES_NO\
+      \ = [(\"Is Paris in France?\", \"yes\"), (\"Is Lima in Chile?\", \"no\"), (\"Is Tokyo in Japan?\", \"yes\"\
+      ),\\n          (\"Is Cairo in Kenya?\", \"no\"), (\"Is Rome in Italy?\", \"yes\"), (\"Is Oslo in Spain?\"\
+      , \"no\"),\\n          (\"Is Madrid in Spain?\", \"yes\"), (\"Is Accra in Cuba?\", \"no\"), (\"Is Havana in\
+      \ Cuba?\", \"yes\"),\\n          (\"Is Ottawa in Peru?\", \"no\"), (\"Is Nairobi in Kenya?\", \"yes\"), (\"\
+      Is Santiago in Egypt?\", \"no\")]\\n\\n\\ndef make_dataset():\\n    items = []\\n    for i, (country, capital)\
+      \ in enumerate(CAPITALS):\\n        items.append({\"id\": \"cap-%02d\" % i, \"input\": \"What is the capital\
+      \ of %s?\" % country, \"gold\": capital, \"slice\": \"factual\"})\\n    for i, (q, a) in enumerate(YES_NO):\\\
+      n        items.append({\"id\": \"yn-%02d\" % i, \"input\": q, \"gold\": a, \"slice\": \"yes_no\"})\\n    return\
+      \ items\\n\\n\\nDATASET = make_dataset()\\n_GOLD = {it[\"input\"]: it[\"gold\"] for it in DATASET}\\n\\n\\\
+      n# --- stub models: deterministic functions input -> text ---------------------------------------------------------\\\
+      ndef perfect(text):\\n    return _GOLD[text]\\n\\ndef shouty(text):                     # right answers, different\
+      \ surface form\\n    return \"  \" + _GOLD[text].upper() + \".  \"\\n\\ndef always_yes(text):\\n    return\
+      \ \"yes\"\\n\\ndef flaky(text):                      # raises on every third item it is asked about\\n   \
+      \ if sum(map(ord, text)) % 3 == 0:\\n        raise RuntimeError(\"upstream 503\")\\n    return _GOLD[text]\\\
+      n\\ndef memorizer_of(seen_inputs):        # only knows what it was shown\\n    known = set(seen_inputs)\\\
+      n    return lambda text: _GOLD[text] if text in known else \"I do not know\"\\n\\ndef returns_none(text):\\\
+      n    return None\\n\\n\\n# --- the oracle the grader compares you with ---------------------------------------------------------------------\\\
+      ndef _norm(s):\\n    return \" \".join(s.strip().casefold().split()).rstrip(\".,!?;:\").strip()\\n\\n\\ndef\
+      \ reference_wilson(k, n, z=1.96):\\n    if n == 0:\\n        return (0.0, 1.0)\\n    p = k / n\\n    d = 1\
+      \ + z * z / n\\n    c = (p + z * z / (2 * n)) / d\\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n\
+      \ * n)) / d\\n    return (max(0.0, c - h), min(1.0, c + h))\\n\\n\\ndef reference_eval(model, dataset, seen_inputs=()):\\\
+      n    seen = {_norm(s) for s in seen_inputs}\\n    contaminated = sorted(it[\"id\"] for it in dataset if _norm(it[\"\
+      input\"]) in seen)\\n    scored = [it for it in dataset if it[\"id\"] not in contaminated]\\n    correct =\
+      \ errors = 0\\n    by = {}\\n    for it in scored:\\n        try:\\n            out = model(it[\"input\"])\\\
+      n            ok = isinstance(out, str) and _norm(out) == _norm(it[\"gold\"])\\n        except Exception:\\\
+      n            ok, errors = False, errors + 1\\n        correct += ok\\n        s = by.setdefault(it[\"slice\"\
+      ], [0, 0])\\n        s[0] += ok\\n        s[1] += 1\\n    n = len(scored)\\n    return {\"n\": n, \"correct\"\
+      : correct, \"accuracy\": correct / n if n else 0.0, \"errors\": errors,\\n            \"contaminated\": contaminated,\\\
+      n            \"by_slice\": {k: {\"n\": v[1], \"accuracy\": v[0] / v[1]} for k, v in by.items()},\\n      \
+      \      \"ci\": reference_wilson(correct, n)}\\n', W.__dict__)\nfor m in (W.perfect, W.shouty):\n    r = evaluate(m,\
+      \ W.DATASET)\n    assert r[\"accuracy\"] == 1.0 and r[\"n\"] == 24 and r[\"correct\"] == 24, r\n"
+  hidden_tests:
+  - name: wilson_interval matches the closed form
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('import math\\n\\nCAPITALS = [(\"France\"\
+      , \"Paris\"), (\"Japan\", \"Tokyo\"), (\"Kenya\", \"Nairobi\"), (\"Peru\", \"Lima\"), (\"Norway\", \"Oslo\"\
+      ),\\n            (\"Egypt\", \"Cairo\"), (\"Chile\", \"Santiago\"), (\"Spain\", \"Madrid\"), (\"Italy\", \"\
+      Rome\"), (\"Canada\", \"Ottawa\"),\\n            (\"Ghana\", \"Accra\"), (\"Cuba\", \"Havana\")]\\nYES_NO\
+      \ = [(\"Is Paris in France?\", \"yes\"), (\"Is Lima in Chile?\", \"no\"), (\"Is Tokyo in Japan?\", \"yes\"\
+      ),\\n          (\"Is Cairo in Kenya?\", \"no\"), (\"Is Rome in Italy?\", \"yes\"), (\"Is Oslo in Spain?\"\
+      , \"no\"),\\n          (\"Is Madrid in Spain?\", \"yes\"), (\"Is Accra in Cuba?\", \"no\"), (\"Is Havana in\
+      \ Cuba?\", \"yes\"),\\n          (\"Is Ottawa in Peru?\", \"no\"), (\"Is Nairobi in Kenya?\", \"yes\"), (\"\
+      Is Santiago in Egypt?\", \"no\")]\\n\\n\\ndef make_dataset():\\n    items = []\\n    for i, (country, capital)\
+      \ in enumerate(CAPITALS):\\n        items.append({\"id\": \"cap-%02d\" % i, \"input\": \"What is the capital\
+      \ of %s?\" % country, \"gold\": capital, \"slice\": \"factual\"})\\n    for i, (q, a) in enumerate(YES_NO):\\\
+      n        items.append({\"id\": \"yn-%02d\" % i, \"input\": q, \"gold\": a, \"slice\": \"yes_no\"})\\n    return\
+      \ items\\n\\n\\nDATASET = make_dataset()\\n_GOLD = {it[\"input\"]: it[\"gold\"] for it in DATASET}\\n\\n\\\
+      n# --- stub models: deterministic functions input -> text ---------------------------------------------------------\\\
+      ndef perfect(text):\\n    return _GOLD[text]\\n\\ndef shouty(text):                     # right answers, different\
+      \ surface form\\n    return \"  \" + _GOLD[text].upper() + \".  \"\\n\\ndef always_yes(text):\\n    return\
+      \ \"yes\"\\n\\ndef flaky(text):                      # raises on every third item it is asked about\\n   \
+      \ if sum(map(ord, text)) % 3 == 0:\\n        raise RuntimeError(\"upstream 503\")\\n    return _GOLD[text]\\\
+      n\\ndef memorizer_of(seen_inputs):        # only knows what it was shown\\n    known = set(seen_inputs)\\\
+      n    return lambda text: _GOLD[text] if text in known else \"I do not know\"\\n\\ndef returns_none(text):\\\
+      n    return None\\n\\n\\n# --- the oracle the grader compares you with ---------------------------------------------------------------------\\\
+      ndef _norm(s):\\n    return \" \".join(s.strip().casefold().split()).rstrip(\".,!?;:\").strip()\\n\\n\\ndef\
+      \ reference_wilson(k, n, z=1.96):\\n    if n == 0:\\n        return (0.0, 1.0)\\n    p = k / n\\n    d = 1\
+      \ + z * z / n\\n    c = (p + z * z / (2 * n)) / d\\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n\
+      \ * n)) / d\\n    return (max(0.0, c - h), min(1.0, c + h))\\n\\n\\ndef reference_eval(model, dataset, seen_inputs=()):\\\
+      n    seen = {_norm(s) for s in seen_inputs}\\n    contaminated = sorted(it[\"id\"] for it in dataset if _norm(it[\"\
+      input\"]) in seen)\\n    scored = [it for it in dataset if it[\"id\"] not in contaminated]\\n    correct =\
+      \ errors = 0\\n    by = {}\\n    for it in scored:\\n        try:\\n            out = model(it[\"input\"])\\\
+      n            ok = isinstance(out, str) and _norm(out) == _norm(it[\"gold\"])\\n        except Exception:\\\
+      n            ok, errors = False, errors + 1\\n        correct += ok\\n        s = by.setdefault(it[\"slice\"\
+      ], [0, 0])\\n        s[0] += ok\\n        s[1] += 1\\n    n = len(scored)\\n    return {\"n\": n, \"correct\"\
+      : correct, \"accuracy\": correct / n if n else 0.0, \"errors\": errors,\\n            \"contaminated\": contaminated,\\\
+      n            \"by_slice\": {k: {\"n\": v[1], \"accuracy\": v[0] / v[1]} for k, v in by.items()},\\n      \
+      \      \"ci\": reference_wilson(correct, n)}\\n\\n', W.__dict__)\nfor k, n in ((0, 10), (5, 10), (10, 10),\
+      \ (24, 24), (7, 40), (1, 3)):\n    lo, hi = wilson_interval(k, n)\n    wlo, whi = W.reference_wilson(k, n)\n\
+      \    assert abs(lo - wlo) < 1e-9 and abs(hi - whi) < 1e-9, (k, n, (lo, hi), (wlo, whi))\nassert wilson_interval(0,\
+      \ 0) == (0.0, 1.0)\nlo, hi = wilson_interval(3, 3)\nassert 0.0 <= lo < hi <= 1.0 and hi == 1.0\n"
+  - name: the always-yes model gets exactly its true score and a sensible slice split
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru",
+      "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"),
+      ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is
+      Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo
+      in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?",
+      "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"),
+      ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for
+      i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What
+      is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id":
+      "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD
+      = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text
+      ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef
+      shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper()
+      + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every
+      third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return
+      _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return
+      lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n#
+      --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef
+      _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k,
+      n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p +
+      z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0,
+      c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for
+      s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored
+      = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it
+      in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and
+      _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct
+      += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return
+      {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated":
+      contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci":
+      reference_wilson(correct, n)}\n\n'', W.__dict__)
+
+      r = evaluate(W.always_yes, W.DATASET)
+
+      ref = W.reference_eval(W.always_yes, W.DATASET)
+
+      assert r["accuracy"] == ref["accuracy"] == 6 / 24, r["accuracy"]
+
+      assert r["by_slice"] == ref["by_slice"], r["by_slice"]
+
+      assert r["by_slice"]["factual"]["accuracy"] == 0.0 and r["by_slice"]["yes_no"]["accuracy"] == 0.5
+
+      '
+  - name: model exceptions count as wrong and never crash the harness
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('import math\\n\\nCAPITALS = [(\"France\"\
+      , \"Paris\"), (\"Japan\", \"Tokyo\"), (\"Kenya\", \"Nairobi\"), (\"Peru\", \"Lima\"), (\"Norway\", \"Oslo\"\
+      ),\\n            (\"Egypt\", \"Cairo\"), (\"Chile\", \"Santiago\"), (\"Spain\", \"Madrid\"), (\"Italy\", \"\
+      Rome\"), (\"Canada\", \"Ottawa\"),\\n            (\"Ghana\", \"Accra\"), (\"Cuba\", \"Havana\")]\\nYES_NO\
+      \ = [(\"Is Paris in France?\", \"yes\"), (\"Is Lima in Chile?\", \"no\"), (\"Is Tokyo in Japan?\", \"yes\"\
+      ),\\n          (\"Is Cairo in Kenya?\", \"no\"), (\"Is Rome in Italy?\", \"yes\"), (\"Is Oslo in Spain?\"\
+      , \"no\"),\\n          (\"Is Madrid in Spain?\", \"yes\"), (\"Is Accra in Cuba?\", \"no\"), (\"Is Havana in\
+      \ Cuba?\", \"yes\"),\\n          (\"Is Ottawa in Peru?\", \"no\"), (\"Is Nairobi in Kenya?\", \"yes\"), (\"\
+      Is Santiago in Egypt?\", \"no\")]\\n\\n\\ndef make_dataset():\\n    items = []\\n    for i, (country, capital)\
+      \ in enumerate(CAPITALS):\\n        items.append({\"id\": \"cap-%02d\" % i, \"input\": \"What is the capital\
+      \ of %s?\" % country, \"gold\": capital, \"slice\": \"factual\"})\\n    for i, (q, a) in enumerate(YES_NO):\\\
+      n        items.append({\"id\": \"yn-%02d\" % i, \"input\": q, \"gold\": a, \"slice\": \"yes_no\"})\\n    return\
+      \ items\\n\\n\\nDATASET = make_dataset()\\n_GOLD = {it[\"input\"]: it[\"gold\"] for it in DATASET}\\n\\n\\\
+      n# --- stub models: deterministic functions input -> text ---------------------------------------------------------\\\
+      ndef perfect(text):\\n    return _GOLD[text]\\n\\ndef shouty(text):                     # right answers, different\
+      \ surface form\\n    return \"  \" + _GOLD[text].upper() + \".  \"\\n\\ndef always_yes(text):\\n    return\
+      \ \"yes\"\\n\\ndef flaky(text):                      # raises on every third item it is asked about\\n   \
+      \ if sum(map(ord, text)) % 3 == 0:\\n        raise RuntimeError(\"upstream 503\")\\n    return _GOLD[text]\\\
+      n\\ndef memorizer_of(seen_inputs):        # only knows what it was shown\\n    known = set(seen_inputs)\\\
+      n    return lambda text: _GOLD[text] if text in known else \"I do not know\"\\n\\ndef returns_none(text):\\\
+      n    return None\\n\\n\\n# --- the oracle the grader compares you with ---------------------------------------------------------------------\\\
+      ndef _norm(s):\\n    return \" \".join(s.strip().casefold().split()).rstrip(\".,!?;:\").strip()\\n\\n\\ndef\
+      \ reference_wilson(k, n, z=1.96):\\n    if n == 0:\\n        return (0.0, 1.0)\\n    p = k / n\\n    d = 1\
+      \ + z * z / n\\n    c = (p + z * z / (2 * n)) / d\\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n\
+      \ * n)) / d\\n    return (max(0.0, c - h), min(1.0, c + h))\\n\\n\\ndef reference_eval(model, dataset, seen_inputs=()):\\\
+      n    seen = {_norm(s) for s in seen_inputs}\\n    contaminated = sorted(it[\"id\"] for it in dataset if _norm(it[\"\
+      input\"]) in seen)\\n    scored = [it for it in dataset if it[\"id\"] not in contaminated]\\n    correct =\
+      \ errors = 0\\n    by = {}\\n    for it in scored:\\n        try:\\n            out = model(it[\"input\"])\\\
+      n            ok = isinstance(out, str) and _norm(out) == _norm(it[\"gold\"])\\n        except Exception:\\\
+      n            ok, errors = False, errors + 1\\n        correct += ok\\n        s = by.setdefault(it[\"slice\"\
+      ], [0, 0])\\n        s[0] += ok\\n        s[1] += 1\\n    n = len(scored)\\n    return {\"n\": n, \"correct\"\
+      : correct, \"accuracy\": correct / n if n else 0.0, \"errors\": errors,\\n            \"contaminated\": contaminated,\\\
+      n            \"by_slice\": {k: {\"n\": v[1], \"accuracy\": v[0] / v[1]} for k, v in by.items()},\\n      \
+      \      \"ci\": reference_wilson(correct, n)}\\n\\n', W.__dict__)\nr = evaluate(W.flaky, W.DATASET)\nref =\
+      \ W.reference_eval(W.flaky, W.DATASET)\nassert ref[\"errors\"] > 0, \"world sanity\"\nfor key in (\"n\", \"\
+      correct\", \"errors\", \"accuracy\"):\n    assert r[key] == ref[key], (key, r[key], ref[key])\nassert evaluate(W.returns_none,\
+      \ W.DATASET)[\"accuracy\"] == 0.0\n"
+  - name: contaminated items are excluded from the score and listed
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru",
+      "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"),
+      ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is
+      Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo
+      in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?",
+      "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"),
+      ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for
+      i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What
+      is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id":
+      "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD
+      = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text
+      ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef
+      shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper()
+      + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every
+      third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return
+      _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return
+      lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n#
+      --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef
+      _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k,
+      n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p +
+      z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0,
+      c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for
+      s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored
+      = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it
+      in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and
+      _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct
+      += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return
+      {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated":
+      contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci":
+      reference_wilson(correct, n)}\n\n'', W.__dict__)
+
+      seen = [W.DATASET[0]["input"], "  " + W.DATASET[1]["input"].upper() + " ", W.DATASET[13]["input"]]
+
+      model = W.memorizer_of([it["input"] for it in W.DATASET[:12]])
+
+      r = evaluate(model, W.DATASET, seen_inputs=seen)
+
+      ref = W.reference_eval(model, W.DATASET, seen_inputs=seen)
+
+      assert r["contaminated"] == ref["contaminated"] == ["cap-00", "cap-01", "yn-01"], r["contaminated"]
+
+      assert r["n"] == 21 and r["n"] == ref["n"]
+
+      assert r["accuracy"] == ref["accuracy"] and r["correct"] == ref["correct"], (r["accuracy"], ref["accuracy"])
+
+      '
+  - name: a memoriser looks perfect on seen data and is exposed when seen data is excluded
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru",
+      "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"),
+      ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is
+      Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo
+      in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?",
+      "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"),
+      ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for
+      i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What
+      is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id":
+      "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD
+      = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text
+      ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef
+      shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper()
+      + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every
+      third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return
+      _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return
+      lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n#
+      --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef
+      _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k,
+      n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p +
+      z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0,
+      c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for
+      s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored
+      = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it
+      in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and
+      _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct
+      += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return
+      {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated":
+      contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci":
+      reference_wilson(correct, n)}\n\n'', W.__dict__)
+
+      memo = W.memorizer_of([it["input"] for it in W.DATASET if it["slice"] == "factual"])
+
+      honest = evaluate(memo, W.DATASET, seen_inputs=[it["input"] for it in W.DATASET if it["slice"] == "factual"])
+
+      assert honest["n"] == 12 and honest["accuracy"] == 0.0, honest
+
+      assert honest["by_slice"] == {"yes_no": {"n": 12, "accuracy": 0.0}}, honest["by_slice"]
+
+      '
+  - name: accuracy is correct/n over scored items, not an average of batch averages
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru",
+      "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"),
+      ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is
+      Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo
+      in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?",
+      "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"),
+      ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for
+      i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What
+      is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id":
+      "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD
+      = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text
+      ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef
+      shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper()
+      + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every
+      third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return
+      _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return
+      lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n#
+      --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef
+      _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k,
+      n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p +
+      z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0,
+      c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for
+      s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored
+      = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it
+      in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and
+      _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct
+      += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return
+      {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated":
+      contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci":
+      reference_wilson(correct, n)}\n\n'', W.__dict__)
+
+      subset = W.DATASET[:17]
+
+      r = evaluate(W.always_yes, subset)
+
+      ref = W.reference_eval(W.always_yes, subset)
+
+      assert r["n"] == 17 and abs(r["accuracy"] - ref["accuracy"]) < 1e-12, (r["accuracy"], ref["accuracy"])
+
+      assert r["correct"] == ref["correct"]
+
+      '
+  - name: the interval is attached to the scored count
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru",
+      "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"),
+      ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is
+      Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo
+      in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?",
+      "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"),
+      ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for
+      i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What
+      is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id":
+      "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD
+      = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text
+      ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef
+      shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper()
+      + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every
+      third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return
+      _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return
+      lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n#
+      --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef
+      _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k,
+      n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p +
+      z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0,
+      c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for
+      s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored
+      = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it
+      in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and
+      _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct
+      += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return
+      {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated":
+      contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci":
+      reference_wilson(correct, n)}\n\n'', W.__dict__)
+
+      r = evaluate(W.always_yes, W.DATASET)
+
+      lo, hi = r["ci"]
+
+      wlo, whi = W.reference_wilson(r["correct"], r["n"])
+
+      assert abs(lo - wlo) < 1e-9 and abs(hi - whi) < 1e-9, (r["ci"], (wlo, whi))
+
+      assert lo < r["accuracy"] < hi
+
+      '
+  - name: an empty or fully contaminated evaluation does not divide by zero
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru",
+      "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"),
+      ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is
+      Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo
+      in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?",
+      "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"),
+      ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for
+      i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What
+      is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id":
+      "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD
+      = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text
+      ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef
+      shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper()
+      + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every
+      third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return
+      _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return
+      lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n#
+      --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef
+      _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k,
+      n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p +
+      z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0,
+      c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for
+      s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored
+      = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it
+      in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and
+      _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct
+      += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return
+      {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated":
+      contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci":
+      reference_wilson(correct, n)}\n\n'', W.__dict__)
+
+      r = evaluate(W.perfect, [])
+
+      assert r["n"] == 0 and r["accuracy"] == 0.0 and r["ci"] == (0.0, 1.0) and r["by_slice"] == {}, r
+
+      r2 = evaluate(W.perfect, W.DATASET, seen_inputs=[it["input"] for it in W.DATASET])
+
+      assert r2["n"] == 0 and len(r2["contaminated"]) == 24 and r2["accuracy"] == 0.0, r2
+
+      '
+  - name: the dataset and its input are not modified
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import math\n\nCAPITALS = [("France", "Paris"), ("Japan", "Tokyo"), ("Kenya", "Nairobi"), ("Peru",
+      "Lima"), ("Norway", "Oslo"),\n            ("Egypt", "Cairo"), ("Chile", "Santiago"), ("Spain", "Madrid"),
+      ("Italy", "Rome"), ("Canada", "Ottawa"),\n            ("Ghana", "Accra"), ("Cuba", "Havana")]\nYES_NO = [("Is
+      Paris in France?", "yes"), ("Is Lima in Chile?", "no"), ("Is Tokyo in Japan?", "yes"),\n          ("Is Cairo
+      in Kenya?", "no"), ("Is Rome in Italy?", "yes"), ("Is Oslo in Spain?", "no"),\n          ("Is Madrid in Spain?",
+      "yes"), ("Is Accra in Cuba?", "no"), ("Is Havana in Cuba?", "yes"),\n          ("Is Ottawa in Peru?", "no"),
+      ("Is Nairobi in Kenya?", "yes"), ("Is Santiago in Egypt?", "no")]\n\n\ndef make_dataset():\n    items = []\n    for
+      i, (country, capital) in enumerate(CAPITALS):\n        items.append({"id": "cap-%02d" % i, "input": "What
+      is the capital of %s?" % country, "gold": capital, "slice": "factual"})\n    for i, (q, a) in enumerate(YES_NO):\n        items.append({"id":
+      "yn-%02d" % i, "input": q, "gold": a, "slice": "yes_no"})\n    return items\n\n\nDATASET = make_dataset()\n_GOLD
+      = {it["input"]: it["gold"] for it in DATASET}\n\n\n# --- stub models: deterministic functions input -> text
+      ---------------------------------------------------------\ndef perfect(text):\n    return _GOLD[text]\n\ndef
+      shouty(text):                     # right answers, different surface form\n    return "  " + _GOLD[text].upper()
+      + ".  "\n\ndef always_yes(text):\n    return "yes"\n\ndef flaky(text):                      # raises on every
+      third item it is asked about\n    if sum(map(ord, text)) % 3 == 0:\n        raise RuntimeError("upstream 503")\n    return
+      _GOLD[text]\n\ndef memorizer_of(seen_inputs):        # only knows what it was shown\n    known = set(seen_inputs)\n    return
+      lambda text: _GOLD[text] if text in known else "I do not know"\n\ndef returns_none(text):\n    return None\n\n\n#
+      --- the oracle the grader compares you with ---------------------------------------------------------------------\ndef
+      _norm(s):\n    return " ".join(s.strip().casefold().split()).rstrip(".,!?;:").strip()\n\n\ndef reference_wilson(k,
+      n, z=1.96):\n    if n == 0:\n        return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    c = (p +
+      z * z / (2 * n)) / d\n    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0,
+      c - h), min(1.0, c + h))\n\n\ndef reference_eval(model, dataset, seen_inputs=()):\n    seen = {_norm(s) for
+      s in seen_inputs}\n    contaminated = sorted(it["id"] for it in dataset if _norm(it["input"]) in seen)\n    scored
+      = [it for it in dataset if it["id"] not in contaminated]\n    correct = errors = 0\n    by = {}\n    for it
+      in scored:\n        try:\n            out = model(it["input"])\n            ok = isinstance(out, str) and
+      _norm(out) == _norm(it["gold"])\n        except Exception:\n            ok, errors = False, errors + 1\n        correct
+      += ok\n        s = by.setdefault(it["slice"], [0, 0])\n        s[0] += ok\n        s[1] += 1\n    n = len(scored)\n    return
+      {"n": n, "correct": correct, "accuracy": correct / n if n else 0.0, "errors": errors,\n            "contaminated":
+      contaminated,\n            "by_slice": {k: {"n": v[1], "accuracy": v[0] / v[1]} for k, v in by.items()},\n            "ci":
+      reference_wilson(correct, n)}\n\n'', W.__dict__)
+
+      import copy
+
+      snap = copy.deepcopy(W.DATASET)
+
+      seen = [it["input"] for it in W.DATASET[:3]]
+
+      evaluate(W.perfect, W.DATASET, seen)
+
+      assert W.DATASET == snap and seen == [it["input"] for it in snap[:3]]
+
+      '
+  timeout: 12
+summary: Build an evaluation harness that normalises answers, excludes contaminated items, survives model errors,
+  reports per-slice scores and attaches an honest confidence interval.
+estimated_minutes: 35
+xp_reward: 200
+prerequisites:
+- Basic Python
+tags:
+- ai-ml
+- hands-on
+- graded-by-execution
+linked_tutorial: ai-infrastructure-zero-hero
+what_you_will_learn:
+- Answer normalisation and exact-match pitfalls
+- Test-set contamination and few-shot leakage
+- Slice-level metrics
+- Confidence intervals for small evaluation sets (Wilson)
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Python editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Evaluation harness design: contamination, slices, errors and confidence'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+solution_explanation: "An evaluation harness is a measurement instrument; its defects are invisible because the\
+  \ output is still a plausible number. Normalise answers consistently, never score what the model has seen, treat\
+  \ model failures as failures rather than crashes, report slices (aggregate scores hide where a model is weak)\
+  \ and an interval so that a two-point difference on twenty-four items is not mistaken for progress.\n\nOne correct\
+  \ solution (others pass too; the grader tests behaviour):\n\n\"\"\"The team's eval harness says model B is 'better'\
+  \ by 2 points. Make the harness trustworthy.\n\nAn eval harness is code too, and its bugs decide what you ship.\
+  \ Fix it so that its numbers mean what they say.\n\"\"\"\nimport math\n\n\ndef normalize(s):\n    \"\"\"Comparison\
+  \ form of an answer: strip the ends, case-fold, collapse every run of whitespace to one space and drop\n    trailing\
+  \ punctuation (. , ! ? ; :). 'PARIS.  ' -> 'paris'.\"\"\"\n    return \" \".join(s.strip().casefold().split()).rstrip(\"\
+  .,!?;:\").strip()\n\n\ndef exact_match(pred, gold):\n    \"\"\"True if `pred` is a string whose normalized form\
+  \ equals the normalized gold. A non-string prediction is wrong.\"\"\"\n    return isinstance(pred, str) and normalize(pred)\
+  \ == normalize(gold)\n\n\ndef wilson_interval(k, n, z=1.96):\n    \"\"\"95% Wilson score interval for k successes\
+  \ out of n: with p = k/n, d = 1 + z^2/n,\n    centre = (p + z^2/(2n)) / d, half = z * sqrt(p(1-p)/n + z^2/(4 n^2))\
+  \ / d  ->  (max(0, centre-half), min(1, centre+half)).\n    n == 0 -> (0.0, 1.0).\"\"\"\n    if n == 0:\n    \
+  \    return (0.0, 1.0)\n    p = k / n\n    d = 1 + z * z / n\n    centre = (p + z * z / (2 * n)) / d\n    half\
+  \ = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d\n    return (max(0.0, centre - half), min(1.0, centre\
+  \ + half))\n\n\ndef evaluate(model, dataset, seen_inputs=()):\n    \"\"\"Score `model` (text -> text) on `dataset`\
+  \ (list of {id, input, gold, slice}).\n\n    - Items whose normalized input appears in `seen_inputs` (few-shot\
+  \ examples, training data) are CONTAMINATED: do not\n      score them; list their ids, sorted, under \"contaminated\"\
+  .\n    - A model that raises counts as wrong and increments \"errors\"; the harness itself never raises.\n   \
+  \ - Return {\"n\", \"correct\", \"accuracy\", \"errors\", \"contaminated\", \"by_slice\", \"ci\"} where n counts\
+  \ scored items,\n      accuracy = correct / n (0.0 when n == 0), by_slice = {slice: {\"n\", \"accuracy\"}} over\
+  \ scored items and\n      ci = wilson_interval(correct, n).\n    \"\"\"\n    seen = {normalize(s) for s in seen_inputs}\n\
+  \    contaminated = sorted(it[\"id\"] for it in dataset if normalize(it[\"input\"]) in seen)\n    correct = errors\
+  \ = 0\n    scored = 0\n    slices = {}\n    for it in dataset:\n        if it[\"id\"] in contaminated:\n     \
+  \       continue\n        try:\n            ok = exact_match(model(it[\"input\"]), it[\"gold\"])\n        except\
+  \ Exception:\n            ok = False\n            errors += 1\n        scored += 1\n        correct += ok\n  \
+  \      bucket = slices.setdefault(it[\"slice\"], [0, 0])\n        bucket[0] += ok\n        bucket[1] += 1\n  \
+  \  return {\"n\": scored, \"correct\": correct, \"accuracy\": correct / scored if scored else 0.0, \"errors\"\
+  : errors,\n            \"contaminated\": contaminated,\n            \"by_slice\": {name: {\"n\": b[1], \"accuracy\"\
+  : b[0] / b[1]} for name, b in slices.items()},\n            \"ci\": wilson_interval(correct, scored)}\n"
+solution:
+  summary: Fix the code or prompt so every visible and hidden test passes.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero

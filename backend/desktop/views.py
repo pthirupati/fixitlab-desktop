@@ -1,0 +1,195 @@
+"""Desktop-only endpoints: local session, system probe, wizard settings."""
+from __future__ import annotations
+
+from django.conf import settings
+from rest_framework import status
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from . import config_store, jobs, ollama, updater
+from .local_user import ensure_local_user
+from .runtime import resolve_lab_runtime
+from .system_probe import probe
+
+_LOOPBACK = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
+APP_VERSION = getattr(settings, "FIXITLAB_APP_VERSION", "0.1.0")
+
+
+def _is_loopback(request) -> bool:
+    # REMOTE_ADDR only. X-Forwarded-For is client-controlled and must not be trusted here.
+    return request.META.get("REMOTE_ADDR", "") in _LOOPBACK
+
+
+class _LoopbackOnly(APIView):
+    """Every desktop endpoint refuses non-local callers, even if the port is exposed."""
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+    throttle_classes: list = []
+
+    def initial(self, request, *args, **kwargs):
+        if not _is_loopback(request):
+            from rest_framework.exceptions import PermissionDenied
+
+            raise PermissionDenied("Desktop endpoints are only available from this machine.")
+        return super().initial(request, *args, **kwargs)
+
+
+class DesktopStatusView(_LoopbackOnly):
+    """GET /api/desktop/status/: cheap, no probing. Used by the shell's splash screen."""
+
+    def get(self, request):
+        cfg = config_store.load()
+        return Response({
+            "app": "fixitlab-desktop",
+            "version": APP_VERSION,
+            "desktop_mode": True,
+            "setup_complete": cfg["setup_complete"],
+            "lab_runtime": resolve_lab_runtime(),
+            "data_dir": str(settings.DATA_DIR),
+        })
+
+
+class DesktopProbeView(_LoopbackOnly):
+    """GET /api/desktop/probe/: hardware + Docker + Ollama scan with recommendations."""
+
+    def get(self, request):
+        return Response(probe())
+
+
+# Keys the UI may change. Internal bookkeeping (installed packs, catalog version)
+# is written only by the updater/seeder, never through this endpoint.
+USER_SETTABLE = frozenset({"setup_complete", "lab_runtime", "ollama_model", "interview_llm",
+                           "telemetry", "update_channel"})
+
+
+class DesktopSetupView(_LoopbackOnly):
+    """GET returns saved wizard choices; POST saves them."""
+
+    def get(self, request):
+        return Response(config_store.load())
+
+    def post(self, request):
+        if not isinstance(request.data, dict):
+            return Response({"error": "JSON object expected"}, status=status.HTTP_400_BAD_REQUEST)
+        updates = {k: v for k, v in request.data.items() if k in USER_SETTABLE}
+        try:
+            cfg = config_store.save(updates)
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        from .runtime import reset_cache
+
+        reset_cache()
+        llm = ollama.apply_interview_llm()
+        return Response({**cfg, "effective_lab_runtime": resolve_lab_runtime(), "interview_llm_active": llm["enabled"]})
+
+
+def _job_response(job):
+    return Response(job.to_dict(), status=status.HTTP_202_ACCEPTED)
+
+
+class OllamaStatusView(_LoopbackOnly):
+    def get(self, request):
+        return Response(ollama.status())
+
+
+class OllamaInstallView(_LoopbackOnly):
+    """POST: download + install Ollama for this user (no admin rights)."""
+
+    def post(self, request):
+        return _job_response(jobs.start("ollama-install", ollama.install_ollama))
+
+
+class OllamaStartView(_LoopbackOnly):
+    def post(self, request):
+        ok = ollama.start_server()
+        return Response({"running": ok}, status=status.HTTP_200_OK if ok else status.HTTP_503_SERVICE_UNAVAILABLE)
+
+
+class OllamaPullView(_LoopbackOnly):
+    """POST {"model": "qwen2.5:1.5b"}: download a model with progress."""
+
+    def post(self, request):
+        model = str(request.data.get("model", "")).strip() if isinstance(request.data, dict) else ""
+        if not model or len(model) > 100 or any(c in model for c in " \t\r\n/\\;&|`$"):
+            return Response({"error": "Invalid model name"}, status=status.HTTP_400_BAD_REQUEST)
+        return _job_response(jobs.start("ollama-pull", ollama.pull_model, model))
+
+
+class JobView(_LoopbackOnly):
+    def get(self, request, job_id):
+        job = jobs.get(job_id)
+        if job is None:
+            return Response({"error": "Unknown job"}, status=status.HTTP_404_NOT_FOUND)
+        return Response(job.to_dict())
+
+
+class UpdateCheckView(_LoopbackOnly):
+    """GET: cached status (cheap). POST: force a fresh check against the signed manifest."""
+
+    def get(self, request):
+        res = updater.check(force=False)
+        return Response({**res, "any_update": updater.any_update_available(res)})
+
+    def post(self, request):
+        res = updater.check(force=True)
+        return Response({**res, "any_update": updater.any_update_available(res)})
+
+
+class UpdateInstallPackView(_LoopbackOnly):
+    """POST {"id": "core-scenarios"}: download, verify and apply a content pack."""
+
+    def post(self, request):
+        pack_id = str(request.data.get("id", "")) if isinstance(request.data, dict) else ""
+        if not pack_id:
+            return Response({"error": "Pack id required"}, status=status.HTTP_400_BAD_REQUEST)
+        return _job_response(jobs.start("pack-install", updater.install_pack, pack_id))
+
+
+class CatalogRefreshView(_LoopbackOnly):
+    """GET: is the shipped content newer than the local database? POST: re-seed it."""
+
+    def get(self, request):
+        from . import seed
+
+        return Response({"needs_refresh": seed.catalog_needs_refresh()})
+
+    def post(self, request):
+        from . import seed
+
+        return _job_response(jobs.start("catalog-refresh", seed.refresh_catalog))
+
+
+class DesktopSessionView(_LoopbackOnly):
+    """POST /api/desktop/session/: sign the SPA in as the local learner.
+
+    Same response shape as /api/auth/login/ so the frontend auth code is reused
+    unchanged. Cookies are not `Secure`: the app is served over http://127.0.0.1.
+    """
+
+    def post(self, request):
+        from common.security import TokenHelper
+
+        user = ensure_local_user()
+        tokens = TokenHelper.create_tokens_with_session(
+            user,
+            request.META.get("REMOTE_ADDR", ""),
+            request.META.get("HTTP_USER_AGENT", ""),
+        )
+        response = Response({
+            "access": tokens["access"],
+            "refresh": tokens["refresh"],
+            "user": {
+                "id": user.id,
+                "email": user.email,
+                "username": user.username,
+                "first_name": user.first_name,
+                "last_name": user.last_name,
+                "is_staff": user.is_staff,
+                "date_joined": user.date_joined.isoformat(),
+            },
+        })
+        opts = {"httponly": True, "secure": False, "samesite": "Lax", "path": "/"}
+        response.set_cookie("access_token", tokens["access"], max_age=60 * 15, **opts)
+        response.set_cookie("refresh_token", tokens["refresh"], max_age=60 * 60 * 24 * 7, **opts)
+        return response

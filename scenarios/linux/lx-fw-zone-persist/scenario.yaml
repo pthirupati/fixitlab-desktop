@@ -1,0 +1,161 @@
+title: 'Partners Cannot Reach the API: Runtime vs Permanent firewalld Rules'
+slug: lx-fw-zone-persist
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: Partners in 10.20.30.0/24 cannot reach inventory-api on 8443/tcp. A colleague opened the
+  port ''for a test'' without --permanent, and there is an old reject rule for the partner network. Make it right
+  and make it survive a reload.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `firewall-cmd --list-all` and `firewall-cmd --permanent --list-all` disagree.
+
+
+  OBJECTIVE: Persist a port rule, remove an over-broad reject rule and verify runtime equals permanent, keeping
+  the firewall on.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: firewalld zones, services, ports, rich rules, sources and interfaces are modelled; ipsets, direct
+  rules, policies and forward-ports are not. Connectivity is evaluated against the runtime zone of eth0 for TCP/UDP
+  ports; there is no packet-level model. nftables and iptables output are not generated from these rules.'
+objectives:
+- Compare runtime and permanent configuration of the public zone
+- Remove the rule that rejects the partner subnet
+- Open 8443/tcp permanently and reload
+- Verify runtime equals permanent and keep ssh and the firewall itself
+initial_state: '`firewall-cmd --list-all` and `firewall-cmd --permanent --list-all` disagree.'
+hints:
+- order: 1
+  cost: 0
+  content: '`firewall-cmd --list-all` shows the runtime config, `firewall-cmd --permanent --list-all` the saved
+    one. Anything missing from the permanent side is lost on `--reload` or reboot.'
+- order: 2
+  cost: 10
+  content: 'Look at `rich rules:` in both outputs: a rich rule with `reject` for source 10.20.30.0/24 matches partner
+    traffic before the port rule can accept it.'
+- order: 3
+  cost: 25
+  content: 'Remove it in both scopes: `firewall-cmd --remove-rich-rule=''...''` and again with `--permanent`. Copy
+    the rule text exactly from --list-rich-rules.'
+- order: 4
+  cost: 40
+  content: '`firewall-cmd --permanent --add-port=8443/tcp` then `firewall-cmd --reload` loads the permanent config
+    into runtime.'
+- order: 5
+  cost: 60
+  content: firewall-cmd --permanent --remove-rich-rule='rule family="ipv4" source address="10.20.30.0/24" port port="8443"
+    protocol="tcp" reject'; firewall-cmd --permanent --add-port=8443/tcp; firewall-cmd --reload; then compare both
+    --list-all outputs.
+summary: Persist a port rule, remove an over-broad reject rule and verify runtime equals permanent, keeping the
+  firewall on.
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- firewalld
+- firewall-cmd
+- rich-rules
+- permanent
+- zones
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Runtime vs permanent configuration
+- --reload and --runtime-to-permanent
+- Rich rules and rule order
+- Never fix a firewall by stopping it
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Partners Cannot Reach the API: Runtime vs Permanent firewalld Rules'
+  description: Persist a port rule, remove an over-broad reject rule and verify runtime equals permanent, keeping
+    the firewall on.
+  background: '`firewall-cmd --list-all` and `firewall-cmd --permanent --list-all` disagree.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Add 8443/tcp with --permanent, remove the partner reject rule from the permanent config, reload so runtime
+    equals permanent.
+  files_changed: []
+  commands_run:
+  - Add 8443/tcp with --permanent, remove the partner reject rule from the permanent config, reload so runtime equals
+    permanent.
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: 8443/tcp is open in the permanent public zone
+    instruction: 8443/tcp is open in the permanent public zone. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: 8443/tcp is open in the permanent public zone
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: No rule rejects the partner subnet 10.20.30.0/24
+    instruction: No rule rejects the partner subnet 10.20.30.0/24. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: No rule rejects the partner subnet 10.20.30.0/24
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Runtime and permanent configuration are identical
+    instruction: Runtime and permanent configuration are identical. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: Runtime and permanent configuration are identical
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: A partner host can reach 8443/tcp under the running rules
+    instruction: A partner host can reach 8443/tcp under the running rules. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: A partner host can reach 8443/tcp under the running rules
+limitations:
+- firewalld zones, services, ports, rich rules, sources and interfaces are modelled; ipsets, direct rules, policies
+  and forward-ports are not.
+- Connectivity is evaluated against the runtime zone of eth0 for TCP/UDP ports; there is no packet-level model.
+- nftables and iptables output are not generated from these rules.

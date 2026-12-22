@@ -1,0 +1,147 @@
+title: 'Guests cannot open the portal: an ACL deny sits in front of the permit'
+slug: net-acl-order-guest-portal
+technology: networking
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: networking
+time_limit: 1500
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The network operations team has raised a ticket: Guests cannot open the portal: an ACL deny
+  sits in front of the permit.
+
+
+  ENVIRONMENT: FixitLab''s network lab console: a topology of routers, switches, firewalls and Linux hosts. Click
+  a device (or its tab) to open its console: IOS-style commands on routers and switches, a Linux shell on hosts.
+  Everything you observe is computed from device configuration; nothing real is touched.
+
+
+  SYMPTOM: Guests cannot open https on the portal (10.1.10.20). The inbound guest ACL has a deny for the whole internal
+  range before the portal permit, and the permit names the wrong port.
+
+
+  OBJECTIVE: Let guests reach the portal by correcting ACL entry order and port, without opening the rest of the
+  internal network.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated device configuration disturbed, no workaround that only hides the fault) must hold. The checklist
+  updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+initial_state: Guests cannot open https on the portal (10.1.10.20). The inbound guest ACL has a deny for the whole
+  internal range before the portal permit, and the permit names the wrong port.
+objectives:
+- Read an ACL top to bottom the way the router does
+- Find a permit entry that can never match
+- Insert a correct entry before the deny without editing the policy's intent
+- Test both what must work and what must stay blocked
+hints:
+- order: 1
+  cost: 0
+  content: An ACL is evaluated top to bottom and the first match wins. Print it with `show access-lists GUEST-IN`.
+- order: 2
+  cost: 10
+  content: Entry 20 is meant to let guests reach the portal. Can any packet reach entry 20 after entry 10 has matched
+    everything in 10.1.0.0/16?
+- order: 3
+  cost: 25
+  content: The portal is https. Check the port in the permit entry as well as its position.
+- order: 4
+  cost: 40
+  content: 'Do not remove the deny or add `permit ip any any`: guests must still be blocked from the file server
+    and staff PCs. Use sequence numbers to insert a line before 10.'
+- order: 5
+  cost: 60
+  content: '`ip access-list extended GUEST-IN`, `no 20`, `5 permit tcp 10.1.30.0 0.0.0.255 host 10.1.10.20 eq 443`.'
+summary: Let guests reach the portal by correcting ACL entry order and port, without opening the rest of the internal
+  network.
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic networking literacy
+tags:
+- fix
+- hands-on
+- networking
+- acl
+- access-list
+- first-match
+- sequence-numbers
+linked_tutorial: tcpip-networking-zero-hero
+what_you_will_learn:
+- First-match ACL evaluation
+- Sequence numbers
+- Testing policy both ways
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab network lab
+    hostname: netlab
+    ip: 127.0.0.1
+    specs: simulated topology
+  pre_installed:
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Guests cannot open the portal: an ACL deny sits in front of the permit'
+  description: Let guests reach the portal by correcting ACL entry order and port, without opening the rest of the
+    internal network.
+  background: Guests cannot open https on the portal (10.1.10.20). The inbound guest ACL has a deny for the whole
+    internal range before the portal permit, and the permit names the wrong port.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Guests cannot reach the portal, an entry is still shadowed, or the isolation policy was weakened.
+solution:
+  summary: Replace entry 20 with a correct https permit placed before the deny (sequence 5), leaving the deny and
+    the internet permit intact.
+  files_changed: []
+  commands_run:
+  - Replace entry 20 with a correct https permit placed before the deny (sequence 5), leaving the deny and the internet
+    permit intact.
+  reference_docs: networking-fundamentals
+consoles:
+- netlab
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: portal
+    command: '# task:portal'
+    next_on: task_check
+    title: GUEST1 opens https (tcp/443) on the portal 10.1.10.20
+    instruction: 'Read `show access-lists GUEST-IN` top to bottom: the first match wins. Press Check this task when
+      you are done; the check reads the live engine state.'
+    expected_output: GUEST1 opens https (tcp/443) on the portal 10.1.10.20
+  - step: 2
+    task: shadow
+    command: '# task:shadow'
+    next_on: task_check
+    title: No permit entry in GUEST-IN is hidden behind an earlier deny
+    instruction: 'An entry that can never match is a bug even if its intent is right: compare entries 10 and 20
+      (and the port in 20). Press Check this task when you are done; the check reads the live engine state.'
+    expected_output: No permit entry in GUEST-IN is hidden behind an earlier deny
+  - step: 3
+    task: policy
+    command: '# task:policy'
+    next_on: task_check
+    title: Guests reach the portal and the web server, but still not the file server or st…
+    instruction: Test both what must work and what must stay blocked. Press Check this task when you are done; the
+      check reads the live engine state.
+    expected_output: Guests reach the portal and the web server, but still not the file server or staff PCs
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'

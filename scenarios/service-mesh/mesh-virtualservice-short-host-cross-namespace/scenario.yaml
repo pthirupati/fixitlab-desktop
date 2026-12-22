@@ -1,0 +1,159 @@
+title: 'The ratings VirtualService Is Ignored: Short Host Names Resolve to the Wrong Namespace'
+slug: mesh-virtualservice-short-host-cross-namespace
+technology: Service Mesh
+category: Core Skills
+difficulty: medium
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1500
+max_score: 100
+is_free: true
+infrastructure_type: docker
+jira_priority: Medium
+description: 'CONTEXT: The ratings canary rules do nothing: default traffic is spread over v1 and v2 and the x-canary
+  header changes nothing. The VirtualService and DestinationRule live in namespace shop, the ratings service in
+  namespace data. Make the routing take effect (default -> v1, x-canary: 1 -> v2).
+
+
+  ENVIRONMENT: FixitLab''s service-mesh console: Istio-style manifests you edit and apply, kubectl/istioctl/curl
+  equivalents and a deterministic model of sidecar and gateway routing, mTLS and authorization over a small shop
+  cluster.
+
+
+  SYMPTOM: The ratings canary rules have no effect: traffic is spread over v1 and v2 and the header changes nothing.
+
+
+  OBJECTIVE: Short host names expand relative to the VirtualService namespace: use the FQDN for a service in another
+  namespace.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl
+  analyze` codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.
+  Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature). Requests are sequences of synthetic probes with a reproducible weighted-choice
+  sequence; latencies are scripted numbers; load balancing is round-robin. Whether an undefined subset shows as
+  `NR` or `NC` in the access log depends on the Istio version; the lab uses `NR`.'
+objectives:
+- Find where short names are expanded
+- Use the FQDN in hosts
+- Use it in destinations and the DestinationRule
+- Verify with istioctl analyze
+initial_state: 'The ratings canary rules have no effect: traffic is spread over v1 and v2 and the header changes
+  nothing.'
+hints:
+- order: 1
+  cost: 0
+  content: '`istioctl analyze -n shop` reports a referenced host that is not found.'
+- order: 2
+  cost: 10
+  content: The VirtualService lives in namespace shop; the service is ratings in namespace data.
+- order: 3
+  cost: 25
+  content: A short name like ratings is expanded to ratings.shop.svc.cluster.local, the namespace of the VirtualService.
+- order: 4
+  cost: 40
+  content: The same expansion applies to the destination hosts and to the DestinationRule host.
+- order: 5
+  cost: 60
+  content: Use ratings.data.svc.cluster.local in hosts, in every destination and in the DestinationRule host of
+    routing.yaml.
+estimated_minutes: 25
+xp_reward: 150
+summary: 'Short host names expand relative to the VirtualService namespace: use the FQDN for a service in another
+  namespace.'
+tags:
+- fix
+- hands-on
+- service-mesh
+- istio
+- kubernetes
+- virtualservice
+- dns
+- namespaces
+what_you_will_learn:
+- Host name expansion
+- FQDNs in Istio config
+- Cross-namespace routing
+consoles:
+- mesh
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: canary
+    command: '# task:canary'
+    next_on: task_check
+    title: 'Requests with x-canary: 1 reach v2'
+    instruction: A short host name in a VirtualService is expanded relative to the namespace of the VirtualService,
+      not of the caller or of the service. Press Check this task when you are done; the check reads the live state
+      of the environment.
+    expected_output: 'Requests with x-canary: 1 reach v2'
+  - step: 2
+    task: default
+    command: '# task:default'
+    next_on: task_check
+    title: All other requests (40 of 40) go to v1
+    instruction: Hosts in the VirtualService and in its destinations are both expanded that way. Press Check this
+      task when you are done; the check reads the live state of the environment.
+    expected_output: All other requests (40 of 40) go to v1
+  - step: 3
+    task: analyze
+    command: '# task:analyze'
+    next_on: task_check
+    title: istioctl analyze reports no missing host or subset
+    instruction: '`istioctl analyze -n shop` names the host it cannot find. Press Check this task when you are done;
+      the check reads the live state of the environment.'
+    expected_output: istioctl analyze reports no missing host or subset
+  - step: 4
+    task: all
+    command: '# task:all'
+    next_on: task_check
+    title: Canary header, default routing and a clean analysis
+    instruction: Use the fully qualified name <service>.<namespace>.svc.cluster.local. Press Check this task when
+      you are done; the check reads the live state of the environment.
+    expected_output: Canary header, default routing and a clean analysis
+tasks:
+- id: task_1
+  title: 'The ratings VirtualService Is Ignored: Short Host Names Resolve to the Wrong Namespace'
+  description: 'Short host names expand relative to the VirtualService namespace: use the FQDN for a service in
+    another namespace.'
+  background: 'The ratings canary rules have no effect: traffic is spread over v1 and v2 and the header changes
+    nothing.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The canary header or the default route does not behave, or analyze still reports a missing host.
+solution:
+  summary: Replace ratings by ratings.data.svc.cluster.local in VirtualService hosts, destinations and DestinationRule
+    host; apply routing.yaml.
+  files_changed: []
+  commands_run:
+  - Replace ratings by ratings.data.svc.cluster.local in VirtualService hosts, destinations and DestinationRule
+    host; apply routing.yaml.
+  reference_docs: istio-traffic-management
+limitations:
+- 'This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl analyze`
+  codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.'
+- 'Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature).'
+- Requests are sequences of synthetic probes with a reproducible weighted-choice sequence; latencies are scripted
+  numbers; load balancing is round-robin. Whether an undefined subset shows as `NR` or `NC` in the access log depends
+  on the Istio version; the lab uses `NR`.
+scenario_type: fix

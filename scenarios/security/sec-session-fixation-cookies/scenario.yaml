@@ -1,0 +1,162 @@
+title: 'Session handling: fixation, weak ids, cookie flags and logout'
+slug: sec-session-fixation-cookies
+technology: security
+category: Fix
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Session handling: fixation, weak ids, cookie flags and logout.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: A tester planted a session id in a victim''s browser before login and rode it afterwards; ids are a counter,
+  the cookie has no flags, logout does nothing and sessions never expire. Rotate the id on login (keeping the anonymous
+  cart), generate unguessable ids, set the cookie flags, make logout real and enforce a 30 minute idle and 8 hour
+  absolute lifetime.
+
+
+  OBJECTIVE: Rotate the session id on login, generate unguessable ids, set the cookie flags and make logout and
+  expiry real.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: Time is injected as the `now` argument, so no real clock is involved. Browsers enforce cookie flags;
+  here the header text is what is checked. Your files run in the same sandbox as the coding labs (a container with
+  no network in production, an rlimit-bounded subprocess in development); if it is unavailable the check fails closed
+  instead of passing. Like every coding lab, the hidden cases live in the harness file inside that sandbox, so code
+  that reads its own sandbox could see them: that is cheating, and the grading here is not designed to stop it.'
+objectives:
+- Issue a new session id at login and drop the old one
+- Use at least 128 bits of randomness
+- Set HttpOnly, Secure, SameSite and Path without Domain
+- Enforce logout, a 30 minute idle timeout and an 8 hour limit
+initial_state: A tester planted a session id in a victim's browser before login and rode it afterwards; ids are
+  a counter, the cookie has no flags, logout does nothing and sessions never expire. Rotate the id on login (keeping
+  the anonymous cart), generate unguessable ids, set the cookie flags, make logout real and enforce a 30 minute
+  idle and 8 hour absolute lifetime.
+hints:
+- order: 1
+  cost: 0
+  content: 'run-tests: the first failing case shows the id set before login surviving login.'
+- order: 2
+  cost: 10
+  content: 'new_session_id() is a counter: use secrets.token_urlsafe(32).'
+- order: 3
+  cost: 25
+  content: 'In login(): pop the old STORE entry, keep its cart, create a new id, store user/created/last under it
+    and return the new id.'
+- order: 4
+  cost: 40
+  content: cookie_header should read '__Host-sid=<id>; Path=/; HttpOnly; Secure; SameSite=Lax' (the __Host- prefix
+    forbids Domain).
+- order: 5
+  cost: 60
+  content: 'current_user(sid, now): if now - sess[''last''] > 1800 or now - sess[''created''] > 28800 delete the
+    session and return None; otherwise set sess[''last''] = now. logout(sid) pops STORE[sid].'
+summary: Rotate the session id on login, generate unguessable ids, set the cookie flags and make logout and expiry
+  real.
+estimated_minutes: 30
+xp_reward: 230
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- secure-coding
+- session
+- cookies
+- owasp-a07
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- Session fixation and why rotation fixes it
+- Cookie attributes and the __Host- prefix
+- Idle versus absolute timeouts
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Session handling: fixation, weak ids, cookie flags and logout'
+  description: Rotate the session id on login, generate unguessable ids, set the cookie flags and make logout and
+    expiry real.
+  background: A tester planted a session id in a victim's browser before login and rode it afterwards; ids are a
+    counter, the cookie has no flags, logout does nothing and sessions never expire. Rotate the id on login (keeping
+    the anonymous cart), generate unguessable ids, set the cookie flags, make logout real and enforce a 30 minute
+    idle and 8 hour absolute lifetime.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A pre-login id still works after login, ids are guessable, the cookie lacks a flag, or sessions
+      outlive logout or the time limits.
+solution:
+  summary: secrets.token_urlsafe(32); rotate in login(); __Host- cookie with HttpOnly; Secure; SameSite=Lax; logout
+    pops the session; idle 1800 s and absolute 28800 s checks in current_user.
+  files_changed: []
+  commands_run:
+  - secrets.token_urlsafe(32); rotate in login(); __Host- cookie with HttpOnly; Secure; SameSite=Lax; logout pops
+    the session; idle 1800 s and absolute 28800 s checks in current_user.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: login issues a NEW unguessable session id, drops the old one and keeps the cart; ids are …
+    instruction: secrets.token_urlsafe(32); in login() copy the old session data to a new id, delete the old key,
+      return the new id. Press Check this task when you are done; the check runs your files against the lab's hidden
+      cases.
+    expected_output: login issues a NEW unguessable session id, drops the old one and keeps the cart; ids are >=
+      128 bits of randomness
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The cookie has HttpOnly, Secure, SameSite and Path=/, no Domain, and no lifetime beyond 8…
+    instruction: '''__Host-sid='' + sid + ''; Path=/; HttpOnly; Secure; SameSite=Lax'' (the __Host- prefix forbids
+      Domain). Press Check this task when you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: The cookie has HttpOnly, Secure, SameSite and Path=/, no Domain, and no lifetime beyond 8 hours
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: logout deletes the session; idle sessions die after 30 minutes and every session after 8 …
+    instruction: Keep 'created' and 'last'; current_user(sid, now) deletes the session and returns None when now-last
+      > 1800 or now-created > 28800, else updates last. Press Check this task when you are done; the check runs
+      your files against the lab's hidden cases.
+    expected_output: logout deletes the session; idle sessions die after 30 minutes and every session after 8 hours;
+      activity extends only the idle window
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- Time is injected as the `now` argument, so no real clock is involved. Browsers enforce cookie flags; here the
+  header text is what is checked.
+- 'Your files run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded
+  subprocess in development); if it is unavailable the check fails closed instead of passing. Like every coding
+  lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox could see
+  them: that is cheating, and the grading here is not designed to stop it.'

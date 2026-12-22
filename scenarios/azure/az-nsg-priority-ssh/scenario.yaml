@@ -1,0 +1,164 @@
+title: 'SSH Allowed in the NSG but Still Timing Out: Rule Priority'
+slug: az-nsg-priority-ssh
+technology: azure
+category: Troubleshoot
+difficulty: medium
+lab_mode: simulation
+simulation_type: azure
+infrastructure_type: docker
+time_limit: 900
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The cloud operations team has raised a ticket: SSH Allowed in the NSG but Still Timing Out:
+  Rule Priority.
+
+
+  ENVIRONMENT: FixitLab''s Azure practice subscription: the Azure portal (virtual machines, disks, networking, storage,
+  Key Vault, access control, App Service, Monitor), Cloud Shell with the az CLI, Network Watcher diagnostics, and
+  a lab terminal for the primary VM.
+
+
+  SYMPTOM: nsg-web has Allow-SSH-Office (priority 300, source 203.0.113.0/24) and the security team''s Deny-SSH-Internet
+  (priority 200, source Internet). SSH from the office still times out. The deny must stay.
+
+
+  OBJECTIVE: An Allow rule for the office exists but a Deny with a lower number shadows it. Fix the order without
+  weakening the security rule.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live Azure resource state and every constraint
+  (least privilege kept, nothing deleted, no security control weakened) must hold. The checklist updates as you
+  work and each task can be checked on its own; nothing is checked by a marker file, and the legacy one-click shortcuts
+  do not exist.
+
+
+  LIMITATIONS: A training model of the Azure portal and CLI, never compared with a real subscription: rule and route
+  evaluation covers the cases these labs need, changes apply instantly, and prices and metrics are illustrative.'
+initial_state: nsg-web has Allow-SSH-Office (priority 300, source 203.0.113.0/24) and the security team's Deny-SSH-Internet
+  (priority 200, source Internet). SSH from the office still times out. The deny must stay.
+objectives:
+- Identify the rule that actually decides office SSH traffic
+- Reorder the rules so the narrow allow is evaluated first
+- Prove an unrelated Internet address is still denied
+- Re-verify the office flow with IP flow verify
+hints:
+- order: 1
+  cost: 0
+  content: 'Both rules match an office address: one says Allow, one says Deny. Only one of them is evaluated.'
+- order: 2
+  cost: 10
+  content: Rules are processed from the lowest number up and processing stops at the first match.
+- order: 3
+  cost: 25
+  content: IP flow verify shows the deciding rule name. Compare its priority with the Allow rule.
+- order: 4
+  cost: 40
+  content: You can change a rule's priority in place. Deleting the deny would also make SSH work but breaks the
+    security requirement.
+- order: 5
+  cost: 60
+  content: Give Allow-SSH-Office a priority lower than 200 (for example 150) and leave Deny-SSH-Internet as it is,
+    then verify again.
+summary: An Allow rule for the office exists but a Deny with a lower number shadows it. Fix the order without weakening
+  the security rule.
+estimated_minutes: 15
+xp_reward: 130
+prerequisites:
+- Basic networking (ACLs, firewall rule ordering)
+tags:
+- troubleshoot
+- hands-on
+- azure
+- networking
+- nsg
+- priority
+linked_tutorial: azure-cloud-zero-hero
+what_you_will_learn:
+- First-match evaluation and why priority numbers matter
+- Overriding with a narrower rule instead of deleting a control
+- Verifying both the allowed and the still-blocked flow
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 LTS
+    hostname: vm-web01
+    ip: 10.10.1.4
+    specs: Standard_B2s (2 vCPU / 4 GiB) behind nsg-web with no inbound rule for TCP/22
+  pre_installed:
+  - azure-portal
+  credentials:
+  - user: admin@fixitlab.onmicrosoft.com
+    password: lab123
+tasks:
+- id: task_1
+  title: 'SSH Allowed in the NSG but Still Timing Out: Rule Priority'
+  description: An Allow rule for the office exists but a Deny with a lower number shadows it. Fix the order without
+    weakening the security rule.
+  background: nsg-web has Allow-SSH-Office (priority 300, source 203.0.113.0/24) and the security team's Deny-SSH-Internet
+    (priority 200, source Internet). SSH from the office still times out. The deny must stay.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The office is still denied, the Internet deny rule was removed or loosened, or the allow rule
+      became wider.
+solution:
+  summary: az network nsg rule update --nsg-name nsg-web -n Allow-SSH-Office --priority 150; IP flow verify office
+    -> 22 now Allow; Internet address still Deny.
+  files_changed: []
+  commands_run:
+  - az network nsg rule update --nsg-name nsg-web -n Allow-SSH-Office --priority 150; IP flow verify office -> 22
+    now Allow; Internet address still Deny.
+  reference_docs: azure-cloud-zero-hero
+consoles:
+- azure
+- terminal
+lab_servers:
+- id: vm-web01
+  role: primary
+  hostname: vm-web01
+  persona: azure
+  appears_in:
+  - azure
+  - terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Run IP flow verify for the office address on port 22 and identify the rule that…
+    instruction: IP flow verify, inbound TCP, remote 203.0.113.25, port 22. The result names the deciding rule.
+      Press Check this task when you are done; the check reads the live Azure state.
+    expected_output: Run IP flow verify for the office address on port 22 and identify the rule that denies it
+  - step: 2
+    task: office-allowed
+    command: '# task:office-allowed'
+    next_on: task_check
+    title: Make the office address reach SSH on vm-web01
+    instruction: Lower rules are processed first. Give the Allow rule a lower number than the Deny rule that matches
+      the same traffic. Press Check this task when you are done; the check reads the live Azure state.
+    expected_output: Make the office address reach SSH on vm-web01
+  - step: 3
+    task: deny-intact
+    command: '# task:deny-intact'
+    next_on: task_check
+    title: 'Keep the Internet deny in force and the office allow narrow: an unrelated Inter…'
+    instruction: Do not delete or loosen anything; only the order should change. Press Check this task when you
+      are done; the check reads the live Azure state.
+    expected_output: 'Keep the Internet deny in force and the office allow narrow: an unrelated Internet address
+      must still be denied'
+  - step: 4
+    task: verify
+    command: '# task:verify'
+    next_on: task_check
+    title: 'Re-run IP flow verify and see Access: Allowed for the office address'
+    instruction: Run the same check again after the change. Press Check this task when you are done; the check reads
+      the live Azure state.
+    expected_output: 'Re-run IP flow verify and see Access: Allowed for the office address'
+limitations:
+- 'A training model of the Azure portal and CLI, never compared with a real subscription: rule and route evaluation
+  covers the cases these labs need, changes apply instantly, and prices and metrics are illustrative.'

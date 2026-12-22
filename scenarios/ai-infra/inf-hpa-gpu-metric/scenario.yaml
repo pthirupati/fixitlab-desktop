@@ -1,0 +1,171 @@
+title: HPA on GPU Utilisation Cannot Read Its Metric
+slug: inf-hpa-gpu-metric
+technology: ai-infra
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: HPA on GPU Utilisation Cannot Read Its Metric.
+
+
+  ENVIRONMENT: A GPU inference server you reach through the lab terminal (typed commands) and a Files tab for its
+  configuration files: vLLM or Triton under systemd or Kubernetes, model weights under /models, NVIDIA H100 80GB
+  cards. A live checklist shows each task as the service reaches that state.
+
+
+  SYMPTOM: vllm-chat in namespace llm should scale on GPU utilisation but the HPA shows <unknown>. The node has
+  four GPUs and the embed deployment holds one.
+
+
+  OBJECTIVE: Make the HPA''s GPU metric resolvable, cap replicas to the GPUs the node has free, and show it scales
+  under load.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live state of the node and every constraint
+  (production workloads untouched, existing settings kept, nothing hidden) must hold. The checklist updates as you
+  work and each task can be checked on its own; nothing is checked by a marker file, and one-command shortcuts that
+  skip the diagnosis fail a constraint.
+
+
+  LIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure
+  is computed by a small deterministic model from the node state, never measured; do not use these numbers to size
+  or tune real hardware. Teaching note: GPU utilisation is a coarse signal for an LLM server (continuous batching
+  keeps utilisation high at low load); queue depth or KV-cache usage from vLLM''s /metrics is usually a better autoscaling
+  signal. The lab grades the GPU-utilisation path the ticket asks for. The load generator is modelled: it sets pod
+  utilisation to 92% for the HPA arithmetic (ceil(current x metric / target)); no requests are sent.'
+initial_state: vllm-chat in namespace llm should scale on GPU utilisation but the HPA shows <unknown>. The node
+  has four GPUs and the embed deployment holds one.
+objectives:
+- Read the HPA's condition
+- Make the metric exist in the custom-metrics API
+- Set maxReplicas to what the node can place
+- Generate load and confirm it scales with every pod Running
+hints:
+- order: 1
+  cost: 0
+  content: 'kubectl describe hpa prints the condition: it cannot find a metric by that name.'
+- order: 2
+  cost: 10
+  content: The metric name an HPA asks for must be a name the adapter exposes. Compare the HPA manifest with the
+    adapter's rules file.
+- order: 3
+  cost: 25
+  content: Either rename the metric in the HPA or change the adapter's `as:` name (the adapter reads its config
+    when its deployment restarts).
+- order: 4
+  cost: 40
+  content: Each vLLM replica needs a whole GPU and embed already holds one. A ceiling above the free GPUs leaves
+    pods Pending.
+- order: 5
+  cost: 60
+  content: Set the HPA metric to gpu_util and maxReplicas to 3; kubectl apply; run /opt/loadgen/run.sh and look
+    at pods.
+summary: Make the HPA's GPU metric resolvable, cap replicas to the GPUs the node has free, and show it scales under
+  load.
+estimated_minutes: 30
+xp_reward: 220
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- ai-infra
+- inference
+- llm
+- kubernetes
+- autoscaling
+- hpa
+what_you_will_learn:
+- How custom metrics reach an HPA
+- Sizing max replicas to GPU capacity
+- Why GPU utilisation is a coarse autoscaling signal for LLM servers
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: HPA on GPU Utilisation Cannot Read Its Metric
+  description: Make the HPA's GPU metric resolvable, cap replicas to the GPUs the node has free, and show it scales
+    under load.
+  background: vllm-chat in namespace llm should scale on GPU utilisation but the HPA shows <unknown>. The node has
+    four GPUs and the embed deployment holds one.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The HPA cannot read its metric, maxReplicas exceeds the free GPUs, or the deployment did not
+      scale with all pods Running.
+solution:
+  summary: 'Set the HPA metric name to gpu_util (or rename it in the adapter and restart the adapter), maxReplicas:
+    3; kubectl apply; bash /opt/loadgen/run.sh.'
+  files_changed: []
+  commands_run:
+  - 'Set the HPA metric name to gpu_util (or rename it in the adapter and restart the adapter), maxReplicas: 3;
+    kubectl apply; bash /opt/loadgen/run.sh.'
+  reference_docs: gpu-fundamentals
+consoles:
+- gpu
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Read the HPA's condition
+    instruction: kubectl -n llm describe hpa vllm-chat Press Check this task when you are done; the check reads
+      the live state of the node.
+    expected_output: Read the HPA's condition
+  - step: 2
+    task: metric
+    command: '# task:metric'
+    next_on: task_check
+    title: Make the metric the HPA asks for exist in the custom-metrics API
+    instruction: 'Match the HPA''s metric name to the adapter''s `as:` name (or rename it in the adapter and restart
+      the adapter: kubectl -n monitoring rollout restart deploy/prometheus-adapter). Press Check this task when
+      you are done; the check reads the live state of the node.'
+    expected_output: Make the metric the HPA asks for exist in the custom-metrics API
+  - step: 3
+    task: ceiling
+    command: '# task:ceiling'
+    next_on: task_check
+    title: Set maxReplicas to what the node can place
+    instruction: kubectl -n llm describe node; one GPU per vLLM pod and embed holds one. Press Check this task when
+      you are done; the check reads the live state of the node.
+    expected_output: Set maxReplicas to what the node can place
+  - step: 4
+    task: scale
+    command: '# task:scale'
+    next_on: task_check
+    title: Generate load and confirm the deployment scales with all pods Running
+    instruction: bash /opt/loadgen/run.sh Press Check this task when you are done; the check reads the live state
+      of the node.
+    expected_output: Generate load and confirm the deployment scales with all pods Running
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- 'Teaching note: GPU utilisation is a coarse signal for an LLM server (continuous batching keeps utilisation high
+  at low load); queue depth or KV-cache usage from vLLM''s /metrics is usually a better autoscaling signal. The
+  lab grades the GPU-utilisation path the ticket asks for.'
+- 'The load generator is modelled: it sets pod utilisation to 92% for the HPA arithmetic (ceil(current x metric
+  / target)); no requests are sent.'

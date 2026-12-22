@@ -1,0 +1,252 @@
+title: A deleted customer can never sign up again
+slug: dbx-soft-delete-unique-email
+technology: database
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: A deleted customer can never sign up again. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope.
+
+  SYMPTOM / STARTING STATE: Support deletes accounts by setting deleted_at. When the same person returns, signup fails with a duplicate-email error, because the deleted row still holds the UNIQUE slot.
+
+  OBJECTIVE: Keep soft-deleted rows but let their email be reused, while still refusing two ACTIVE users with the same email.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: Partial indexes exist in SQLite and PostgreSQL; MySQL needs a generated column or a nullable unique helper column for the same effect.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: scope a uniqueness rule to active rows with a partial unique index'
+initial_state: Support deletes accounts by setting deleted_at. When the same person returns, signup fails with a
+  duplicate-email error, because the deleted row still holds the UNIQUE slot. solution.sql contains the starting
+  point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Which constraint is rejecting the signup? Look at how users is declared: email TEXT NOT NULL
+    UNIQUE applies to every row, deleted or not.'
+- order: 2
+  cost: 10
+  content: 'APPROACH - You want uniqueness only among active rows. A partial unique index has a WHERE clause: CREATE
+    UNIQUE INDEX ... ON users(email) WHERE deleted_at IS NULL.'
+- order: 3
+  cost: 25
+  content: WHICH TOOL - SQLite cannot remove a column's inline UNIQUE. Build users_new without it, copy all rows
+    (keeping ids), drop users, rename users_new.
+- order: 4
+  cost: 40
+  content: NARROW DOWN - Undeleting is an UPDATE that makes the row active again; the partial unique index checks
+    it automatically.
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - Recreate NOT NULL on email in the new table, and create the unique index AFTER the rename.
+summary: Keep soft-deleted rows but let their email be reused, while still refusing two ACTIVE users with the same
+  email.
+estimated_minutes: 25
+xp_reward: 170
+prerequisites:
+- Basic database administration SQL literacy
+tags:
+- fix
+- hands-on
+- database
+- constraints
+- partial-index
+- soft-delete
+- migration
+linked_tutorial: database-engineering-zero-hero
+what_you_will_learn:
+- Scope a uniqueness rule to active rows with a partial unique index
+- Rebuild a table to remove an inline constraint
+- Verify that migrations keep all data
+limitations:
+- Partial indexes exist in SQLite and PostgreSQL; MySQL needs a generated column or a nullable unique helper column
+  for the same effect.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: A deleted customer can never sign up again
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    users has email UNIQUE and a soft-delete marker deleted_at (NULL = active). Change the schema in solution.sql so that:
+      - an email may be reused once its previous owner is soft-deleted;
+      - two ACTIVE users still cannot share an email, including when someone is undeleted (deleted_at set back to NULL);
+      - the old rows are kept exactly as they are (ids, emails, names, deleted_at): no data may be lost or changed.
+
+    SQLite cannot drop an inline UNIQUE constraint from a column, so the table has to be rebuilt; a partial UNIQUE index is the idiomatic replacement.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, deleted_at TEXT);
+      INSERT INTO users WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 200)
+      SELECT n, 'person' || n || '@mail.test', 'Person ' || n, CASE WHEN n % 7 = 0 THEN datetime('2026-05-01', '+' || n || ' minutes') END FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- users exists (see schema.sql).
+    readonly: false
+  visible_tests:
+  - name: a deleted user's email can be reused
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person7@mail.test', 'Returning')")
+      assert scalar("SELECT COUNT(*) FROM users WHERE email = 'person7@mail.test'") == 2
+  - name: two active users still cannot share an email
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO users(email, name) VALUES ('person8@mail.test', 'Clash')")
+  hidden_tests:
+  - name: undeleting into a clash is refused
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person7@mail.test', 'Returning')")
+      assert raises("UPDATE users SET deleted_at = NULL WHERE id = 7")
+  - name: an email cannot be reused twice among active users
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person14@mail.test', 'Again')")
+      assert raises("INSERT INTO users(email, name) VALUES ('person14@mail.test', 'Third')")
+  - name: deleting the new owner frees the email again
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('person21@mail.test', 'A')")
+      db.execute("UPDATE users SET deleted_at = '2026-06-01' WHERE name = 'A'")
+      db.execute("INSERT INTO users(email, name) VALUES ('person21@mail.test', 'B')")
+  - name: no user was lost or altered
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, deleted_at TEXT);\nINSERT INTO users WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 200)\nSELECT n, 'person' || n || '@mail.test', 'Person ' || n, CASE WHEN n % 7 = 0 THEN datetime('2026-05-01', '+' || n || ' minutes') END FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = o.execute('SELECT id, email, name, deleted_at FROM users ORDER BY id').fetchall()
+      got = rows('SELECT id, email, name, deleted_at FROM users ORDER BY id')
+      assert got == want, len(got)
+  - name: the uniqueness is a partial unique index
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ix = [r for r in rows('PRAGMA index_list(users)') if r[2] == 1 and r[4] == 1]
+      assert ix, rows('PRAGMA index_list(users)')
+  - name: ids stay stable and new rows get new ids
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('fresh@mail.test', 'Fresh')")
+      assert scalar('SELECT MAX(id) FROM users') == 201
+  - name: emails are still required
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO users(email, name) VALUES (NULL, 'x')")
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE TABLE users_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, deleted_at TEXT);
+  INSERT INTO users_new SELECT id, email, name, deleted_at FROM users;
+  DROP TABLE users;
+  ALTER TABLE users_new RENAME TO users;
+  CREATE UNIQUE INDEX users_active_email ON users(email) WHERE deleted_at IS NULL;

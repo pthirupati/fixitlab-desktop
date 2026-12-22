@@ -1,0 +1,152 @@
+title: orders-api Release Blocked by a Failing PreSync Migration Hook
+slug: gitops-argocd-sync-hook-failed
+technology: gitops
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: devops
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: orders-api Release Blocked by a Failing PreSync Migration
+  Hook.
+
+
+  ENVIRONMENT: FixitLab''s GitOps console for the fixitlab/gitops-config repository, the Argo CD or Flux controllers
+  that watch it, and the Kubernetes cluster they reconcile. Git is the source of truth; the controllers apply what
+  is committed.
+
+
+  SYMPTOM: The 3.2.0 release of orders-api never rolled out: the latest Argo CD sync failed at the PreSync hook
+  db-migrate. The old version still runs. The new version cannot start on database schema 6.
+
+
+  OBJECTIVE: Repair the PreSync migration hook in Git so the 3.2.0 release rolls out with the schema migration applied,
+  without deleting or skipping the hook.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live state of the repository, the Argo
+  CD and Flux controllers and the cluster, and every constraint (nothing else weakened or removed) must hold. The
+  checklist updates as you work and each task can be checked on its own; no marker file is involved.
+
+
+  LIMITATIONS: A training model of GitHub Actions, a container registry, Kubernetes, Argo CD and Flux, not the real
+  services: only a subset of each exists, controller intervals are compressed, and nothing leaves the lab.'
+objectives:
+- Read the failed operation of the application to see which task failed and why
+- Fix the hook manifest in Git, keeping it a PreSync hook that runs the migration
+- Confirm the sync succeeds, the schema is migrated and orders-api runs 3.2.0
+initial_state: 'The 3.2.0 release of orders-api never rolled out: the latest Argo CD sync failed at the PreSync
+  hook db-migrate. The old version still runs. The new version cannot start on database schema 6.'
+hints:
+- order: 1
+  cost: 0
+  content: 'Open the application: the last operation says which task failed. The hook is not part of the resources
+    list because it runs around the sync.'
+- order: 2
+  cost: 10
+  content: Argo CD hooks are ordinary objects with an annotation. A PreSync hook that fails stops the whole sync,
+    so nothing after it is applied.
+- order: 3
+  cost: 25
+  content: The failure reason names something the hook's pod could not find. Compare it with what exists in the
+    orders namespace (Cluster tab).
+- order: 4
+  cost: 40
+  content: 'Look at the Job''s env: it reads a value from a Secret by name and key. Check that name against the
+    real Secret.'
+- order: 5
+  cost: 60
+  content: Correct the Secret name in apps/orders-api/migrate-job.yaml and commit. Auto-sync tries each new commit
+    once; do not delete the hook, change its annotation or remove its image.
+summary: Repair the PreSync migration hook in Git so the 3.2.0 release rolls out with the schema migration applied,
+  without deleting or skipping the hook.
+estimated_minutes: 25
+xp_reward: 160
+prerequisites:
+- Basic Kubernetes and Git literacy
+tags:
+- fix
+- hands-on
+- gitops
+- kubernetes
+- argocd
+- hooks
+- migrations
+linked_tutorial: argocd-gitops-zero-hero
+what_you_will_learn:
+- How Argo CD sync hooks and phases work
+- Reading a failed sync operation back to the task that failed
+- Why bypassing a migration hook breaks the release
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab GitOps practice cluster
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - kubectl
+  - argocd
+  - flux
+  - git
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: orders-api Release Blocked by a Failing PreSync Migration Hook
+  description: Repair the PreSync migration hook in Git so the 3.2.0 release rolls out with the schema migration
+    applied, without deleting or skipping the hook.
+  background: 'The 3.2.0 release of orders-api never rolled out: the latest Argo CD sync failed at the PreSync hook
+    db-migrate. The old version still runs. The new version cannot start on database schema 6.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The hook still cannot start, the latest sync of the current commit failed, orders-api is not
+      on 3.2.0 or the schema was not migrated, or the hook was removed or skipped.
+solution:
+  summary: Correct secretKeyRef.name to orders-db-credentials in apps/orders-api/migrate-job.yaml and commit to
+    main; Argo CD syncs the new commit, the hook migrates the schema to 7 and orders-api 3.2.0 rolls out.
+  files_changed: []
+  commands_run:
+  - Correct secretKeyRef.name to orders-db-credentials in apps/orders-api/migrate-job.yaml and commit to main; Argo
+    CD syncs the new commit, the hook migrates the schema to 7 and orders-api 3.2.0 rolls out.
+  reference_docs: gitops-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: hook-starts
+    command: '# task:hook-starts'
+    next_on: task_check
+    title: The db-migrate hook Job can start its pod
+    instruction: 'Read the failed operation of the application: which task failed and why? Compare names in the
+      Job''s env with the Secrets that exist in the orders namespace. Press Check this task when you are done; the
+      check reads the live state of the repository, pipeline and cluster.'
+    expected_output: The db-migrate hook Job can start its pod
+  - step: 2
+    task: sync-ok
+    command: '# task:sync-ok'
+    next_on: task_check
+    title: The latest sync of the current commit succeeded
+    instruction: 'Argo CD retries once per new commit when auto-sync is on: committing the fix starts a fresh sync.
+      Press Check this task when you are done; the check reads the live state of the repository, pipeline and cluster.'
+    expected_output: The latest sync of the current commit succeeded
+  - step: 3
+    task: release-live
+    command: '# task:release-live'
+    next_on: task_check
+    title: orders-api runs 3.2.0, is Healthy, and the database is at schema 7
+    instruction: The new version refuses to start on schema 6. The hook is what moves the schema. Press Check this
+      task when you are done; the check reads the live state of the repository, pipeline and cluster.
+    expected_output: orders-api runs 3.2.0, is Healthy, and the database is at schema 7
+limitations:
+- 'A training model of GitHub Actions, a container registry, Kubernetes, Argo CD and Flux, not the real services:
+  only a subset of each exists, controller intervals are compressed, and nothing leaves the lab.'

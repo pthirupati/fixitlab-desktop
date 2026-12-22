@@ -1,0 +1,157 @@
+title: Secret Baked Into an Image Layer
+slug: devsecops-secret-leaked-layer
+technology: devsecops-supplychain
+category: Harden
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: A team operating devsecops supplychain has raised a ticket for `Secret Baked Into
+  an Image Layer`. A customer-facing workflow is degraded and the on-call engineer (you) must diagnose
+  and resolve it. Business impact: reduced service reliability and blocked users until the underlying
+  state is repaired.
+
+  ENVIRONMENT: You are working in FixitLab''s offline FixitLab lab environment. The architecture is a
+  single lab-primary node exposing CLI and configuration files; treat it as the production host for this
+  incident. All tools run locally — no paid APIs or external cloud calls are required.
+
+  SYMPTOM / STARTING STATE: A secret scanner found an AWS access key embedded in an image layer of `reporting:5.4`:
+  an early Dockerfile step `COPY .env /app/` baked credentials into the image history, where they persist
+  even if a later layer deletes the file. The credential is exposed to anyone who pulls the image.
+
+  OBJECTIVE: The Dockerfile no longer copies secrets into any image layer; trivy secret scan of the rebuilt
+  image reports no embedded credential; The leaked credential is flagged for rotation (root cause fully
+  addressed). Acceptance criteria: the change is minimal and reversible, and success means `check.sh`
+  exits successfully.
+
+  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
+  already on the host. Make the smallest configuration change that moves the system toward the objective
+  (edit the relevant CLI and configuration files), changing one thing at a time. Check your work continuously
+  against the objective — success means `check.sh` exits successfully.
+
+  VERIFY: Re-run the same check the grader uses and confirm `check.sh` exits successfully. Capture the
+  before/after output as evidence. Success criteria: the objective''s healthy state holds on a repeat
+  check, not just once.
+
+  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
+  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
+  Never stack unverified changes.
+
+  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
+  marker files — the checker validates real system state.'
+objectives:
+- The Dockerfile no longer copies secrets into any image layer
+- trivy secret scan of the rebuilt image reports no embedded credential
+- The leaked credential is flagged for rotation (root cause fully addressed)
+initial_state: 'A secret scanner found an AWS access key embedded in an image layer of `reporting:5.4`:
+  an early Dockerfile step `COPY .env /app/` baked credentials into the image history, where they persist
+  even if a later layer deletes the file. The credential is exposed to anyone who pulls the image.'
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT — what to observe and why:
+
+    Do not touch anything yet. First observe the symptom: secret baked into an image layer is not behaving
+    as the scenario objectives require. This lab is about secret baked into an image layer — how secret
+    baked into an image layer behaves in a DevSecOps supply chain environment. Read the objectives and
+    the current state, and note precisely what looks wrong versus healthy before you form any theory.'
+- order: 2
+  cost: 10
+  content: 'APPROACH — the troubleshooting method:
+
+    Work from evidence, not guesses. For secret baked into an image layer problems the reliable method
+    is: (1) reproduce/observe the failure, (2) narrow from the whole system down to the one component
+    that owns the symptom, (3) change exactly one thing, (4) re-check. Fix the underlying misconfiguration
+    you identified (not just the noisy log line), changing one thing at a time.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — the diagnostic command(s):
+
+    Run `docker ps -a` and `docker logs <container>` for the failing container.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — isolate the subsystem:
+
+    1. `docker ps -a` — note Exited status and exit code.
+
+    2. `docker logs <name>` for the startup error.
+
+    3. Inspect the Dockerfile or `docker run` flags if the image is wrong.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
+
+    1. Fix image, port mapping, volume, or env configuration.
+
+    2. `docker start <name>` or re-run with corrected flags.
+
+    3. Confirm `bash check.sh` shows the container Up.
+
+    WHY: the checker validates the container is actually running.'
+summary: Diagnose and resolve secret baked into an image layer in the devsecops-supplychain lab
+  lab and verify the healthy end state
+estimated_minutes: 25
+xp_reward: 100
+prerequisites:
+- Basic container image and CI/CD literacy
+tags:
+- devsecops-supplychain
+- harden
+- hands-on
+- simulation
+linked_tutorial: devsecops-zero-hero
+what_you_will_learn:
+- The Dockerfile no longer copies secrets into any image layer
+- trivy secret scan of the rebuilt image reports no embedded credential
+- Understand image layer immutability, why deleting a file doesn't purge it from history, and injecting
+  secrets at runtime not build time
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab supply-chain security lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - trivy
+  - cosign
+  - syft
+  - falco
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Secret Baked Into an Image Layer
+  description: Restore healthy behavior for Secret Baked Into an Image Layer by reproducing the diagnosis
+    from the symptom, isolating the root cause with evidence, applying the smallest safe fix, and validating
+    the outcome with the checker.
+  background: 'This devsecops-supplychain lab teaches image layer immutability, why deleting a file doesn''t
+    purge it from history, and injecting secrets at runtime not build time through systematic troubleshooting:
+    observe, hypothesize, change, verify.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The scenario objective is not yet satisfied. Re-read hint tier 2, confirm the root
+      cause, and apply the documented remediation so /opt/fixitlab/academy/devsecops-secret-leaked-layer.conf
+      carries the FIXED-OK marker.
+solution:
+  summary: Copying the .env into the image writes the secret into an immutable layer; deleting it later
+    does not remove it from image history. Remediate by removing the secret from the build (use build
+    secrets / runtime env, add .env to .dockerignore) AND rebuilding so no layer carries the credential
+    — then the leaked key must be rotated.
+  files_changed: []
+  commands_run:
+  - trivy image --scanners secret reporting:5.4
+  - docker history reporting:5.4
+  - grep -rn 'COPY .env' Dockerfile
+  reference_docs: devsecops-supplychain-fundamentals
+is_active: false
+retired_reason: 'Template clone: graded by a planted marker file (grep FIXED-OK), which a learner can create without doing the task. Replaced by the graded sec-* / dso-* labs (apps/vmware_sim/secops_labs*.py); see docs/implementation-progress.md.'

@@ -1,0 +1,161 @@
+title: 'API gateway: CORS that reflects any Origin with credentials'
+slug: sec-cors-origin-reflect
+technology: security
+category: Fix
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: API gateway: CORS that reflects any Origin with credentials.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: The API echoes every Origin header back with Allow-Credentials: true, so any website a logged-in customer
+  visits can read their account data. Allow exactly the two trusted front-ends (full origin, scheme and port), never
+  reflect others or `null`, send Vary: Origin, answer preflights with explicit methods and headers, and let /public/*
+  be readable by anyone without credentials.
+
+
+  OBJECTIVE: Allow only the two trusted front-ends with credentials, send Vary: Origin, answer preflights explicitly
+  and keep public data open without credentials.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: Headers are plain dictionaries; browsers apply the CORS rules, here the headers are checked directly
+  against the Fetch specification''s rules for the common cases. Your files run in the same sandbox as the coding
+  labs (a container with no network in production, an rlimit-bounded subprocess in development); if it is unavailable
+  the check fails closed instead of passing. Like every coding lab, the hidden cases live in the harness file inside
+  that sandbox, so code that reads its own sandbox could see them: that is cheating, and the grading here is not
+  designed to stop it.'
+objectives:
+- Match the exact origin, scheme and port
+- Never reflect null or lookalike origins or combine * with credentials
+- 'Send Vary: Origin and explicit method and header lists'
+- Let /public/* be read by anyone without credentials
+initial_state: 'The API echoes every Origin header back with Allow-Credentials: true, so any website a logged-in
+  customer visits can read their account data. Allow exactly the two trusted front-ends (full origin, scheme and
+  port), never reflect others or `null`, send Vary: Origin, answer preflights with explicit methods and headers,
+  and let /public/* be readable by anyone without credentials.'
+hints:
+- order: 1
+  cost: 0
+  content: Run the public cases and read which origin was allowed that should not have been.
+- order: 2
+  cost: 10
+  content: Replace the reflect-everything branch with `if origin in TRUSTED:` using an exact string comparison.
+- order: 3
+  cost: 25
+  content: Suffix checks such as endswith('acme.test') accept evil-app.acme.test and https://app.acme.test.evil.example.
+- order: 4
+  cost: 40
+  content: Always set out['Vary'] = 'Origin'; for OPTIONS return Access-Control-Allow-Methods 'GET, POST, PUT, PATCH,
+    DELETE' and echo only allowed request headers.
+- order: 5
+  cost: 60
+  content: 'Handle path.startswith(''/public/'') first: Access-Control-Allow-Origin ''*'' and never Access-Control-Allow-Credentials.'
+summary: 'Allow only the two trusted front-ends with credentials, send Vary: Origin, answer preflights explicitly
+  and keep public data open without credentials.'
+estimated_minutes: 25
+xp_reward: 210
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- secure-coding
+- cors
+- owasp-a05
+- web
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- How credentialed CORS works
+- Why reflecting Origin is a vulnerability
+- Preflight requests and Vary
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'API gateway: CORS that reflects any Origin with credentials'
+  description: 'Allow only the two trusted front-ends with credentials, send Vary: Origin, answer preflights explicitly
+    and keep public data open without credentials.'
+  background: 'The API echoes every Origin header back with Allow-Credentials: true, so any website a logged-in
+    customer visits can read their account data. Allow exactly the two trusted front-ends (full origin, scheme and
+    port), never reflect others or `null`, send Vary: Origin, answer preflights with explicit methods and headers,
+    and let /public/* be readable by anyone without credentials.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: An untrusted origin can read credentialed responses, or a trusted origin, preflight or public
+      endpoint is broken.
+solution:
+  summary: 'Exact TRUSTED list with credentials, Vary: Origin, explicit preflight methods/headers, 403 for untrusted
+    preflights, * without credentials only under /public/.'
+  files_changed: []
+  commands_run:
+  - 'Exact TRUSTED list with credentials, Vary: Origin, explicit preflight methods/headers, 403 for untrusted preflights,
+    * without credentials only under /public/.'
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Only the exact trusted origins get Allow-Origin and credentials; lookalikes, http, other …
+    instruction: if origin in TRUSTED (exact string match, no endswith/startswith/in-substring) set ACAO to that
+      origin and ACAC to true. Press Check this task when you are done; the check runs your files against the lab's
+      hidden cases.
+    expected_output: Only the exact trusted origins get Allow-Origin and credentials; lookalikes, http, other ports
+      and null get nothing; no-Origin requests are unaffected
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: 'Vary: Origin is always present, and preflight answers list explicit methods and the reque…'
+    instruction: out['Vary'] = 'Origin'; for OPTIONS return Allow-Methods 'GET, POST, PUT, PATCH, DELETE' and echo
+      only headers from a fixed allow-list. Press Check this task when you are done; the check runs your files against
+      the lab's hidden cases.
+    expected_output: 'Vary: Origin is always present, and preflight answers list explicit methods and the requested
+      headers instead of *'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Untrusted and disallowed preflights get no allow headers, and /public/* answers * without…
+    instruction: Handle OPTIONS before the generic branch; for path.startswith('/public/') return ACAO '*' and never
+      ACAC. Press Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: Untrusted and disallowed preflights get no allow headers, and /public/* answers * without credentials
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- Headers are plain dictionaries; browsers apply the CORS rules, here the headers are checked directly against the
+  Fetch specification's rules for the common cases.
+- 'Your files run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded
+  subprocess in development); if it is unavailable the check fails closed instead of passing. Like every coding
+  lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox could see
+  them: that is cheating, and the grading here is not designed to stop it.'

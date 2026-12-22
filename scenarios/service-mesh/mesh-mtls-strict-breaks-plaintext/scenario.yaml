@@ -1,0 +1,171 @@
+title: mTLS STRICT Breaks the Legacy Batch Job
+slug: mesh-mtls-strict-breaks-plaintext
+technology: service-mesh
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: The nightly batch job in namespace legacy can no longer call orders after the mesh went STRICT:
+  curl says `Connection reset by peer`. Compliance forbids relaxing mTLS for shop (no PERMISSIVE anywhere). Get
+  the batch job calling orders while orders and payments stay STRICT.
+
+
+  ENVIRONMENT: FixitLab''s service-mesh console: Istio-style manifests you edit and apply, kubectl/istioctl/curl
+  equivalents and a deterministic model of sidecar and gateway routing, mTLS and authorization over a small shop
+  cluster.
+
+
+  SYMPTOM: The legacy batch job gets `Connection reset by peer` from orders.
+
+
+  OBJECTIVE: A non-mesh client is reset by a STRICT policy: enrol the client instead of relaxing mTLS.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl
+  analyze` codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.
+  Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature). Requests are sequences of synthetic probes with a reproducible weighted-choice
+  sequence; latencies are scripted numbers; load balancing is round-robin. Whether an undefined subset shows as
+  `NR` or `NC` in the access log depends on the Istio version; the lab uses `NR`.'
+objectives:
+- Understand why STRICT resets plaintext
+- Enrol the client in the mesh
+- Keep STRICT everywhere
+- Verify a non-mesh pod is still rejected
+initial_state: The legacy batch job gets `Connection reset by peer` from orders.
+hints:
+- order: 1
+  cost: 0
+  content: A STRICT workload accepts only mTLS; a client without a sidecar sends plaintext.
+- order: 2
+  cost: 10
+  content: '`kubectl get pods -n legacy` shows READY 1/1: no sidecar. `kubectl get ns --show-labels` shows how injection
+    is chosen.'
+- order: 3
+  cost: 25
+  content: Compliance forbids PERMISSIVE for shop; look for the way that keeps the policy and changes the client.
+- order: 4
+  cost: 40
+  content: Injection happens only when a pod is created, never later.
+- order: 5
+  cost: 60
+  content: Enable injection on the client's namespace and restart its deployment, then re-run the probes.
+summary: 'A non-mesh client is reset by a STRICT policy: enrol the client instead of relaxing mTLS.'
+estimated_minutes: 25
+xp_reward: 140
+prerequisites:
+- Basic Kubernetes networking literacy
+tags:
+- fix
+- hands-on
+- service-mesh
+- istio
+- kubernetes
+- mtls
+- peerauthentication
+- injection
+linked_tutorial: kubernetes-deep-zero-hero
+what_you_will_learn:
+- STRICT vs PERMISSIVE
+- Sidecar injection at pod creation
+- Fixing the client instead of the policy
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab service-mesh lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - kubectl
+  - istioctl
+  - linkerd
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: mTLS STRICT Breaks the Legacy Batch Job
+  description: 'A non-mesh client is reset by a STRICT policy: enrol the client instead of relaxing mTLS.'
+  background: The legacy batch job gets `Connection reset by peer` from orders.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The batch job still cannot reach orders, or mTLS was relaxed, or a non-mesh pod can reach payments.
+solution:
+  summary: Label namespace legacy istio-injection=enabled and `kubectl rollout restart deployment/batch-job -n legacy`.
+  files_changed: []
+  commands_run:
+  - Label namespace legacy istio-injection=enabled and `kubectl rollout restart deployment/batch-job -n legacy`.
+  reference_docs: istio-traffic-management
+consoles:
+- mesh
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: reach
+    command: '# task:reach'
+    next_on: task_check
+    title: The batch job reaches orders (HTTP 200)
+    instruction: Use `kubectl exec <pod> -n legacy -- curl http://orders.shop:8080/orders`. Press Check this task
+      when you are done; the check reads the live state of the environment.
+    expected_output: The batch job reaches orders (HTTP 200)
+  - step: 2
+    task: enrolled
+    command: '# task:enrolled'
+    next_on: task_check
+    title: The batch job runs with a sidecar (it has joined the mesh)
+    instruction: A client without a sidecar cannot speak mTLS; check READY with `kubectl get pods -n legacy`. Press
+      Check this task when you are done; the check reads the live state of the environment.
+    expected_output: The batch job runs with a sidecar (it has joined the mesh)
+  - step: 3
+    task: strict
+    command: '# task:strict'
+    next_on: task_check
+    title: orders and payments are still STRICT on every port
+    instruction: Look at `kubectl get peerauthentication -A`. Press Check this task when you are done; the check
+      reads the live state of the environment.
+    expected_output: orders and payments are still STRICT on every port
+  - step: 4
+    task: all
+    command: '# task:all'
+    next_on: task_check
+    title: 'Everything holds: batch job and in-mesh clients work, a non-mesh client is stil…'
+    instruction: Verify with the scratch/netcheck pod. Press Check this task when you are done; the check reads
+      the live state of the environment.
+    expected_output: 'Everything holds: batch job and in-mesh clients work, a non-mesh client is still rejected
+      by payments'
+limitations:
+- 'This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl analyze`
+  codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.'
+- 'Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature).'
+- Requests are sequences of synthetic probes with a reproducible weighted-choice sequence; latencies are scripted
+  numbers; load balancing is round-robin. Whether an undefined subset shows as `NR` or `NC` in the access log depends
+  on the Istio version; the lab uses `NR`.
+scenario_type: fix

@@ -1,0 +1,165 @@
+title: 'web01: a default-deny firewall that covers IPv4 and IPv6 and exposes exactly the services'
+slug: sec-firewall-default-deny-ipv6
+technology: security
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 2400
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: web01: a default-deny firewall that covers IPv4 and IPv6 and exposes exactly the services.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: A scan from the internet reached SSH, PostgreSQL, Redis and node_exporter on web01: the ruleset accepts
+  everything by policy, trusts all of 10.0.0.0/8 and a whole high-port range, and rules.v6 does not exist in practice.
+  Write the persistent rulesets to POLICY.md: default deny, stateful basics, exact service exposure and IPv6 parity,
+  without breaking replies, ping or IPv6 neighbour discovery.
+
+
+  OBJECTIVE: Write persistent iptables rulesets for IPv4 and IPv6 that default to deny, expose exactly the documented
+  services, keep replies, ping and IPv6 neighbour discovery working, and log drops.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: An iptables-restore evaluator for the filter table: -p, -s, -d, -i, --dport/--dports/multiport, conntrack/state,
+  --icmp-type, -m limit, user chains with RETURN and the LOG, ACCEPT, DROP, REJECT targets; first matching rule
+  decides, then the chain policy. The files are graded as persisted (what netfilter-persistent loads at boot); nothing
+  is loaded into a kernel, there is no conntrack table and rate limits are not played out over time.'
+objectives:
+- Set INPUT and FORWARD to DROP in both rule files
+- Accept established and loopback traffic and drop INVALID packets before any accept
+- Open 80/443, SSH, PostgreSQL and node_exporter only to their sources and remove broad allows
+- Give IPv6 the same policy including ICMPv6, and log drops with a rate limit
+initial_state: 'A scan from the internet reached SSH, PostgreSQL, Redis and node_exporter on web01: the ruleset
+  accepts everything by policy, trusts all of 10.0.0.0/8 and a whole high-port range, and rules.v6 does not exist
+  in practice. Write the persistent rulesets to POLICY.md: default deny, stateful basics, exact service exposure
+  and IPv6 parity, without breaking replies, ping or IPv6 neighbour discovery.'
+hints:
+- order: 1
+  cost: 0
+  content: 'Run `fw-matrix`: every probe packet is listed with the verdict you get and the one the policy wants.'
+- order: 2
+  cost: 10
+  content: 'Change :INPUT ACCEPT to :INPUT DROP and :FORWARD to DROP, then add the stateful rules first: -m conntrack
+    --ctstate INVALID -j DROP, then --ctstate ESTABLISHED,RELATED -j ACCEPT, then -i lo -j ACCEPT.'
+- order: 3
+  cost: 25
+  content: 'Delete `-A INPUT -s 10.0.0.0/8 -j ACCEPT` and `--dport 1024:65535`: they open Redis and everything else.
+    SSH becomes -s 10.0.0.0/8 -p tcp --dport 22.'
+- order: 4
+  cost: 40
+  content: -p tcp -m multiport --dports 80,443; -s 10.20.0.0/16 -p tcp --dport 5432; -s 10.30.0.5 -p tcp --dport
+    9100; -p icmp --icmp-type echo-request.
+- order: 5
+  cost: 60
+  content: 'rules.v6 needs the same defaults plus -p ipv6-icmp -j ACCEPT (neighbour discovery), SSH from fd00::/8,
+    and the last INPUT rule in both files: -m limit --limit 5/min -j LOG --log-prefix "fw-drop: ".'
+summary: Write persistent iptables rulesets for IPv4 and IPv6 that default to deny, expose exactly the documented
+  services, keep replies, ping and IPv6 neighbour discovery working, and log drops.
+estimated_minutes: 40
+xp_reward: 300
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- hardening
+- firewall
+- iptables
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- Default deny and the order of stateful rules
+- Why IPv6 needs its own ruleset and ICMPv6
+- Scoping a service to its legitimate sources
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'web01: a default-deny firewall that covers IPv4 and IPv6 and exposes exactly the services'
+  description: Write persistent iptables rulesets for IPv4 and IPv6 that default to deny, expose exactly the documented
+    services, keep replies, ping and IPv6 neighbour discovery working, and log drops.
+  background: 'A scan from the internet reached SSH, PostgreSQL, Redis and node_exporter on web01: the ruleset accepts
+    everything by policy, trusts all of 10.0.0.0/8 and a whole high-port range, and rules.v6 does not exist in practice.
+    Write the persistent rulesets to POLICY.md: default deny, stateful basics, exact service exposure and IPv6 parity,
+    without breaking replies, ping or IPv6 neighbour discovery.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A probe packet gets the wrong verdict, IPv6 is not covered, or defaults and logging are missing.
+solution:
+  summary: INPUT/FORWARD DROP in rules.v4 and rules.v6; INVALID drop, ESTABLISHED,RELATED accept, -i lo; SSH from
+    10.0.0.0/8 (fd00::/8 on IPv6), multiport 80,443, PostgreSQL from 10.20.0.0/16, node_exporter from 10.30.0.5,
+    -p ipv6-icmp accept, last rule -m limit --limit 5/min -j LOG.
+  files_changed: []
+  commands_run:
+  - INPUT/FORWARD DROP in rules.v4 and rules.v6; INVALID drop, ESTABLISHED,RELATED accept, -i lo; SSH from 10.0.0.0/8
+    (fd00::/8 on IPv6), multiport 80,443, PostgreSQL from 10.20.0.0/16, node_exporter from 10.30.0.5, -p ipv6-icmp
+    accept, last rule -m limit --limit 5/min -j LOG.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: INPUT and FORWARD default to DROP; established replies, loopback and ping work; INVALID p…
+    instruction: :INPUT DROP / :FORWARD DROP; -A INPUT -m conntrack --ctstate INVALID -j DROP; -A INPUT -m conntrack
+      --ctstate ESTABLISHED,RELATED -j ACCEPT; -A INPUT -i lo -j ACCEPT; -A INPUT -p icmp --icmp-type echo-request
+      -j ACCEPT; -A INPUT -s 10.0.0.0/8 -p tcp --dport 22 -j ACCEPT Press Check this task when you are done; the
+      check runs your files against the lab's hidden cases.
+    expected_output: INPUT and FORWARD default to DROP; established replies, loopback and ping work; INVALID packets
+      and SSH from the internet are dropped; SSH from 10.0.0.0/8 works
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: 80 and 443 are open to everyone, PostgreSQL only to 10.20.0.0/16, node_exporter only to 1…
+    instruction: -A INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT; -A INPUT -s 10.20.0.0/16 -p tcp --dport
+      5432 -j ACCEPT; -A INPUT -s 10.30.0.5 -p tcp --dport 9100 -j ACCEPT; delete the 10.0.0.0/8 and 1024:65535
+      accept rules. Press Check this task when you are done; the check runs your files against the lab's hidden
+      cases.
+    expected_output: 80 and 443 are open to everyone, PostgreSQL only to 10.20.0.0/16, node_exporter only to 10.30.0.5,
+      Redis to nobody, and no broad allow remains
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: rules.v6 mirrors the policy (DROP defaults, web open, SSH only from fd00::/8, neighbour d…
+    instruction: 'ip6tables: -A INPUT -p ipv6-icmp -j ACCEPT (neighbour discovery needs it), -A INPUT -s fd00::/8
+      -p tcp --dport 22 -j ACCEPT; last rule -A INPUT -m limit --limit 5/min -j LOG --log-prefix "fw-drop: " Press
+      Check this task when you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: rules.v6 mirrors the policy (DROP defaults, web open, SSH only from fd00::/8, neighbour discovery
+      and echo accepted) and both files log drops with a rate limit
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- 'An iptables-restore evaluator for the filter table: -p, -s, -d, -i, --dport/--dports/multiport, conntrack/state,
+  --icmp-type, -m limit, user chains with RETURN and the LOG, ACCEPT, DROP, REJECT targets; first matching rule
+  decides, then the chain policy.'
+- The files are graded as persisted (what netfilter-persistent loads at boot); nothing is loaded into a kernel,
+  there is no conntrack table and rate limits are not played out over time.

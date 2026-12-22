@@ -1,0 +1,165 @@
+title: Partition GPU 0 With MIG for the Inference Team
+slug: gn-mig-partition
+technology: gpu
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: Partition GPU 0 With MIG for the Inference Team.
+
+
+  ENVIRONMENT: A GPU server you reach through the lab terminal (typed commands, real command grammar) and a Files
+  tab for its configuration files: gpu-node-07, Ubuntu 22.04, NVIDIA data-centre GPUs, Docker, containerd and a
+  single-node Kubernetes. A live checklist shows each task as the node reaches that state.
+
+
+  SYMPTOM: The inference team needs GPU 0 split into three MIG instances: one 3g.40gb and two 2g.20gb. GPUs 1-3
+  run production training. A re-indexing job and the monitoring daemons currently hold GPU 0.
+
+
+  OBJECTIVE: Enable MIG on GPU 0 of an A100 80GB node and create one 3g.40gb and two 2g.20gb instances without touching
+  the production GPUs.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live state of the node and every constraint
+  (production workloads untouched, existing settings kept, nothing hidden) must hold. The checklist updates as you
+  work and each task can be checked on its own; nothing is checked by a marker file, and one-command shortcuts that
+  skip the diagnosis fail a constraint.
+
+
+  LIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure
+  is computed by a small deterministic model from the node state, never measured; do not use these numbers to size
+  or tune real hardware. Profile IDs and slice counts are those of an A100-SXM4-80GB from NVIDIA''s MIG user guide;
+  GPU-instance placement rules are simplified to slice accounting. Error wording for failed instance creation is
+  modelled, not copied from a real driver.'
+initial_state: 'The inference team needs GPU 0 split into three MIG instances: one 3g.40gb and two 2g.20gb. GPUs
+  1-3 run production training. A re-indexing job and the monitoring daemons currently hold GPU 0.'
+objectives:
+- List the available profiles and what holds GPU 0
+- Enable MIG mode on GPU 0 only
+- Create the requested instances with compute instances
+- Restart the daemons and list the MIG devices
+hints:
+- order: 1
+  cost: 0
+  content: nvidia-smi mig -lgip lists profile IDs. fuser -v /dev/nvidia0 shows who has GPU 0 open.
+- order: 2
+  cost: 10
+  content: Enabling MIG needs the GPU free of clients. A held GPU leaves the mode pending until it is reset.
+- order: 3
+  cost: 25
+  content: Stop the re-indexing job and the daemons holding GPU 0 (persistenced, DCGM, the exporter), then enable
+    MIG on GPU 0 with -i 0.
+- order: 4
+  cost: 40
+  content: 'Instances are created from profile IDs; -C also creates the compute instance. Slices: the GPU has 7
+    compute and 8 memory slices to share.'
+- order: 5
+  cost: 60
+  content: nvidia-smi mig -i 0 -cgi 9,14,14 -C; start the daemons again; nvidia-smi -L should list three MIG devices
+    under GPU 0.
+summary: Enable MIG on GPU 0 of an A100 80GB node and create one 3g.40gb and two 2g.20gb instances without touching
+  the production GPUs.
+estimated_minutes: 30
+xp_reward: 220
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- gpu
+- nvidia
+- mig
+- partitioning
+linked_tutorial: gpu-nvidia-zero-hero
+what_you_will_learn:
+- MIG profiles, slices and instances
+- Why a held GPU leaves MIG pending
+- Enabling MIG without disturbing other GPUs
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Partition GPU 0 With MIG for the Inference Team
+  description: Enable MIG on GPU 0 of an A100 80GB node and create one 3g.40gb and two 2g.20gb instances without
+    touching the production GPUs.
+  background: 'The inference team needs GPU 0 split into three MIG instances: one 3g.40gb and two 2g.20gb. GPUs
+    1-3 run production training. A re-indexing job and the monitoring daemons currently hold GPU 0.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: MIG is not active on GPU 0, the layout is not 3g.40gb + 2x 2g.20gb, daemons are down, or another
+      GPU was touched.
+solution:
+  summary: nvidia-smi mig -lgip; stop the job and daemons; nvidia-smi -i 0 -mig 1; nvidia-smi mig -i 0 -cgi 9,14,14
+    -C; start the daemons; nvidia-smi -L.
+  files_changed: []
+  commands_run:
+  - nvidia-smi mig -lgip; stop the job and daemons; nvidia-smi -i 0 -mig 1; nvidia-smi mig -i 0 -cgi 9,14,14 -C;
+    start the daemons; nvidia-smi -L.
+  reference_docs: gpu-fundamentals
+consoles:
+- gpu
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: List the available profiles and what holds GPU 0
+    instruction: nvidia-smi mig -lgip; fuser -v /dev/nvidia0. Press Check this task when you are done; the check
+      reads the live state of the node.
+    expected_output: List the available profiles and what holds GPU 0
+  - step: 2
+    task: enable
+    command: '# task:enable'
+    next_on: task_check
+    title: Enable MIG mode on GPU 0 only
+    instruction: Stop the embedding job and the daemons holding GPU 0, then nvidia-smi -i 0 -mig 1 (and -r -i 0
+      if it shows pending). Press Check this task when you are done; the check reads the live state of the node.
+    expected_output: Enable MIG mode on GPU 0 only
+  - step: 3
+    task: layout
+    command: '# task:layout'
+    next_on: task_check
+    title: Create 3g.40gb + 2g.20gb + 2g.20gb with compute instances
+    instruction: nvidia-smi mig -i 0 -cgi 9,14,14 -C (profile IDs from -lgip). Press Check this task when you are
+      done; the check reads the live state of the node.
+    expected_output: Create 3g.40gb + 2g.20gb + 2g.20gb with compute instances
+  - step: 4
+    task: restore
+    command: '# task:restore'
+    next_on: task_check
+    title: Restart the GPU daemons and list the MIG devices
+    instruction: systemctl start nvidia-persistenced nvidia-dcgm dcgm-exporter; nvidia-smi -L. Press Check this
+      task when you are done; the check reads the live state of the node.
+    expected_output: Restart the GPU daemons and list the MIG devices
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- Profile IDs and slice counts are those of an A100-SXM4-80GB from NVIDIA's MIG user guide; GPU-instance placement
+  rules are simplified to slice accounting.
+- Error wording for failed instance creation is modelled, not copied from a real driver.

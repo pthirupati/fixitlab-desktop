@@ -1,0 +1,154 @@
+title: Deploy Job Cannot Assume the AWS Role Through OIDC
+slug: devops-ci-pipeline-oidc-token
+technology: devops
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: devops
+time_limit: 1500
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: Deploy Job Cannot Assume the AWS Role Through OIDC.
+
+
+  ENVIRONMENT: FixitLab''s CI/CD console for the fixitlab/app repository: the Code tab (files, branches, commits),
+  Actions (workflow runs and job logs), Settings (secrets, environments, branch protection), a container registry
+  and the production Kubernetes cluster. Every push runs the workflows in the repository.
+
+
+  SYMPTOM: The deploy job fails when it tries to assume the AWS role with GitHub''s OIDC token. The workflow sets
+  `permissions: contents: read` at the top level, and the role''s trust policy was written when deploys ran from
+  the main branch.
+
+
+  OBJECTIVE: Repair both sides of the OIDC trust, GitHub''s token permission and the role''s trust policy, following
+  least privilege: only the deploy job, only the production environment.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live state of the repository, the workflow
+  runs, the settings and the cluster, and every constraint (nothing else weakened or removed) must hold. The checklist
+  updates as you work and each task can be checked on its own; no marker file is involved.
+
+
+  LIMITATIONS: A training model of GitHub Actions, a container registry, Kubernetes, Argo CD and Flux, not the real
+  services: only a subset of each exists, controller intervals are compressed, and nothing leaves the lab.'
+initial_state: 'The deploy job fails when it tries to assume the AWS role with GitHub''s OIDC token. The workflow
+  sets `permissions: contents: read` at the top level, and the role''s trust policy was written when deploys ran
+  from the main branch.'
+objectives:
+- Give only the deploy job the permission to request an OIDC token, without losing the ability to read the repository
+- Change the role's trust policy to accept the subject a production-environment job presents, and nothing broader
+- Confirm the deploy run assumes the role and syncs the site
+hints:
+- order: 1
+  cost: 0
+  content: Read the error of the AWS step in the failed run. It names a GitHub permission.
+- order: 2
+  cost: 10
+  content: 'A job can request an OIDC token only with `id-token: write`. Think about where to put it so that the
+    test job does not get it.'
+- order: 3
+  cost: 25
+  content: A `permissions:` block sets every permission it does not list to none. After you add one, check that
+    checkout still works.
+- order: 4
+  cost: 40
+  content: 'The second error comes from AWS. Compare the subject in the message with the trust policy in the IAM
+    tab: a job that names an environment presents an environment subject.'
+- order: 5
+  cost: 60
+  content: 'Add `permissions: {contents: read, id-token: write}` to the deploy job, and set the role''s trust to
+    repo:fixitlab/app:environment:production exactly. Avoid wildcards that also match pull requests.'
+summary: 'Repair both sides of the OIDC trust, GitHub''s token permission and the role''s trust policy, following
+  least privilege: only the deploy job, only the production environment.'
+estimated_minutes: 25
+xp_reward: 170
+prerequisites:
+- Basic devops literacy
+tags:
+- fix
+- hands-on
+- devops
+- ci-cd
+- github-actions
+- oidc
+- permissions
+- aws
+linked_tutorial: devops-engineering-zero-hero
+what_you_will_learn:
+- How a permissions block replaces defaults
+- The subject claim of GitHub OIDC tokens for branches, environments and pull requests
+- Writing a least-privilege trust policy
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab CI/CD lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - devops
+  - journalctl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Deploy Job Cannot Assume the AWS Role Through OIDC
+  description: 'Repair both sides of the OIDC trust, GitHub''s token permission and the role''s trust policy, following
+    least privilege: only the deploy job, only the production environment.'
+  background: 'The deploy job fails when it tries to assume the AWS role with GitHub''s OIDC token. The workflow
+    sets `permissions: contents: read` at the top level, and the role''s trust policy was written when deploys ran
+    from the main branch.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The deploy job cannot request an OIDC token or cannot read the repository, the role does not
+      trust the production environment's subject or trusts too much, or the deploy run is red.
+solution:
+  summary: 'Under the deploy job add permissions (contents: read, id-token: write), update the role''s trusted subject
+    to repo:fixitlab/app:environment:production, and re-run the deploy workflow.'
+  files_changed: []
+  commands_run:
+  - 'Under the deploy job add permissions (contents: read, id-token: write), update the role''s trusted subject
+    to repo:fixitlab/app:environment:production, and re-run the deploy workflow.'
+  reference_docs: devops-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: token-permission
+    command: '# task:token-permission'
+    next_on: task_check
+    title: The deploy job may request an OIDC token and still read the repository
+    instruction: 'Read the error of the AWS step. A job asks GitHub for an OIDC token only with `id-token: write`;
+      note what a `permissions:` block does to every permission it does not list. Press Check this task when you
+      are done; the check reads the live state of the repository, pipeline and cluster.'
+    expected_output: The deploy job may request an OIDC token and still read the repository
+  - step: 2
+    task: role-trust
+    command: '# task:role-trust'
+    next_on: task_check
+    title: The role's trust policy accepts the subject a production-environment job presen…
+    instruction: After the first fix the error changes. A job that names an environment presents `repo:<owner>/<repo>:environment:<name>`,
+      not the branch subject. Edit the role in the IAM tab. Press Check this task when you are done; the check reads
+      the live state of the repository, pipeline and cluster.
+    expected_output: The role's trust policy accepts the subject a production-environment job presents
+  - step: 3
+    task: deploy-green
+    command: '# task:deploy-green'
+    next_on: task_check
+    title: The deploy run on the current commit is green
+    instruction: Commit your workflow change to main; the run assumes the role and syncs the site. Press Check this
+      task when you are done; the check reads the live state of the repository, pipeline and cluster.
+    expected_output: The deploy run on the current commit is green
+limitations:
+- 'A training model of GitHub Actions, a container registry, Kubernetes, Argo CD and Flux, not the real services:
+  only a subset of each exists, controller intervals are compressed, and nothing leaves the lab.'
+scenario_type: fix

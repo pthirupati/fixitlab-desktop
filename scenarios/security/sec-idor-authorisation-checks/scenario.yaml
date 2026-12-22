@@ -1,0 +1,155 @@
+title: 'Invoice API: object-level authorisation (IDOR) and mass assignment'
+slug: sec-idor-authorisation-checks
+technology: security
+category: Fix
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Invoice API: object-level authorisation (IDOR) and mass assignment.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: Any signed-in user can fetch, list, delete and edit anyone''s invoices and profiles, promote themselves
+  with an extra ''role'' field, and run the admin export. Enforce ownership and role checks in the handlers, answer
+  ''not yours'' and ''does not exist'' identically, and allow only the profile fields users may change.
+
+
+  OBJECTIVE: Add ownership and role checks to an invoice API, hide whether an object exists, and stop mass assignment.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: Authentication is assumed: current_user is already the verified identity. Session handling and CSRF
+  are separate labs. Using a hard-to-guess id (UUID) reduces enumeration but is not authorisation; the checks here
+  do not depend on ids being guessable. Your files run in the same sandbox as the coding labs (a container with
+  no network in production, an rlimit-bounded subprocess in development); if it is unavailable the check fails closed
+  instead of passing. Like every coding lab, the hidden cases live in the harness file inside that sandbox, so code
+  that reads its own sandbox could see them: that is cheating, and the grading here is not designed to stop it.'
+objectives:
+- Check object ownership (or admin) on read and delete
+- Filter list results by owner
+- Answer foreign and missing ids identically
+- Allow-list updatable profile fields and gate the admin export
+initial_state: Any signed-in user can fetch, list, delete and edit anyone's invoices and profiles, promote themselves
+  with an extra 'role' field, and run the admin export. Enforce ownership and role checks in the handlers, answer
+  'not yours' and 'does not exist' identically, and allow only the profile fields users may change.
+hints:
+- order: 1
+  cost: 0
+  content: 'Run the public tests: the first failure is one user reading another''s invoice.'
+- order: 2
+  cost: 10
+  content: Look up the object and compare its owner with current_user['id'] unless the role is admin; refuse a missing
+    current_user.
+- order: 3
+  cost: 25
+  content: Raise the same exception for 'not yours' and 'does not exist' so ids cannot be enumerated.
+- order: 4
+  cost: 40
+  content: update(fields) copies whatever the caller sends, including role and id. Copy only an allow-list (email,
+    display_name).
+- order: 5
+  cost: 60
+  content: Check the role inside export_all_invoices itself; do not rely on the route that calls it.
+summary: Add ownership and role checks to an invoice API, hide whether an object exists, and stop mass assignment.
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- secure-coding
+- idor
+- authorization
+- owasp-a01
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- Object-level authorisation
+- Existence oracles
+- Mass assignment
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Invoice API: object-level authorisation (IDOR) and mass assignment'
+  description: Add ownership and role checks to an invoice API, hide whether an object exists, and stop mass assignment.
+  background: Any signed-in user can fetch, list, delete and edit anyone's invoices and profiles, promote themselves
+    with an extra 'role' field, and run the admin export. Enforce ownership and role checks in the handlers, answer
+    'not yours' and 'does not exist' identically, and allow only the profile fields users may change.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A user can read, delete or edit another user's data, promote themselves, enumerate ids, or a
+      legitimate owner/admin action fails.
+solution:
+  summary: Owner/admin checks with a uniform not-found, allow-listed profile fields, role check in the export.
+  files_changed: []
+  commands_run:
+  - Owner/admin checks with a uniform not-found, allow-listed profile fields, role check in the export.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Reading is limited to the owner (or an admin); the list is filtered; anonymous callers ge…
+    instruction: Look the object up, compare invoice['owner'] to current_user['id'] unless role == 'admin'; refuse
+      current_user None. Press Check this task when you are done; the check runs your files against the lab's hidden
+      cases.
+    expected_output: Reading is limited to the owner (or an admin); the list is filtered; anonymous callers get
+      nothing
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Deleting needs ownership too, and foreign and missing ids give the same answer
+    instruction: Raise the same exception (for example LookupError('not found')) for 'not yours' and 'does not exist'.
+      Press Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: Deleting needs ownership too, and foreign and missing ids give the same answer
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Profile edits are limited to the caller (or an admin) and to email/display_name; the expo…
+    instruction: Allow-list the fields you copy (never update(fields) blindly) and check the role in export_all_invoices.
+      Press Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: Profile edits are limited to the caller (or an admin) and to email/display_name; the export
+      is admin-only
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- 'Authentication is assumed: current_user is already the verified identity. Session handling and CSRF are separate
+  labs.'
+- Using a hard-to-guess id (UUID) reduces enumeration but is not authorisation; the checks here do not depend on
+  ids being guessable.
+- 'Your files run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded
+  subprocess in development); if it is unavailable the check fails closed instead of passing. Like every coding
+  lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox could see
+  them: that is cheating, and the grading here is not designed to stop it.'

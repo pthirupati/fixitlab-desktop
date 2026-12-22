@@ -1,0 +1,164 @@
+title: 'Bundle import: zip-slip, tar links and archive bombs'
+slug: sec-archive-extract-zipslip
+technology: security
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Bundle import: zip-slip, tar links and archive bombs.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: Customers upload .zip and .tar.gz bundles. A crafted archive wrote files outside the working directory
+  (../ names, absolute paths, Windows separators, a symlink followed by a file written through it), and a 30 KB
+  zip expanded to gigabytes. Contain every member to the destination, refuse links that leave it, and enforce 10
+  MiB total and 200 entries BEFORE writing, while normal bundles still import.
+
+
+  OBJECTIVE: Contain zip and tar members to the destination, refuse links that escape it and enforce size and entry
+  limits before anything is written.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: Archives are built in memory and extracted under a temporary directory; links are real symlinks inside
+  that directory. Declared sizes in a malicious header can lie: a production importer also counts bytes actually
+  written. Your files run in the same sandbox as the coding labs (a container with no network in production, an
+  rlimit-bounded subprocess in development); if it is unavailable the check fails closed instead of passing. Like
+  every coding lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox
+  could see them: that is cheating, and the grading here is not designed to stop it.'
+objectives:
+- Resolve each member path against the real destination
+- Refuse symlinks and hard links that leave the destination
+- Handle absolute, drive-letter and backslash names
+- Enforce 10 MiB and 200 entries before extraction
+initial_state: Customers upload .zip and .tar.gz bundles. A crafted archive wrote files outside the working directory
+  (../ names, absolute paths, Windows separators, a symlink followed by a file written through it), and a 30 KB
+  zip expanded to gigabytes. Contain every member to the destination, refuse links that leave it, and enforce 10
+  MiB total and 200 entries BEFORE writing, while normal bundles still import.
+hints:
+- order: 1
+  cost: 0
+  content: 'Run the public cases: files appear outside the destination; note which member names did it.'
+- order: 2
+  cost: 10
+  content: os.path.realpath(os.path.join(dest, name.replace('\\', '/'))) must start with realpath(dest) + os.sep.
+- order: 3
+  cost: 25
+  content: Reject names that start with '/' or whose first segment contains ':' before joining.
+- order: 4
+  cost: 40
+  content: For tarballs, tf.extractall(dest, filter='data') blocks traversal and unsafe links; or inspect m.issym()/m.islnk()
+    yourself.
+- order: 5
+  cost: 60
+  content: Sum info.file_size (or m.size) and count entries first; raise ValueError when the total exceeds 10 *
+    1024 * 1024 or the count exceeds 200.
+summary: Contain zip and tar members to the destination, refuse links that escape it and enforce size and entry
+  limits before anything is written.
+estimated_minutes: 35
+xp_reward: 270
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- secure-coding
+- zip-slip
+- archives
+- owasp-a01
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- Path containment with realpath
+- Archive links as an escape route
+- Decompression bombs
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Bundle import: zip-slip, tar links and archive bombs'
+  description: Contain zip and tar members to the destination, refuse links that escape it and enforce size and
+    entry limits before anything is written.
+  background: Customers upload .zip and .tar.gz bundles. A crafted archive wrote files outside the working directory
+    (../ names, absolute paths, Windows separators, a symlink followed by a file written through it), and a 30 KB
+    zip expanded to gigabytes. Contain every member to the destination, refuse links that leave it, and enforce
+    10 MiB total and 200 entries BEFORE writing, while normal bundles still import.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A file is written outside the destination, a link escapes, a bomb expands, or a normal bundle
+      no longer imports.
+solution:
+  summary: realpath containment for every member, rejection of links and special files (or filter='data'), and header-based
+    size and count limits checked before writing.
+  files_changed: []
+  commands_run:
+  - realpath containment for every member, rejection of links and special files (or filter='data'), and header-based
+    size and count limits checked before writing.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: No zip member can be written outside the destination (../, absolute, drive and backslash …
+    instruction: Resolve os.path.realpath(os.path.join(dest, name.replace('\\', '/'))) and require it to start with
+      realpath(dest) + os.sep; reject (ValueError) otherwise. Press Check this task when you are done; the check
+      runs your files against the lab's hidden cases.
+    expected_output: No zip member can be written outside the destination (../, absolute, drive and backslash names)
+      and normal zips still extract
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Tar members cannot escape through ../, absolute names, symlinks or hard links; normal tar…
+    instruction: tf.extractall(dest, filter='data') blocks all of these; or check every member yourself (name, linkname
+      resolved against dest) and extract only regular files and directories. Press Check this task when you are
+      done; the check runs your files against the lab's hidden cases.
+    expected_output: Tar members cannot escape through ../, absolute names, symlinks or hard links; normal tarballs
+      still extract
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: At most 10 MiB total and 200 entries, checked from the headers before anything is written…
+    instruction: Sum info.file_size / m.size over the members first and raise ValueError before extracting; also
+      count entries. Press Check this task when you are done; the check runs your files against the lab's hidden
+      cases.
+    expected_output: At most 10 MiB total and 200 entries, checked from the headers before anything is written,
+      for both formats; just-under-limit bundles import
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- 'Archives are built in memory and extracted under a temporary directory; links are real symlinks inside that directory.
+  Declared sizes in a malicious header can lie: a production importer also counts bytes actually written.'
+- 'Your files run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded
+  subprocess in development); if it is unavailable the check fails closed instead of passing. Like every coding
+  lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox could see
+  them: that is cheating, and the grading here is not designed to stop it.'

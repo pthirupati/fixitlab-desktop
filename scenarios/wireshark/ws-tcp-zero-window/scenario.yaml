@@ -1,0 +1,166 @@
+title: 'Zero window: who is the bottleneck?'
+slug: ws-tcp-zero-window
+technology: wireshark
+category: Fix
+description: 'CONTEXT: A nightly backup from client-15 to a NAS keeps stalling for seconds at a time while the network
+  graphs are clean. The capture was taken on the client. Use TCP analysis to find the stall, name the host that
+  closed its window, measure how long the transfer was frozen, and say what that means.
+
+
+  ENVIRONMENT: FixitLab''s Wireshark console on a synthetic, deterministic capture: packet list, capture and display
+  filters, packet details, Follow TCP Stream, Statistics (Conversations, I/O Graph, Expert Information) and a Findings
+  panel.
+
+
+  SYMPTOM: A backup to a NAS stalls for seconds at a time while network graphs stay clean. The capture is from the
+  sending client.
+
+
+  OBJECTIVE: Find a transfer frozen by a zero receive window, name the host that closed it, measure the stall and
+  explain the cause.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live session state AND every finding you record
+  must match what the capture shows. A filter alone does not pass a task; a wrong conclusion fails it. The checklist
+  updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+difficulty: medium
+lab_mode: simulation
+simulation_type: wireshark
+coding_mode: false
+jira_priority: High
+time_limit: 1200
+max_score: 100
+is_free: false
+dual_terminal: false
+objectives:
+- Isolate zero-window and window-update frames
+- Isolate the stalled stream
+- Identify the host that advertised the zero window
+- Measure the stall and state its cause
+initial_state: A backup to a NAS stalls for seconds at a time while network graphs stay clean. The capture is from
+  the sending client.
+hints:
+- order: 1
+  cost: 0
+  content: TCP flow control is advertised in every ACK; Wireshark flags the extreme case.
+- order: 2
+  cost: 10
+  content: 'There are two related analysis fields: one for the window closing, one for it reopening.'
+- order: 3
+  cost: 25
+  content: The sender of a ZeroWindow frame is the host whose buffer is full, not the host that is waiting.
+- order: 4
+  cost: 40
+  content: Use the frame times (frame.time_relative) of the first zero-window frame and the next window update.
+- order: 5
+  cost: 60
+  content: No packet was lost here. A receiver that stops reading its socket advertises a smaller and smaller window;
+    ask which end that describes.
+summary: Find a transfer frozen by a zero receive window, name the host that closed it, measure the stall and explain
+  the cause.
+estimated_minutes: 20
+xp_reward: 120
+prerequisites:
+- Basic wireshark literacy
+tags:
+- fix
+- hands-on
+- wireshark
+- packet-analysis
+- tcp
+- flow-control
+linked_tutorial: wireshark-zero-hero
+what_you_will_learn:
+- TCP receive window and flow control
+- Window updates
+- Telling application back-pressure from network loss
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab capture lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - systemctl
+  - wireshark
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Zero window: who is the bottleneck?'
+  description: Find a transfer frozen by a zero receive window, name the host that closed it, measure the stall
+    and explain the cause.
+  background: A backup to a NAS stalls for seconds at a time while network graphs stay clean. The capture is from
+    the sending client.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'A task above is not complete: a filter showed unrelated frames, a finding does not match the
+      capture, or the ZeroWindow frame was never opened.'
+solution:
+  summary: Filter tcp.analysis.zero_window || tcp.analysis.window_update, isolate the stream with tcp.stream, open
+    the first ZeroWindow frame, record the host, the stall length and the cause.
+  files_changed: []
+  commands_run:
+  - Filter tcp.analysis.zero_window || tcp.analysis.window_update, isolate the stream with tcp.stream, open the
+    first ZeroWindow frame, record the host, the stall length and the cause.
+  reference_docs: wireshark-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: zwflags
+    command: '# task:zwflags'
+    next_on: task_check
+    title: Show the ZeroWindow and window-update frames with a display filter (analysis fi…
+    instruction: tcp.analysis.zero_window and tcp.analysis.window_update are separate fields; combine them or use
+      tcp.analysis.flags. Press Check this task when you are done; the check reads the live capture-analysis state.
+    expected_output: Show the ZeroWindow and window-update frames with a display filter (analysis fields only)
+  - step: 2
+    task: stream
+    command: '# task:stream'
+    next_on: task_check
+    title: Isolate the stalled transfer's whole conversation
+    instruction: Use the stream index shown in the packet details (tcp.stream == N), or both endpoints and ports.
+      Press Check this task when you are done; the check reads the live capture-analysis state.
+    expected_output: Isolate the stalled transfer's whole conversation
+  - step: 3
+    task: find
+    command: '# task:find'
+    next_on: task_check
+    title: Record the stalled stream, the first ZeroWindow frame (open it) and the host th…
+    instruction: In a ZeroWindow frame the SENDER of that frame is the one whose buffer is full. Press Check this
+      task when you are done; the check reads the live capture-analysis state.
+    expected_output: Record the stalled stream, the first ZeroWindow frame (open it) and the host that closed its
+      window
+  - step: 4
+    task: conclude
+    command: '# task:conclude'
+    next_on: task_check
+    title: Measure the stall and state the cause
+    instruction: 'Subtract the frame times (frame.time_relative). A retransmission is not the issue here: nothing
+      was lost. Press Check this task when you are done; the check reads the live capture-analysis state.'
+    expected_output: Measure the stall and state the cause
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+scenario_type: fix

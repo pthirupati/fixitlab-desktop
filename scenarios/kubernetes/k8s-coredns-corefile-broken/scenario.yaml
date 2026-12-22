@@ -1,0 +1,184 @@
+title: Cluster DNS Down After a CoreDNS Config Change
+slug: k8s-coredns-corefile-broken
+technology: kubernetes
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: Critical
+description: 'CONTEXT: The platform team has raised a ticket: Cluster DNS Down After a CoreDNS Config Change.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
+  CoreDNS, an NGINX ingress controller, a metrics-server where the lab needs one, and a toolbox pod (curl, wget,
+  nslookup, nc) for testing from inside the cluster. CoreDNS runs in kube-system with its Corefile in a ConfigMap.
+  kubectl and ssh <node> work in the lab terminal; YAML can be edited in the Manifest editor.
+
+
+  SYMPTOM: After a ConfigMap edit and a restart, CoreDNS pods crash and nothing resolves. Fixing the first error
+  exposes the next ones.
+
+
+  OBJECTIVE: Restore cluster DNS in stages: a Corefile parse error, a wrong cluster zone and a dead upstream resolver.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: CoreDNS is modelled by its Corefile: syntax (unknown directives, braces, forward arguments), the
+  kubernetes zone and the forward upstream decide what resolves. Plugin behaviour beyond that (cache TTLs, rewrite,
+  templates) is not modelled, and the reload plugin is modelled as re-reading the ConfigMap immediately. A training
+  model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a container does
+  when it starts is decided from a small contract per image (listening port, health paths, required environment
+  and files, memory working set). Timings are instant, port-forward is not available (`kubectl top` and the HPA
+  read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'
+initial_state: After a ConfigMap edit and a restart, CoreDNS pods crash and nothing resolves. Fixing the first error
+  exposes the next ones.
+objectives:
+- Read the CoreDNS parse error
+- Make both CoreDNS pods Ready
+- Make service names under cluster.local resolve
+- Make external names resolve through a working upstream
+hints:
+- order: 1
+  cost: 0
+  content: When every lookup fails, check the resolver itself. CoreDNS pods live in kube-system with the label k8s-app=kube-dns.
+- order: 2
+  cost: 10
+  content: kubectl logs -n kube-system -l k8s-app=kube-dns prints the Corefile line and the unknown directive.
+- order: 3
+  cost: 25
+  content: 'The Corefile is the key Corefile of ConfigMap coredns. kubectl edit is not available: export it with
+    kubectl get cm coredns -n kube-system -o yaml > cf.yaml, fix it in the Manifest editor and apply.'
+- order: 4
+  cost: 40
+  content: 'After the pods run, nslookup api.shop answers NXDOMAIN: the kubernetes plugin must list the zone cluster.local.
+    Then the forward plugin needs an upstream that exists.'
+- order: 5
+  cost: 60
+  content: The directive is forward (not forwad); the zone is cluster.local; a normal upstream is /etc/resolv.conf.
+    kubectl apply -f cf.yaml, then kubectl exec -n shop deploy/toolbox -- nslookup api.partner.example
+summary: 'Restore cluster DNS in stages: a Corefile parse error, a wrong cluster zone and a dead upstream resolver.'
+estimated_minutes: 30
+xp_reward: 280
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- coredns
+- dns
+- corefile
+- configmap
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- Reading CoreDNS logs and the Corefile structure
+- What the kubernetes and forward plugins decide
+- Why a crash-looping DNS takes the whole cluster with it
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Cluster DNS Down After a CoreDNS Config Change
+  description: 'Restore cluster DNS in stages: a Corefile parse error, a wrong cluster zone and a dead upstream
+    resolver.'
+  background: After a ConfigMap edit and a restart, CoreDNS pods crash and nothing resolves. Fixing the first error
+    exposes the next ones.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: CoreDNS pods are not Ready, the kubernetes plugin does not serve cluster.local, the upstream
+      does not resolve api.partner.example, or the Deployment, plugins or kube-dns Service were changed, or static
+      hosts were added.
+solution:
+  summary: 'kubectl logs -n kube-system -l k8s-app=kube-dns; fix Corefile in ConfigMap coredns: forward . /etc/resolv.conf,
+    kubernetes cluster.local in-addr.arpa ip6.arpa; both pods Ready; nslookup api.shop and curl http://api.partner.example/status
+    work.'
+  files_changed: []
+  commands_run:
+  - 'kubectl logs -n kube-system -l k8s-app=kube-dns; fix Corefile in ConfigMap coredns: forward . /etc/resolv.conf,
+    kubernetes cluster.local in-addr.arpa ip6.arpa; both pods Ready; nslookup api.shop and curl http://api.partner.example/status
+    work.'
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Read what the CoreDNS pods say (logs or describe)
+    instruction: kubectl get pods -n kube-system -l k8s-app=kube-dns; kubectl logs -n kube-system -l k8s-app=kube-dns
+      shows the Corefile parse error. Press Check this task when you are done; the check reads the live cluster
+      state.
+    expected_output: Read what the CoreDNS pods say (logs or describe)
+  - step: 2
+    task: running
+    command: '# task:running'
+    next_on: task_check
+    title: Both CoreDNS pods are Running and Ready
+    instruction: 'The Corefile has an unknown directive. kubectl edit is not available: kubectl get cm coredns -n
+      kube-system -o yaml > cf.yaml, fix it in the Manifest editor, kubectl apply -f cf.yaml. Press Check this task
+      when you are done; the check reads the live cluster state.'
+    expected_output: Both CoreDNS pods are Running and Ready
+  - step: 3
+    task: cluster
+    command: '# task:cluster'
+    next_on: task_check
+    title: Service names resolve inside the cluster (nslookup api.shop works)
+    instruction: 'The kubernetes plugin is configured for a zone that is not cluster.local: kubectl exec -n shop
+      deploy/toolbox -- nslookup api.shop Press Check this task when you are done; the check reads the live cluster
+      state.'
+    expected_output: Service names resolve inside the cluster (nslookup api.shop works)
+  - step: 4
+    task: external
+    command: '# task:external'
+    next_on: task_check
+    title: External names resolve through the upstream and the partner API answers
+    instruction: 'The forward plugin points at a resolver that does not exist. A node''s own /etc/resolv.conf resolver
+      is the normal upstream: forward . /etc/resolv.conf Press Check this task when you are done; the check reads
+      the live cluster state.'
+    expected_output: External names resolve through the upstream and the partner API answers
+limitations:
+- 'CoreDNS is modelled by its Corefile: syntax (unknown directives, braces, forward arguments), the kubernetes zone
+  and the forward upstream decide what resolves. Plugin behaviour beyond that (cache TTLs, rewrite, templates) is
+  not modelled, and the reload plugin is modelled as re-reading the ConfigMap immediately.'
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small contract per image (listening port, health paths, required
+  environment and files, memory working set). Timings are instant, port-forward is not available (`kubectl top`
+  and the HPA read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'

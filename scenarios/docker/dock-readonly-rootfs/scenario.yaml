@@ -1,0 +1,164 @@
+title: 'Policy: gateway Must Run With a Read-Only Root File System'
+slug: dock-readonly-rootfs
+technology: docker
+category: Build
+difficulty: medium
+lab_mode: simulation
+simulation_type: docker
+time_limit: 960
+max_score: 100
+is_free: true
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: Policy: gateway Must Run With a Read-Only Root File
+  System.
+
+
+  ENVIRONMENT: FixitLab''s Docker host console: a single lab host with a Docker CLI terminal, the project folder
+  (Dockerfile, compose file, env files) in a file editor, and container, image, network and volume inventories.
+  All commands run in the lab environment; no real containers are started.
+
+
+  SYMPTOM: Under --read-only the gateway exits: ''OSError: Read-only file system'' on a scratch file.
+
+
+  OBJECTIVE: Run gateway with --read-only and give each path it really writes (/tmp and /var/run/gateway) a tmpfs,
+  keeping its port and restart policy.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated container, volume or secret disturbed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: The application is a scripted model that writes two declared paths at start-up; a real service may
+  need other writable paths found by strace or its documentation. Read-only is enforced for the container''s own
+  writes, `docker cp`, and file commands run with docker exec; tmpfs size limits are recorded but not enforced.'
+initial_state: 'Under --read-only the gateway exits: ''OSError: Read-only file system'' on a scratch file.'
+objectives:
+- Reproduce the failure under --read-only
+- Find every path the service writes
+- Provide tmpfs mounts instead of a writable image layer
+- Keep the original port and restart policy
+hints:
+- order: 1
+  cost: 0
+  content: A read-only root file system turns every undeclared write into an error.
+- order: 2
+  cost: 10
+  content: 'Run it with --read-only and read docker logs: the error names the path.'
+- order: 3
+  cost: 25
+  content: 'Writable paths should be small memory-backed mounts, not a writable root: --tmpfs PATH.'
+- order: 4
+  cost: 40
+  content: 'The first failure names /tmp; after fixing it a second path appears: /var/run/gateway.'
+- order: 5
+  cost: 60
+  content: docker rm -f gateway; docker run -d --name gateway --read-only --tmpfs /tmp --tmpfs /var/run/gateway
+    --restart unless-stopped -p 8087:8087 acme/gateway:2.0
+summary: Run gateway with --read-only and give each path it really writes (/tmp and /var/run/gateway) a tmpfs, keeping
+  its port and restart policy.
+estimated_minutes: 16
+xp_reward: 140
+prerequisites:
+- Basic docker literacy
+tags:
+- fix
+- hands-on
+- docker
+- containers
+- security
+- read-only
+- tmpfs
+- hardening
+linked_tutorial: docker-containers-zero-hero
+what_you_will_learn:
+- Hardening with --read-only
+- Using tmpfs for scratch space
+- Finding writes by reading start-up errors
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Docker host
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - docker
+  - docker-compose
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Policy: gateway Must Run With a Read-Only Root File System'
+  description: Run gateway with --read-only and give each path it really writes (/tmp and /var/run/gateway) a tmpfs,
+    keeping its port and restart policy.
+  background: 'Under --read-only the gateway exits: ''OSError: Read-only file system'' on a scratch file.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: gateway is not read-only, /tmp or /var/run/gateway is not writable through a tmpfs or volume,
+      it is not running, or its port/restart policy changed.
+solution:
+  summary: docker rm -f gateway; docker run -d --name gateway --read-only --tmpfs /tmp --tmpfs /var/run/gateway
+    --restart unless-stopped -p 8087:8087 acme/gateway:2.0
+  files_changed: []
+  commands_run:
+  - docker rm -f gateway; docker run -d --name gateway --read-only --tmpfs /tmp --tmpfs /var/run/gateway --restart
+    unless-stopped -p 8087:8087 acme/gateway:2.0
+  reference_docs: docker-containers-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Reproduce the crash under --read-only
+    instruction: docker run --rm --read-only acme/gateway:2.0 ... exits with 'Read-only file system'; docker logs
+      shows which path. Press Check this task when you are done; the check reads the live engine state.
+    expected_output: Reproduce the crash under --read-only
+  - step: 2
+    task: tmp
+    command: '# task:tmp'
+    next_on: task_check
+    title: '`gateway` is read-only and /tmp is a tmpfs'
+    instruction: docker rm -f gateway; docker run -d --name gateway --read-only --tmpfs /tmp ... (the next error
+      names the next path). Press Check this task when you are done; the check reads the live engine state.
+    expected_output: '`gateway` is read-only and /tmp is a tmpfs'
+  - step: 3
+    task: run
+    command: '# task:run'
+    next_on: task_check
+    title: /var/run/gateway is writable through a tmpfs too
+    instruction: 'Add --tmpfs /var/run/gateway: a second path the service writes at start-up. Press Check this task
+      when you are done; the check reads the live engine state.'
+    expected_output: /var/run/gateway is writable through a tmpfs too
+  - step: 4
+    task: running
+    command: '# task:running'
+    next_on: task_check
+    title: '`gateway` runs read-only with its original port and restart policy'
+    instruction: docker run -d --name gateway --read-only --tmpfs /tmp --tmpfs /var/run/gateway --restart unless-stopped
+      -p 8087:8087 acme/gateway:2.0 Press Check this task when you are done; the check reads the live engine state.
+    expected_output: '`gateway` runs read-only with its original port and restart policy'
+  - step: 5
+    task: serving
+    command: '# task:serving'
+    next_on: task_check
+    title: http://localhost:8087 answers
+    instruction: curl http://localhost:8087 Press Check this task when you are done; the check reads the live engine
+      state.
+    expected_output: http://localhost:8087 answers
+consoles:
+- docker
+limitations:
+- The application is a scripted model that writes two declared paths at start-up; a real service may need other
+  writable paths found by strace or its documentation.
+- Read-only is enforced for the container's own writes, `docker cp`, and file commands run with docker exec; tmpfs
+  size limits are recorded but not enforced.

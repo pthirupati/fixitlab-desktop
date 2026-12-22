@@ -1,0 +1,263 @@
+title: The database feels slow, the slow log is off, and the digest table knows why
+slug: my-slow-log-enable-and-index
+technology: mysql
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The database feels slow, the slow log is off, and the digest table knows why. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
+
+  SYMPTOM / STARTING STATE: The customer order history page takes seconds. slow_query_log is OFF and long_query_time is the default 10 seconds, so nothing was ever logged. performance_schema.events_statements_summary_by_digest has the numbers; nobody has read them.
+
+  OBJECTIVE: Switch the slow query log on with a sensible threshold, find the statement that costs the most in the statement digest, and index it with one index.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read the statement digest to find the statement that costs the most'
+initial_state: The customer order history page takes seconds. slow_query_log is OFF and long_query_time is the default
+  10 seconds, so nothing was ever logged. performance_schema.events_statements_summary_by_digest has the numbers;
+  nobody has read them. solution.sql contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT - SELECT DIGEST_TEXT, COUNT_STAR, SUM_TIMER_WAIT, SUM_NO_INDEX_USED FROM performance_schema.events_statements_summary_by_digest
+    ORDER BY SUM_TIMER_WAIT DESC; which statement has the biggest total and ran 48,210 times without an index?
+- order: 2
+  cost: 10
+  content: 'APPROACH - The COUNT(*) WHERE status = ? statement is slow per call but runs 912 times, and status has
+    3 values: an index would not help it. The order-history query (customer_id + ORDER BY created_at DESC) is the
+    one to fix.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - Index the filter column first, then the sort column so the rows come out in order: CREATE
+    INDEX idx_orders_cust_created ON orders (customer_id, created_at);  Check with EXPLAIN SELECT ...: key = idx_orders_cust_created
+    and no ''Using filesort''.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - Turn the log on and give it a threshold that finds real problems: SET PERSIST slow_query_log
+    = ON; SET PERSIST long_query_time = 1; (leave log_queries_not_using_indexes OFF).'
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - SET GLOBAL is lost at restart; SET PERSIST (or my.cnf) is not. Verify the whole thing
+    with EXPLAIN and SHOW VARIABLES LIKE 'slow_query_log'; Write the statements in solution.sql and use Run to check
+    each one.
+summary: Switch the slow query log on with a sensible threshold, find the statement that costs the most in the statement
+  digest, and index it with one index.
+estimated_minutes: 25
+xp_reward: 170
+prerequisites:
+- Basic MySQL SQL literacy
+tags:
+- fix
+- hands-on
+- mysql
+- slow-query-log
+- performance_schema
+- index
+- explain
+linked_tutorial: mysql-dba-zero-hero
+what_you_will_learn:
+- Read the statement digest to find the statement that costs the most
+- Order index columns for a filter plus ORDER BY and verify with EXPLAIN
+- Enable the slow log with a threshold that finds problems, and persist it
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+environment:
+  nodes:
+  - role: primary
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The database feels slow, the slow log is off, and the digest table knows why
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run:
+  - CREATE INDEX idx_orders_cust_created ON orders (customer_id, created_at);
+  - SET PERSIST slow_query_log = ON;
+  - SET PERSIST long_query_time = 1;
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  instructions: |
+    Use performance_schema.events_statements_summary_by_digest (SUM_TIMER_WAIT is picoseconds of total time, SUM_NO_INDEX_USED counts executions with no index) to find the statement that costs the most overall, then fix it.
+
+    After your script, with the settings surviving a restart:
+      - slow_query_log is ON and long_query_time is between 0.5 and 2 seconds (do NOT set it to 0: that logs everything);
+      - log_queries_not_using_indexes stays OFF (it would flood the log);
+      - the top statement `SELECT * FROM orders WHERE customer_id = 25 ORDER BY created_at DESC LIMIT 20` uses an index, needs no filesort and returns the same rows;
+      - the orders table has at most 2 indexes (the primary key is not counted): do not index every column.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. my.cnf is a configuration file the modelled server reads when it restarts or reloads.
+  files:
+  - path: schema.sql
+    content: |
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='OFF' WHERE VARIABLE_NAME='slow_query_log';
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='10' WHERE VARIABLE_NAME='long_query_time';
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='OFF' WHERE VARIABLE_NAME='log_queries_not_using_indexes';
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='151' WHERE VARIABLE_NAME='max_connections';
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, total_cents INTEGER NOT NULL);
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 4000)
+        SELECT n, 1 + (n * 7919) % 500, CASE WHEN n % 7 = 0 THEN 'cancelled' WHEN n % 3 = 0 THEN 'open' ELSE 'paid' END,
+               CONCAT('2026-', LPAD(1 + n % 12, 2, '0'), '-', LPAD(1 + n % 28, 2, '0'), ' ', LPAD(n % 24, 2, '0'), ':', LPAD(n % 60, 2, '0'), ':00'), 500 + (n * 31) % 9000 FROM seq;
+      INSERT INTO performance_schema.events_statements_summary_by_digest VALUES
+       ('lab', 'SELECT * FROM orders WHERE customer_id = ? ORDER BY created_at DESC LIMIT ?', 48210, 20260000000000, 420000000, 9650000000, 964200, 48210, 0, 1200000000, '2026-10-01 00:00:00', '2026-10-26 08:55:00'),
+       ('lab', 'SELECT COUNT(*) FROM orders WHERE status = ?', 912, 310000000000, 340000000, 18000000, 912, 912, 0, 10000000, '2026-10-01 00:00:00', '2026-10-26 08:50:00'),
+       ('lab', 'UPDATE orders SET status = ? WHERE id = ?', 120554, 90000000000, 740000, 120554, 0, 0, 0, 20000000, '2026-10-01 00:00:00', '2026-10-26 08:55:00');
+    readonly: true
+  - path: my.cnf
+    content: |
+      [mysqld]
+      slow_query_log = OFF
+      long_query_time = 10
+      log_queries_not_using_indexes = OFF
+      max_connections = 151
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- SELECT DIGEST_TEXT, COUNT_STAR, SUM_TIMER_WAIT, SUM_NO_INDEX_USED FROM performance_schema.events_statements_summary_by_digest ORDER BY SUM_TIMER_WAIT DESC;
+    readonly: false
+  visible_tests:
+  - name: the slow query log is on
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'slow_query_log'")[0][1] == 'ON'
+  - name: the top statement uses an index
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sql("EXPLAIN SELECT * FROM orders WHERE customer_id = 25 ORDER BY created_at DESC LIMIT 20")
+      assert r[0][5] is not None, r
+  hidden_tests:
+  - name: the threshold is sensible and persisted
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      engine._mysql_restart()
+      assert sql("SHOW VARIABLES LIKE 'slow_query_log'")[0][1] == 'ON', 'slow_query_log is lost at restart: SET PERSIST or my.cnf'
+      v = float(sql("SHOW VARIABLES LIKE 'long_query_time'")[0][1])
+      assert 0.5 <= v <= 2, v
+  - name: indexes that do not use the index are not logged
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'log_queries_not_using_indexes'")[0][1] == 'OFF'
+  - name: no filesort for the top statement
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sql("EXPLAIN SELECT * FROM orders WHERE customer_id = 25 ORDER BY created_at DESC LIMIT 20")
+      assert 'filesort' not in (r[0][-1] or ''), r
+  - name: the plan is a ref lookup on customer_id
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sql("EXPLAIN SELECT * FROM orders WHERE customer_id = 25 ORDER BY created_at DESC LIMIT 20")
+      assert r[0][3] in ('ref', 'range'), r
+  - name: at most two secondary indexes
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len([i for i in indexes('orders') if 'autoindex' not in i]) <= 2, indexes('orders')
+  - name: the rows are unchanged
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM orders')[0][0] == 4000
+      assert 0 < len(rows("SELECT * FROM orders WHERE customer_id = 25 ORDER BY created_at DESC LIMIT 20")) <= 20
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE INDEX idx_orders_cust_created ON orders (customer_id, created_at);
+  SET PERSIST slow_query_log = ON;
+  SET PERSIST long_query_time = 1;

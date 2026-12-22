@@ -1,0 +1,165 @@
+slug: bm-memory-test-failure
+title: 'gpu-node-07 Fails the Memory Test: Do Not Deploy It'
+technology: baremetal
+category: Fix
+difficulty: hard
+scenario_type: fix
+time_limit: 1500
+max_score: 100
+lab_mode: simulation
+simulation_type: baremetal
+infrastructure_type: simulation
+is_free: false
+description: 'CONTEXT: The bare-metal operations team has raised a ticket: gpu-node-07 Fails the Memory Test: Do
+  Not Deploy It.
+
+
+  ENVIRONMENT: FixitLab''s MAAS console for a small bare-metal site: a region controller (region-1) and a rack controller
+  (rack-1) serving VLANs mgmt (BMC network, vid 10), pxe (vid 20), storage (vid 30) and rack-b (vid 40); servers
+  with IPMI/Redfish BMCs; an IPMI console with ipmitool; and DC-Ops technicians who work on machines marked Broken.
+
+
+  SYMPTOM: gpu-node-07 finished commissioning but its hardware test run failed (Failed testing): memtester reports
+  an uncorrectable memory error without naming the module. The BMC event log has a harmless corrected-error entry
+  on one DIMM and an uncorrectable one on another.
+
+
+  OBJECTIVE: Find the faulty DIMM from the BMC event log, record it, have only that module replaced, and return
+  the node to Ready with a clean memory test.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live MAAS, BMC, network and hardware
+  state, and every constraint (no other machine disturbed, least privilege kept, no failed test overridden) must
+  hold. The checklist updates as you work and each task can be checked on its own; nothing is checked by a marker
+  file.
+
+
+  LIMITATIONS: A training model of MAAS 3.x, IPMI 2.0 and a server rack, not real hardware or a real MAAS region:
+  it was never compared with a production MAAS, and commissioning, testing and deployment take seconds.'
+objectives:
+- Read the failed memtester result and then the BMC event log to locate the module
+- Mark the node Broken with a comment that names the faulty DIMM
+- Have DC-Ops replace that DIMM only
+- Mark it fixed, commission it again and run the memory test until it passes
+initial_state: 'gpu-node-07 finished commissioning but its hardware test run failed (Failed testing): memtester
+  reports an uncorrectable memory error without naming the module. The BMC event log has a harmless corrected-error
+  entry on one DIMM and an uncorrectable one on another.'
+hints:
+- order: 1
+  cost: 0
+  content: The Tests tab shows which script failed and what it said. memtester sees a bad bit but not which module
+    it lives on.
+- order: 2
+  cost: 10
+  content: The BMC records memory events with the module name. The IPMI console can read the system event log with
+    ipmitool sel list.
+- order: 3
+  cost: 25
+  content: 'Not every memory event is a failure: a corrected error is logged and tolerated, an uncorrectable one
+    is the module to replace.'
+- order: 4
+  cost: 40
+  content: Mark the machine Broken with a comment naming the module, then open a DC-Ops work order on the Hardware
+    tab. DC-Ops only works on a Broken, powered-off machine.
+- order: 5
+  cost: 60
+  content: 'A repair changes the hardware, so Mark fixed is not enough: commission again so MAAS records the new
+    inventory, then run memtester and wait for a pass.'
+summary: Find the faulty DIMM from the BMC event log, record it, have only that module replaced, and return the
+  node to Ready with a clean memory test.
+estimated_minutes: 25
+xp_reward: 190
+prerequisites:
+- Basic baremetal literacy
+tags:
+- fix
+- hands-on
+- baremetal
+- maas
+- hardware-test
+- memory
+- dimm
+- ecc
+linked_tutorial: bare-metal-datacenter-zero-hero
+what_you_will_learn:
+- Combining MAAS hardware test output with the BMC event log
+- Telling a corrected memory error from an uncorrectable one
+- Taking a machine out of service, repairing it and recommissioning before it returns
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab physical server lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - baremetal
+  - bash
+  - coreutils
+  - journalctl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'gpu-node-07 Fails the Memory Test: Do Not Deploy It'
+  description: Find the faulty DIMM from the BMC event log, record it, have only that module replaced, and return
+    the node to Ready with a clean memory test.
+  background: 'gpu-node-07 finished commissioning but its hardware test run failed (Failed testing): memtester reports
+    an uncorrectable memory error without naming the module. The BMC event log has a harmless corrected-error entry
+    on one DIMM and an uncorrectable one on another.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The faulty DIMM was not identified and replaced, the machine was not recommissioned after the
+      repair, or the memory test has not passed.
+solution:
+  summary: ipmitool sel list shows DIMM_B2 uncorrectable ECC; Mark broken (comment DIMM_B2); Hardware work order
+    replace_dimm B2; Mark fixed; Commission; Test memtester.
+  files_changed: []
+  commands_run:
+  - ipmitool sel list shows DIMM_B2 uncorrectable ECC; Mark broken (comment DIMM_B2); Hardware work order replace_dimm
+    B2; Mark fixed; Commission; Test memtester.
+  reference_docs: baremetal-fundamentals
+jira_priority: High
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: gpu-node-07 was marked Broken with a comment that names the faulty DIMM
+    instruction: 'Tests tab: memtester failed. Run ipmitool ... sel list in the IPMI console to find the uncorrectable
+      ECC DIMM, then Mark broken with a comment like `DIMM_B2 uncorrectable ECC`. (The A1 entry is only a corrected
+      error.) Press Check this task when you are done; the check reads the live MAAS state.'
+    expected_output: gpu-node-07 was marked Broken with a comment that names the faulty DIMM
+  - step: 2
+    task: replace
+    command: '# task:replace'
+    next_on: task_check
+    title: The faulty DIMM_B2 is replaced
+    instruction: 'Machine > Hardware: open a DC-Ops work order, replace_dimm, component B2 (the machine must be
+      Broken and powered off). Press Check this task when you are done; the check reads the live MAAS state.'
+    expected_output: The faulty DIMM_B2 is replaced
+  - step: 3
+    task: recommission
+    command: '# task:recommission'
+    next_on: task_check
+    title: The machine is marked fixed and commissioned again after the repair
+    instruction: 'Mark fixed, then Commission: MAAS must see the new inventory before the machine can be deployed.
+      Press Check this task when you are done; the check reads the live MAAS state.'
+    expected_output: The machine is marked fixed and commissioned again after the repair
+  - step: 4
+    task: retest
+    command: '# task:retest'
+    next_on: task_check
+    title: A memory test run after the repair passes and the machine is Ready
+    instruction: Tests > Test hardware with memtester selected. Press Check this task when you are done; the check
+      reads the live MAAS state.
+    expected_output: A memory test run after the repair passes and the machine is Ready
+limitations:
+- 'A training model of MAAS 3.x, IPMI 2.0 and a server rack, not real hardware or a real MAAS region: it was never
+  compared with a production MAAS, and commissioning, testing and deployment take seconds.'

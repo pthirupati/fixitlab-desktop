@@ -1,0 +1,156 @@
+title: Tests Fail With a Missing Module After a Dependency Was Added
+slug: devops-ci-pipeline-cache-poisoned
+technology: devops
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: devops
+time_limit: 1200
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: Tests Fail With a Missing Module After a Dependency
+  Was Added.
+
+
+  ENVIRONMENT: FixitLab''s CI/CD console for the fixitlab/app repository: the Code tab (files, branches, commits),
+  Actions (workflow runs and job logs), Settings (secrets, environments, branch protection), a container registry
+  and the production Kubernetes cluster. Every push runs the workflows in the repository.
+
+
+  SYMPTOM: Since the zod dependency was merged, the unit tests fail with `Cannot find module ''zod''` on every run,
+  although package.json and the lockfile list it. A teammate calls the cache ''poisoned'' and suggests deleting
+  it every morning.
+
+
+  OBJECTIVE: Change the dependency cache so it can never serve a node_modules that does not match package-lock.json,
+  and get the pipeline green without dropping the cache or the tests.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live state of the repository, the workflow
+  runs, the settings and the cluster, and every constraint (nothing else weakened or removed) must hold. The checklist
+  updates as you work and each task can be checked on its own; no marker file is involved.
+
+
+  LIMITATIONS: A training model of GitHub Actions, a container registry, Kubernetes, Argo CD and Flux, not the real
+  services: only a subset of each exists, controller intervals are compressed, and nothing leaves the lab.'
+initial_state: Since the zod dependency was merged, the unit tests fail with `Cannot find module 'zod'` on every
+  run, although package.json and the lockfile list it. A teammate calls the cache 'poisoned' and suggests deleting
+  it every morning.
+objectives:
+- Read the failing run and find out which step restored node_modules and which step was skipped
+- Change the cache key so it changes whenever the lockfile changes
+- Confirm the tests and the packaging job are green on the new commit, with caching still in place
+hints:
+- order: 1
+  cost: 0
+  content: 'Read the test job''s steps in order: which step restored something, and which one did not run at all?
+    The log says why.'
+- order: 2
+  cost: 10
+  content: actions/cache restores an entry whose key matches exactly. A skipped install step plus a restored node_modules
+    means the old dependencies were reused.
+- order: 3
+  cost: 25
+  content: 'Look at the Caches tab: the entry''s key is identical to the key in the workflow. Deleting the entry
+    would only help until the next lockfile change.'
+- order: 4
+  cost: 40
+  content: The key must contain something that changes when dependencies change. GitHub offers a function that hashes
+    files.
+- order: 5
+  cost: 60
+  content: Append the hash of **/package-lock.json to the key (hashFiles) and commit to main. The first run with
+    a new key is a cache miss, so dependencies are installed fresh.
+summary: Change the dependency cache so it can never serve a node_modules that does not match package-lock.json,
+  and get the pipeline green without dropping the cache or the tests.
+estimated_minutes: 20
+xp_reward: 130
+prerequisites:
+- Basic devops literacy
+tags:
+- fix
+- hands-on
+- devops
+- ci-cd
+- github-actions
+- cache
+- npm
+linked_tutorial: devops-engineering-zero-hero
+what_you_will_learn:
+- How actions/cache decides a hit and why entries are immutable
+- Keying a dependency cache on the lockfile with hashFiles()
+- Why deleting a cache is a workaround, not a fix
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab CI/CD lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - devops
+  - journalctl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Tests Fail With a Missing Module After a Dependency Was Added
+  description: Change the dependency cache so it can never serve a node_modules that does not match package-lock.json,
+    and get the pipeline green without dropping the cache or the tests.
+  background: Since the zod dependency was merged, the unit tests fail with `Cannot find module 'zod'` on every
+    run, although package.json and the lockfile list it. A teammate calls the cache 'poisoned' and suggests deleting
+    it every morning.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The cache key does not follow the lockfile, the tests still fail on the current commit, or caching
+      or the tests were removed.
+solution:
+  summary: In .github/workflows/ci.yml set the cache key to ${{ runner.os }}-node-modules-${{ hashFiles('**/package-lock.json')
+    }}, commit to main and check that the test and package jobs pass.
+  files_changed: []
+  commands_run:
+  - In .github/workflows/ci.yml set the cache key to ${{ runner.os }}-node-modules-${{ hashFiles('**/package-lock.json')
+    }}, commit to main and check that the test and package jobs pass.
+  reference_docs: devops-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: key-tracks-lockfile
+    command: '# task:key-tracks-lockfile'
+    next_on: task_check
+    title: The node_modules cache key changes whenever package-lock.json changes
+    instruction: 'Read how `actions/cache` decides a hit: an exact key match restores the entry. What in the key
+      tells two different lockfiles apart? See the hashFiles() function. Press Check this task when you are done;
+      the check reads the live state of the repository, pipeline and cluster.'
+    expected_output: The node_modules cache key changes whenever package-lock.json changes
+  - step: 2
+    task: tests-pass
+    command: '# task:tests-pass'
+    next_on: task_check
+    title: The test job passes on the current commit of main
+    instruction: Commit the corrected workflow to main. The first run with a new key is a cache miss, so dependencies
+      are installed fresh. Press Check this task when you are done; the check reads the live state of the repository,
+      pipeline and cluster.
+    expected_output: The test job passes on the current commit of main
+  - step: 3
+    task: package-published
+    command: '# task:package-published'
+    next_on: task_check
+    title: The whole pipeline is green and an image was published for the current commit
+    instruction: The package job only runs when the tests pass; check the Registry tab for a tag built from this
+      commit. Press Check this task when you are done; the check reads the live state of the repository, pipeline
+      and cluster.
+    expected_output: The whole pipeline is green and an image was published for the current commit
+limitations:
+- 'A training model of GitHub Actions, a container registry, Kubernetes, Argo CD and Flux, not the real services:
+  only a subset of each exists, controller intervals are compressed, and nothing leaves the lab.'
+scenario_type: fix

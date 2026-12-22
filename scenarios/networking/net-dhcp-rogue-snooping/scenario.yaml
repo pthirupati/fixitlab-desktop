@@ -1,0 +1,150 @@
+title: 'Office PCs get a bogus gateway: a rogue DHCP server answers first and snooping is off'
+slug: net-dhcp-rogue-snooping
+technology: networking
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: networking
+time_limit: 2100
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The network operations team has raised a ticket: Office PCs get a bogus gateway: a rogue
+  DHCP server answers first and snooping is off.
+
+
+  ENVIRONMENT: FixitLab''s network lab console: a topology of routers, switches, firewalls and Linux hosts. Click
+  a device (or its tab) to open its console: IOS-style commands on routers and switches, a Linux shell on hosts.
+  Everything you observe is computed from device configuration; nothing real is touched.
+
+
+  SYMPTOM: PCs received 10.10.0.99 as gateway and DNS and have no internet. An unmanaged Wi-Fi access point (read-only)
+  on SW1 Gi0/5 runs a DHCP server; the real server is R1.
+
+
+  OBJECTIVE: Stop a rogue DHCP server on the access layer with DHCP snooping (trusting only the uplink to the real
+  server) and renew the affected PCs.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated device configuration disturbed, no workaround that only hides the fault) must hold. The checklist
+  updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+initial_state: PCs received 10.10.0.99 as gateway and DNS and have no internet. An unmanaged Wi-Fi access point
+  (read-only) on SW1 Gi0/5 runs a DHCP server; the real server is R1.
+objectives:
+- Find which server answered the PCs
+- Enable snooping for VLAN 10
+- Trust only the port toward the real server
+- Renew leases and verify
+hints:
+- order: 1
+  cost: 0
+  content: '`ip route` on a PC shows the gateway it was given. Which device owns 10.10.0.99?'
+- order: 2
+  cost: 10
+  content: DHCP snooping drops server messages (OFFER, ACK) arriving on an untrusted port. Ports toward legitimate
+    servers must be trusted.
+- order: 3
+  cost: 25
+  content: Enable snooping globally and for the user VLAN. If you forget to trust the uplink the real server's replies
+    are dropped as well.
+- order: 4
+  cost: 40
+  content: 'Existing leases survive the fix: release and renew on each PC.'
+- order: 5
+  cost: 60
+  content: 'SW1: `ip dhcp snooping`, `ip dhcp snooping vlan 10`, `interface gi0/1`, `ip dhcp snooping trust`. Each
+    PC: `dhclient -r eth0`, `dhclient eth0`. Key term: apps.vmware_sim.netlab_labs'
+summary: Stop a rogue DHCP server on the access layer with DHCP snooping (trusting only the uplink to the real server)
+  and renew the affected PCs.
+estimated_minutes: 35
+xp_reward: 280
+prerequisites:
+- Basic networking literacy
+tags:
+- fix
+- hands-on
+- networking
+- dhcp
+- dhcp-snooping
+- rogue-dhcp
+- trusted-port
+linked_tutorial: tcpip-networking-zero-hero
+what_you_will_learn:
+- Rogue DHCP servers
+- DHCP snooping trust
+- Lease renewal
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab network lab
+    hostname: netlab
+    ip: 127.0.0.1
+    specs: simulated topology
+  pre_installed:
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Office PCs get a bogus gateway: a rogue DHCP server answers first and snooping is off'
+  description: Stop a rogue DHCP server on the access layer with DHCP snooping (trusting only the uplink to the
+    real server) and renew the affected PCs.
+  background: PCs received 10.10.0.99 as gateway and DNS and have no internet. An unmanaged Wi-Fi access point (read-only)
+    on SW1 Gi0/5 runs a DHCP server; the real server is R1.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Snooping is off or mis-trusted, a PC still holds a lease from the rogue, or a PC cannot reach
+      the web server.
+solution:
+  summary: Enable `ip dhcp snooping` and `ip dhcp snooping vlan 10` on SW1, trust uplink Gi0/1 only, then `dhclient
+    -r eth0` and `dhclient eth0` on PC1 and PC2.
+  files_changed: []
+  commands_run:
+  - Enable `ip dhcp snooping` and `ip dhcp snooping vlan 10` on SW1, trust uplink Gi0/1 only, then `dhclient -r
+    eth0` and `dhclient eth0` on PC1 and PC2.
+  reference_docs: networking-fundamentals
+consoles:
+- netlab
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: snoop
+    command: '# task:snoop'
+    next_on: task_check
+    title: DHCP snooping is on for VLAN 10 with only the uplink to R1 trusted
+    instruction: '`show ip dhcp snooping`: untrusted ports may not send DHCP server messages (OFFER/ACK). Trust
+      the port toward the legitimate server. Press Check this task when you are done; the check reads the live engine
+      state.'
+    expected_output: DHCP snooping is on for VLAN 10 with only the uplink to R1 trusted
+  - step: 2
+    task: renew
+    command: '# task:renew'
+    next_on: task_check
+    title: PC1 and PC2 hold leases from R1 (renewed through the real server)
+    instruction: 'Existing leases survive the fix: on each PC `dhclient -r eth0` then `dhclient eth0`. `ip route`
+      shows the new gateway. Press Check this task when you are done; the check reads the live engine state.'
+    expected_output: PC1 and PC2 hold leases from R1 (renewed through the real server)
+  - step: 3
+    task: web
+    command: '# task:web'
+    next_on: task_check
+    title: Both PCs reach the gateway 10.10.0.1 and the web server
+    instruction: PC1 and PC2 should now use R1 as default gateway. Press Check this task when you are done; the
+      check reads the live engine state.
+    expected_output: Both PCs reach the gateway 10.10.0.1 and the web server
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'

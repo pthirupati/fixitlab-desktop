@@ -1,0 +1,154 @@
+title: 'kubectl apply Is Rejected: Typos, Weights, Durations and Retry Conditions'
+slug: mesh-manifest-rejected-by-admission
+technology: Service Mesh
+category: Core Skills
+difficulty: medium
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1500
+max_score: 100
+is_free: true
+infrastructure_type: docker
+jira_priority: Medium
+description: 'CONTEXT: routing.yaml (reviews split 80/20 and retries for the flaky ratings service) is rejected
+  by the Istio admission webhook, so nothing is applied. Fix every problem the webhook reports and apply the file,
+  then prove the split is about 80/20 and that users no longer see the flaky ratings.
+
+
+  ENVIRONMENT: FixitLab''s service-mesh console: Istio-style manifests you edit and apply, kubectl/istioctl/curl
+  equivalents and a deterministic model of sidecar and gateway routing, mTLS and authorization over a small shop
+  cluster.
+
+
+  SYMPTOM: kubectl apply -f routing.yaml is rejected and nothing is applied.
+
+
+  OBJECTIVE: Read admission errors and fix a manifest with an unknown field, bad weights, an invalid duration and
+  an invalid retry condition.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl
+  analyze` codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.
+  Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature). Requests are sequences of synthetic probes with a reproducible weighted-choice
+  sequence; latencies are scripted numbers; load balancing is round-robin. Whether an undefined subset shows as
+  `NR` or `NC` in the access log depends on the Istio version; the lab uses `NR`.'
+objectives:
+- Read the strict decoding error
+- Fix weights to sum to 100
+- Fix durations and retryOn
+- Verify split and retries
+initial_state: kubectl apply -f routing.yaml is rejected and nothing is applied.
+hints:
+- order: 1
+  cost: 0
+  content: '`kubectl apply -f routing.yaml` prints which object was rejected and why.'
+- order: 2
+  cost: 10
+  content: 'Errors come in stages: unknown fields first, then semantic validation of the object.'
+- order: 3
+  cost: 25
+  content: retries is the field name; weights of a route must total 100; durations need a unit without spaces.
+- order: 4
+  cost: 40
+  content: retryOn takes Envoy conditions such as 5xx, gateway-error, connect-failure, reset.
+- order: 5
+  cost: 60
+  content: Fix `retrys` to retries, weight 70 to 80, perTryTimeout to 2s and retryOn to 5xx,gateway-error in routing.yaml.
+estimated_minutes: 25
+xp_reward: 150
+summary: Read admission errors and fix a manifest with an unknown field, bad weights, an invalid duration and an
+  invalid retry condition.
+tags:
+- fix
+- hands-on
+- service-mesh
+- istio
+- kubernetes
+- admission
+- validation
+- retries
+what_you_will_learn:
+- Istio admission validation
+- Strict decoding
+- Retry conditions
+consoles:
+- mesh
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: applied
+    command: '# task:applied'
+    next_on: task_check
+    title: The manifest is accepted and all three objects exist
+    instruction: 'Read each error: strict decoding errors (unknown fields) come first, then semantic validation.
+      Press Check this task when you are done; the check reads the live state of the environment.'
+    expected_output: The manifest is accepted and all three objects exist
+  - step: 2
+    task: split
+    command: '# task:split'
+    next_on: task_check
+    title: reviews v2 answers 15-25% of 100 requests, none fail
+    instruction: Destination weights of a route must add up to 100. Press Check this task when you are done; the
+      check reads the live state of the environment.
+    expected_output: reviews v2 answers 15-25% of 100 requests, none fail
+  - step: 3
+    task: retries
+    command: '# task:retries'
+    next_on: task_check
+    title: 60 calls to ratings all succeed
+    instruction: 'retries needs attempts, a valid perTryTimeout duration such as 2s and valid retryOn conditions
+      (see the Envoy list: 5xx, gateway-error, ...). Press Check this task when you are done; the check reads the
+      live state of the environment.'
+    expected_output: 60 calls to ratings all succeed
+  - step: 4
+    task: all
+    command: '# task:all'
+    next_on: task_check
+    title: Applied, split correct and ratings errors hidden
+    instruction: '`istioctl analyze -n shop` should be clean. Press Check this task when you are done; the check
+      reads the live state of the environment.'
+    expected_output: Applied, split correct and ratings errors hidden
+tasks:
+- id: task_1
+  title: 'kubectl apply Is Rejected: Typos, Weights, Durations and Retry Conditions'
+  description: Read admission errors and fix a manifest with an unknown field, bad weights, an invalid duration
+    and an invalid retry condition.
+  background: kubectl apply -f routing.yaml is rejected and nothing is applied.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: An object is not applied, the split is wrong, or ratings errors are still visible.
+solution:
+  summary: retries (not retrys), weight 80/20, perTryTimeout 2s, retryOn 5xx,gateway-error; apply routing.yaml.
+  files_changed: []
+  commands_run:
+  - retries (not retrys), weight 80/20, perTryTimeout 2s, retryOn 5xx,gateway-error; apply routing.yaml.
+  reference_docs: istio-traffic-management
+limitations:
+- 'This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl analyze`
+  codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.'
+- 'Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature).'
+- Requests are sequences of synthetic probes with a reproducible weighted-choice sequence; latencies are scripted
+  numbers; load balancing is round-robin. Whether an undefined subset shows as `NR` or `NC` in the access log depends
+  on the Istio version; the lab uses `NR`.
+scenario_type: fix

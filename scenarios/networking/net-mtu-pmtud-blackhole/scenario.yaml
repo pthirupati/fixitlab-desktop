@@ -1,0 +1,149 @@
+title: 'HTTPS to HQ hangs after the handshake: an ICMP block breaks path MTU discovery'
+slug: net-mtu-pmtud-blackhole
+technology: networking
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: networking
+time_limit: 2100
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The network operations team has raised a ticket: HTTPS to HQ hangs after the handshake: an
+  ICMP block breaks path MTU discovery.
+
+
+  ENVIRONMENT: FixitLab''s network lab console: a topology of routers, switches, firewalls and Linux hosts. Click
+  a device (or its tab) to open its console: IOS-style commands on routers and switches, a Linux shell on hosts.
+  Everything you observe is computed from device configuration; nothing real is touched.
+
+
+  SYMPTOM: `curl https://203.0.113.10` connects and then hangs; small requests work. The WAN link is 1400 bytes.
+  Security blocked all ICMP leaving the LAN interface. Echo from outside must remain blocked.
+
+
+  OBJECTIVE: Fix a PMTUD black hole: an ICMP block hides ''fragmentation needed'', so TCP stalls after the handshake
+  over a 1400-byte link.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated device configuration disturbed, no workaround that only hides the fault) must hold. The checklist
+  updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+initial_state: '`curl https://203.0.113.10` connects and then hangs; small requests work. The WAN link is 1400 bytes.
+  Security blocked all ICMP leaving the LAN interface. Echo from outside must remain blocked.'
+objectives:
+- Reproduce the stall with DF pings and tracepath
+- Identify which ICMP type PMTUD needs
+- Permit only that type, keeping the rest blocked
+- Add an MSS clamp as defence in depth
+hints:
+- order: 1
+  cost: 0
+  content: 'Small requests work and big ones hang: a size problem. `ping -M do -s 1472` sends a 1500-byte packet
+    that may not be fragmented.'
+- order: 2
+  cost: 10
+  content: On the 1400-byte link, the router should answer with 'fragmentation needed'. If you never see that message,
+    something dropped it.
+- order: 3
+  cost: 25
+  content: That message is ICMP destination unreachable (type 3, code 4). The outbound LAN ACL denies all ICMP.
+- order: 4
+  cost: 40
+  content: 'Do not delete the ACL or permit all ICMP: unsolicited echo from outside must still be blocked. Insert
+    a narrow permit before the deny.'
+- order: 5
+  cost: 60
+  content: '`ip access-list extended PROTECT-LAN`, `5 permit icmp any any unreachable`; and on the WAN interface
+    `ip tcp adjust-mss 1360`. Then repeat the DF ping and `curl`.'
+summary: 'Fix a PMTUD black hole: an ICMP block hides ''fragmentation needed'', so TCP stalls after the handshake
+  over a 1400-byte link.'
+estimated_minutes: 35
+xp_reward: 300
+prerequisites:
+- Basic networking literacy
+tags:
+- fix
+- hands-on
+- networking
+- mtu
+- pmtud
+- icmp
+- mss
+- black-hole
+linked_tutorial: tcpip-networking-zero-hero
+what_you_will_learn:
+- Path MTU discovery
+- ICMP types that must pass
+- MSS clamping
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab network lab
+    hostname: netlab
+    ip: 127.0.0.1
+    specs: simulated topology
+  pre_installed:
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
+tasks:
+- id: task_1
+  title: 'HTTPS to HQ hangs after the handshake: an ICMP block breaks path MTU discovery'
+  description: 'Fix a PMTUD black hole: an ICMP block hides ''fragmentation needed'', so TCP stalls after the handshake
+    over a 1400-byte link.'
+  background: '`curl https://203.0.113.10` connects and then hangs; small requests work. The WAN link is 1400 bytes.
+    Security blocked all ICMP leaving the LAN interface. Echo from outside must remain blocked.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: PMTUD still does not work, no MSS clamp is configured, the bulk transfer hangs, or ICMP echo
+      was re-opened.
+solution:
+  summary: Permit ICMP unreachable ahead of the deny on the LAN-facing ACL and clamp the TCP MSS on the WAN interface.
+  files_changed: []
+  commands_run:
+  - Permit ICMP unreachable ahead of the deny on the LAN-facing ACL and clamp the TCP MSS on the WAN interface.
+  reference_docs: networking-fundamentals
+consoles:
+- netlab
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: pmtud
+    command: '# task:pmtud'
+    next_on: task_check
+    title: A 1500-byte DF ping from CLIENT is answered with 'Frag needed ... mtu = 1400'
+    instruction: Use `ping -M do -s 1472 203.0.113.10` and `tracepath`. Which ICMP type carries that message, and
+      which ACL entry eats it? Press Check this task when you are done; the check reads the live engine state.
+    expected_output: A 1500-byte DF ping from CLIENT is answered with 'Frag needed ... mtu = 1400'
+  - step: 2
+    task: mss
+    command: '# task:mss'
+    next_on: task_check
+    title: R1 clamps the TCP MSS (<= 1360) toward the tunnel
+    instruction: 'Even with ICMP allowed, many networks also clamp MSS: `ip tcp adjust-mss` on the WAN interface.
+      Press Check this task when you are done; the check reads the live engine state.'
+    expected_output: R1 clamps the TCP MSS (<= 1360) toward the tunnel
+  - step: 3
+    task: bulk
+    command: '# task:bulk'
+    next_on: task_check
+    title: CLIENT completes a bulk transfer from the HQ web server (curl succeeds)
+    instruction: Both directions must carry full-size segments. Press Check this task when you are done; the check
+      reads the live engine state.
+    expected_output: CLIENT completes a bulk transfer from the HQ web server (curl succeeds)
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'

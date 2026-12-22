@@ -1,0 +1,161 @@
+title: App Cannot Reach the Private RDS Database
+slug: aws-rds-private-unreachable
+technology: aws
+category: Fix
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: aws
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: The cloud operations team has raised a ticket: App Cannot Reach the Private RDS Database.
+
+
+  ENVIRONMENT: FixitLab''s offline AWS practice account (us-east-1, account 123456789012): a VPC with public and
+  private subnets, route tables, internet and NAT gateways, network ACLs and security groups, EC2 instances with
+  EBS volumes and Systems Manager Run Command, S3 buckets with policies, IAM users, groups and roles, RDS, an Application
+  Load Balancer, Lambda and CloudWatch alarms. No real AWS API is called.
+
+
+  SYMPTOM: orders-api-01 cannot connect to orders-db (PostgreSQL in private subnets): connections time out. The
+  database is correctly not publicly accessible. A dedicated security group named orders-db-sg exists, and someone
+  said it was already allowing the app.
+
+
+  OBJECTIVE: Make orders-api-01 reach the private orders-db using security groups, keeping the database private
+  and the rule narrow.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live account state and every constraint
+  (no shortcuts, no extra exposure, nothing else disturbed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file. One-click fix tools are disabled in this
+  lab.
+
+
+  SIMULATION: this is FixitLab''s simulated AWS console, CLI and account. No real AWS service, credential or cost
+  is involved.
+
+
+  LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
+  changes complete in seconds, and only the behaviours this lab needs are modelled.'
+objectives:
+- Attach orders-db-sg to the orders-db instance (it currently uses the default group).
+- Allow PostgreSQL (5432) into orders-db-sg from the app's security group.
+- Confirm orders-api-01 reaches orders-db on 5432 and the database is still private.
+initial_state: 'orders-api-01 cannot connect to orders-db (PostgreSQL in private subnets): connections time out.
+  The database is correctly not publicly accessible. A dedicated security group named orders-db-sg exists, and someone
+  said it was already allowing the app.'
+hints:
+- order: 1
+  cost: 0
+  content: A security group only protects a resource it is attached to. Check what the DB instance itself uses before
+    reading any rule.
+- order: 2
+  cost: 10
+  content: RDS > Databases > orders-db shows the VPC security group in Connectivity & security. Compare it with
+    the group you expected.
+- order: 3
+  cost: 25
+  content: 'Modify the DB instance to use orders-db-sg. Then read that group''s inbound rules: who may connect on
+    5432, and is the app one of them?'
+- order: 4
+  cost: 40
+  content: Reference the app's security group as the source of the rule instead of an IP range, so any instance
+    in that group can connect and nothing else can.
+- order: 5
+  cost: 60
+  content: 'The existing rules allow a bastion group and a stale CIDR from an old network. Add PostgreSQL 5432 from
+    app-sg. Then on orders-api-01 run: pg_isready -h <the DB endpoint> -p 5432. Never open 5432 to 0.0.0.0/0 and
+    never make the database public.'
+summary: Make orders-api-01 reach the private orders-db using security groups, keeping the database private and
+  the rule narrow.
+estimated_minutes: 20
+xp_reward: 150
+prerequisites:
+- Basic aws literacy
+tags:
+- fix
+- hands-on
+- aws
+- troubleshooting
+- rds
+- security-groups
+- private-subnet
+linked_tutorial: aws-cloud-zero-hero
+what_you_will_learn:
+- Security groups apply to the resource they are attached to, not to the VPC
+- Referencing a security group as a rule source for least-privilege access
+- Testing connectivity with Run Command
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab AWS practice account
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - aws
+  - bash
+  - coreutils
+  - journalctl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: App Cannot Reach the Private RDS Database
+  description: Make orders-api-01 reach the private orders-db using security groups, keeping the database private
+    and the rule narrow.
+  background: 'orders-api-01 cannot connect to orders-db (PostgreSQL in private subnets): connections time out.
+    The database is correctly not publicly accessible. A dedicated security group named orders-db-sg exists, and
+    someone said it was already allowing the app.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: orders-db does not use its dedicated group, the app's security group is not allowed on 5432,
+      the database was made public, or a world-wide 5432 rule was added.
+solution:
+  summary: Modify orders-db to use orders-db-sg; add inbound PostgreSQL (5432) from app-sg to orders-db-sg; verify
+    with pg_isready from orders-api-01.
+  files_changed: []
+  commands_run:
+  - Modify orders-db to use orders-db-sg; add inbound PostgreSQL (5432) from app-sg to orders-db-sg; verify with
+    pg_isready from orders-api-01.
+  reference_docs: aws-cloud-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: db-sg
+    command: '# task:db-sg'
+    next_on: task_check
+    title: Attach orders-db-sg to the orders-db instance (it currently uses the default gr…
+    instruction: 'RDS > Databases > orders-db > Modify: VPC security groups. A DB instance is protected by the groups
+      attached to IT, not by groups that merely exist. Press Check this task when you are done; the check reads
+      the live account state.'
+    expected_output: Attach orders-db-sg to the orders-db instance (it currently uses the default group).
+  - step: 2
+    task: sg-rule
+    command: '# task:sg-rule'
+    next_on: task_check
+    title: Allow PostgreSQL (5432) into orders-db-sg from the app's security group.
+    instruction: 'Use the app-sg security group as the SOURCE (not a CIDR, never 0.0.0.0/0): instances in that group
+      may connect. Press Check this task when you are done; the check reads the live account state.'
+    expected_output: Allow PostgreSQL (5432) into orders-db-sg from the app's security group.
+  - step: 3
+    task: connect
+    command: '# task:connect'
+    next_on: task_check
+    title: Confirm orders-api-01 reaches orders-db on 5432 and the database is still priva…
+    instruction: 'Instance > Run command: pg_isready -h orders-db.c9akciq32xze.us-east-1.rds.amazonaws.com -p 5432
+      Press Check this task when you are done; the check reads the live account state.'
+    expected_output: Confirm orders-api-01 reaches orders-db on 5432 and the database is still private.
+learning_track: fundamentals
+limitations:
+- 'A training model of an AWS account, not the real service: it was never compared with live AWS, state changes
+  complete in seconds, and only the behaviours this lab needs are modelled.'

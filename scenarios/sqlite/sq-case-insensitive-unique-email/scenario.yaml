@@ -1,0 +1,262 @@
+title: 'Two accounts, one person: emails that differ only by case'
+slug: sq-case-insensitive-unique-email
+technology: sqlite
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: Two accounts, one person: emails that differ only by case. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  SYMPTOM / STARTING STATE: Support found 20 customers with two accounts: 'user7@example.test' and 'USER7@Example.Test'. The UNIQUE index on email treats them as different strings, and login history is split across the pair.
+
+  OBJECTIVE: Merge accounts whose emails differ by letter case and make the database refuse new ones, with a fast lookup.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: MySQL's default collations are already case-insensitive and PostgreSQL's are not; here you make the rule explicit in the schema, which is correct on every engine.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: merge duplicates and repoint dependents safely'
+initial_state: 'Support found 20 customers with two accounts: ''user7@example.test'' and ''USER7@Example.Test''.
+  The UNIQUE index on email treats them as different strings, and login history is split across the pair. solution.sql
+  contains the starting point; the tests fail until you finish it.'
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Find the pairs first: group users by lower(email) and look at which groups have more than one
+    id.'
+- order: 2
+  cost: 10
+  content: APPROACH - Repoint logins before deleting the duplicate users, otherwise you orphan them.
+- order: 3
+  cost: 25
+  content: WHICH TOOL - A UNIQUE index can be built on an expression such as lower(email), or on a column with a
+    collation such as email COLLATE NOCASE. Either makes SQLite compare ignoring case.
+- order: 4
+  cost: 40
+  content: NARROW DOWN - The old index users_email is case-sensitive and still lets 'USER5@..' in next to 'user5@..'.
+    It has to go (or be replaced).
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - A lookup can only use an expression index when the query repeats the same expression,
+    so the application must query WHERE lower(email) = lower(?) (or COLLATE NOCASE for the collation form).
+summary: Merge accounts whose emails differ by letter case and make the database refuse new ones, with a fast lookup.
+estimated_minutes: 25
+xp_reward: 170
+prerequisites:
+- Basic SQLite SQL literacy
+tags:
+- fix
+- hands-on
+- sqlite
+- collation
+- unique
+- dedupe
+- expression-index
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Merge duplicates and repoint dependents safely
+- Enforce case-insensitive uniqueness with an expression or NOCASE index
+- Make the lookup match the index so it is not a scan
+limitations:
+- MySQL's default collations are already case-insensitive and PostgreSQL's are not; here you make the rule explicit
+  in the schema, which is correct on every engine.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Two accounts, one person: emails that differ only by case'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    schema.sql (read-only) holds users(id, email, name) with a case-sensitive UNIQUE index, and logins(id, user_id, at).
+
+    In solution.sql:
+      1. Merge each pair of accounts whose emails are equal ignoring case into the one with the LOWEST id. No login may be
+         lost: every login must end up on a user that still exists.
+      2. Make the database itself reject a new email that equals an existing one ignoring case.
+      3. Looking a user up ignoring case must be answered from an index. The checks try both common forms:
+           SELECT id FROM users WHERE lower(email) = lower('USER5@EXAMPLE.TEST')
+           SELECT id FROM users WHERE email = 'USER5@EXAMPLE.TEST' COLLATE NOCASE
+         at least one of them must search an index, and both must return the right user.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT);
+      INSERT INTO users WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 150)
+      SELECT n,
+             CASE WHEN n <= 130 THEN 'user' || n || '@example.test' ELSE 'USER' || (n - 130) || '@Example.Test' END,
+             'User ' || n FROM seq;
+      CREATE UNIQUE INDEX users_email ON users(email);
+      CREATE TABLE logins (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, at TEXT NOT NULL);
+      INSERT INTO logins WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 900)
+      SELECT n, 1 + (n * 31) % 150, datetime('2026-02-01', '+' || n || ' hours') FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- users and logins already exist (see schema.sql).
+    readonly: false
+  visible_tests:
+  - name: duplicate accounts are merged
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM users') == 130, scalar('SELECT COUNT(*) FROM users')
+  - name: a case variant of an existing email is rejected
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO users(email, name) VALUES ('User5@EXAMPLE.test', 'x')")
+  hidden_tests:
+  - name: survivors are the lowest ids
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sorted(r[0] for r in rows('SELECT id FROM users')) == list(range(1, 131))
+  - name: no login was lost and none points at a deleted user
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM logins') == 900
+      assert scalar('SELECT COUNT(*) FROM logins WHERE user_id NOT IN (SELECT id FROM users)') == 0
+  - name: a merged account keeps its logins
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT);\nINSERT INTO users WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 150)\nSELECT n,\n       CASE WHEN n <= 130 THEN 'user' || n || '@example.test' ELSE 'USER' || (n - 130) || '@Example.Test' END,\n       'User ' || n FROM seq;\nCREATE UNIQUE INDEX users_email ON users(email);\nCREATE TABLE logins (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, at TEXT NOT NULL);\nINSERT INTO logins WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 900)\nSELECT n, 1 + (n * 31) % 150, datetime('2026-02-01', '+' || n || ' hours') FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = o.execute("SELECT COUNT(*) FROM logins WHERE user_id IN (SELECT id FROM users WHERE lower(email) = 'user5@example.test')").fetchone()[0]
+      got = scalar('SELECT COUNT(*) FROM logins WHERE user_id = 5')
+      assert got == want and got > 0, (got, want)
+  - name: a genuinely new email is accepted in any case
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO users(email, name) VALUES ('Brand.New@Example.test', 'n')")
+      assert scalar('SELECT COUNT(*) FROM users') == 131
+  - name: a case-insensitive lookup returns the right user
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT id FROM users WHERE lower(email) = lower('USER5@EXAMPLE.TEST')") == [(5,)] and rows("SELECT id FROM users WHERE email = 'USER5@EXAMPLE.TEST' COLLATE NOCASE") == [(5,)], (rows("SELECT id FROM users WHERE lower(email) = lower('USER5@EXAMPLE.TEST')"), rows("SELECT id FROM users WHERE email = 'USER5@EXAMPLE.TEST' COLLATE NOCASE"))
+  - name: the lookup is answered from an index
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      pa, pb = plan("SELECT id FROM users WHERE lower(email) = lower('USER5@EXAMPLE.TEST')"), plan("SELECT id FROM users WHERE email = 'USER5@EXAMPLE.TEST' COLLATE NOCASE")
+      ok = lambda p: 'USING' in p and 'INDEX' in p and 'SCAN' not in p
+      assert ok(pa) or ok(pb), (pa, pb)
+  - name: users are not dropped and rebuilt without data
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert columns('users') == ['id', 'email', 'name']
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  -- Merge the accounts that differ only by letter case, keeping the lowest id and repointing logins.
+  UPDATE logins SET user_id = (
+    SELECT MIN(u2.id) FROM users u2
+    WHERE lower(u2.email) = (SELECT lower(u1.email) FROM users u1 WHERE u1.id = logins.user_id));
+  DELETE FROM users WHERE id NOT IN (SELECT MIN(id) FROM users GROUP BY lower(email));
+
+  -- Enforce it from now on, with an index the case-insensitive lookup can use.
+  DROP INDEX users_email;
+  CREATE UNIQUE INDEX users_email_ci ON users(lower(email));

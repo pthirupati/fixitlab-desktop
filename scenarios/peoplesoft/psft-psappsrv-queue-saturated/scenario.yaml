@@ -1,0 +1,162 @@
+title: 'PIA Times Out at Month-End: PSAPPSRV Is Capped at 4'
+slug: psft-psappsrv-queue-saturated
+category: Fix
+description: 'CONTEXT: The PeopleSoft administration team has raised a ticket: PIA Times Out at Month-End: PSAPPSRV
+  Is Capped at 4.
+
+
+  ENVIRONMENT: FixitLab''s PeopleSoft HCM/FSCM 9.2 training environment (PeopleTools 8.59 model): the PIA console
+  with Process Monitor and Server List, PSADMIN domains (application server, PIA web server, Process Scheduler on
+  PSNT and PSUNX), Integration Broker (gateway, nodes PSFT_HR / PSFT_EP, queues, routings, Service Operations Monitor),
+  security (user profiles, permission lists, row security) and a read-only SQL console.
+
+
+  SYMPTOM: About 170 users are signed in and every page takes 30 seconds or times out. The web server is healthy;
+  payroll is running on the Process Scheduler.
+
+
+  OBJECTIVE: Size the Tuxedo PSAPPSRV pool for the user load within the host''s memory, apply it with a restart
+  of only the application server, and confirm the queue drains.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live PeopleSoft state and every constraint
+  (nothing else recycled, over-granted, cancelled or reconfigured) must hold. The checklist updates as you work
+  and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of PeopleTools administration (Process Scheduler, PSADMIN domains, Integration Broker,
+  security), not Oracle software: it was never compared with a real PeopleSoft system, timings are instant, and
+  the SQL console exposes simplified tables.'
+difficulty: medium
+lab_mode: simulation
+simulation_type: peoplesoft
+technology: peoplesoft
+jira_priority: High
+time_limit: 1500
+max_score: 100
+is_free: true
+dual_terminal: false
+objectives:
+- Read the Tuxedo queue and server list with tmadmin
+- Work out the PSAPPSRV instances the load needs (about one per 12 users)
+- Save PSAPPSRV_MAX and restart only the APPSRV domain
+- Confirm nothing is queued and that memory was respected
+initial_state: About 170 users are signed in and every page takes 30 seconds or times out. The web server is healthy;
+  payroll is running on the Process Scheduler.
+hints:
+- order: 1
+  cost: 0
+  content: 'A slow, timing-out PIA with a healthy web tier points at the next tier: the application server. Ask
+    how many requests are waiting for a PSAPPSRV process.'
+- order: 2
+  cost: 10
+  content: 'In the PSADMIN console run `tmadmin pq` and `tmadmin psr`: the APPQ queue length and the number of PSAPPSRV
+    servers are the evidence.'
+- order: 3
+  cost: 25
+  content: Roughly 12 users per PSAPPSRV instance, so 170 users need about 15. Each instance uses about 1 GB and
+    the JVM already holds 4 GB of the 24 GB host.
+- order: 4
+  cost: 40
+  content: A saved domain setting does nothing until the domain restarts, and recycling WEB or PRCS_PSUNX would
+    drop sessions and the payroll run.
+- order: 5
+  cost: 60
+  content: 'PSADMIN Domains, APPSRV: save PSAPPSRV_MAX 16, then `psadmin -c restart -d HCM92`; check `tmadmin pq`
+    again. Values above 20 exhaust the host. (console action domain_configure).'
+summary: Size the Tuxedo PSAPPSRV pool for the user load within the host's memory, apply it with a restart of only
+  the application server, and confirm the queue drains.
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic peoplesoft literacy
+tags:
+- fix
+- hands-on
+- peoplesoft
+- administration
+- tuxedo
+- tmadmin
+- psappsrv
+linked_tutorial: peoplesoft-zero-hero
+what_you_will_learn:
+- Reading the Tuxedo queue
+- Why a saved setting needs a restart
+- Sizing within host memory
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab PeopleSoft app server lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - peoplesoft
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'PIA Times Out at Month-End: PSAPPSRV Is Capped at 4'
+  description: Size the Tuxedo PSAPPSRV pool for the user load within the host's memory, apply it with a restart
+    of only the application server, and confirm the queue drains.
+  background: About 170 users are signed in and every page takes 30 seconds or times out. The web server is healthy;
+    payroll is running on the Process Scheduler.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: PSAPPSRV_MAX is not 15-20, was not made live by a restart, memory is exceeded, or WEB or PSUNX
+      was recycled.
+solution:
+  summary: Run tmadmin pq, save PSAPPSRV_MAX between 15 and 20 for APPSRV, restart only APPSRV with psadmin -c restart
+    -d HCM92, and confirm the queue is empty. (console action domain_configure)
+  files_changed: []
+  commands_run:
+  - Run tmadmin pq, save PSAPPSRV_MAX between 15 and 20 for APPSRV, restart only APPSRV with psadmin -c restart
+    -d HCM92, and confirm the queue is empty. (console action domain_configure)
+  reference_docs: peoplesoft-zero-hero
+hosted_as: peoplesoft
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: look
+    command: '# task:look'
+    next_on: task_check
+    title: Read the Tuxedo queue with tmadmin (psr and pq)
+    instruction: 'Console: `tmadmin pq` shows queued requests on APPQ; `tmadmin psr` shows the servers. Press Check
+      this task when you are done; the check reads the live PeopleSoft state.'
+    expected_output: Read the Tuxedo queue with tmadmin (psr and pq)
+  - step: 2
+    task: size
+    command: '# task:size'
+    next_on: task_check
+    title: Raise PSAPPSRV_MAX to about one instance per 12 users (15 to 20)
+    instruction: 'PSADMIN Domains, APPSRV: PSAPPSRV_MAX. Do not exceed what the host''s RAM allows. Press Check
+      this task when you are done; the check reads the live PeopleSoft state.'
+    expected_output: Raise PSAPPSRV_MAX to about one instance per 12 users (15 to 20)
+  - step: 3
+    task: restart
+    command: '# task:restart'
+    next_on: task_check
+    title: Restart only the APPSRV domain so the saved value is live
+    instruction: 'A saved domain setting applies after a restart: `psadmin -c restart -d HCM92`. Press Check this
+      task when you are done; the check reads the live PeopleSoft state.'
+    expected_output: Restart only the APPSRV domain so the saved value is live
+  - step: 4
+    task: done
+    command: '# task:done'
+    next_on: task_check
+    title: PIA is responsive for the current load
+    instruction: 'Check the performance banner and `tmadmin pq`: nothing should be queued. Press Check this task
+      when you are done; the check reads the live PeopleSoft state.'
+    expected_output: PIA is responsive for the current load
+limitations:
+- 'A training model of PeopleTools administration (Process Scheduler, PSADMIN domains, Integration Broker, security),
+  not Oracle software: it was never compared with a real PeopleSoft system, timings are instant, and the SQL console
+  exposes simplified tables.'

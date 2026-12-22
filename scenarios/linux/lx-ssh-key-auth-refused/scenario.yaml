@@ -1,0 +1,164 @@
+title: 'CI Key Refused for deploy: Loose Modes, a Wrapped Key and the Wrong SELinux Label'
+slug: lx-ssh-key-auth-refused
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: /root/CI-ACCESS.txt: the CI runner cannot log in as deploy. The laptop key still works and
+  sshd_config must not be loosened.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `ssh -i /root/ci/id_ed25519 deploy@localhost id` answers `Permission denied (publickey,gssapi-keyex,gssapi-with-mic)`;
+  /var/log/secure has `bad ownership or modes`.
+
+
+  OBJECTIVE: Diagnose three independent reasons sshd ignores a valid public key and fix each without loosening sshd_config.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The login is a policy check (sshd running, public-key auth on, AllowGroups/Users, StrictModes on
+  ownership and modes, SELinux label, key match); no cryptography or network is involved. Only ed25519 and RSA key
+  lines are understood; options such as command= and from= are not evaluated. SELinux is modelled as file types;
+  the ssh_home_t rule for ~/.ssh is the only label this lab needs.'
+objectives:
+- Read /var/log/secure and audit.log to find why sshd refuses the key
+- Fix ownership and modes of the home directory, ~/.ssh and authorized_keys
+- Put the complete CI public key on one line and keep the laptop key
+- Restore the SELinux label and test the login
+initial_state: '`ssh -i /root/ci/id_ed25519 deploy@localhost id` answers `Permission denied (publickey,gssapi-keyex,gssapi-with-mic)`;
+  /var/log/secure has `bad ownership or modes`.'
+hints:
+- order: 1
+  cost: 0
+  content: '`tail /var/log/secure`: `Authentication refused: bad ownership or modes for directory /home/deploy`.
+    sshd (StrictModes) rejects paths that group or others can write.'
+- order: 2
+  cost: 10
+  content: '`ls -ld /home/deploy /home/deploy/.ssh /home/deploy/.ssh/authorized_keys`: the home is 775 and authorized_keys
+    is 664 and owned by root. Use `chmod 755 /home/deploy`, `chmod 600 ...authorized_keys` and `chown deploy:deploy`.'
+- order: 3
+  cost: 25
+  content: '`cat /home/deploy/.ssh/authorized_keys`: the CI key was pasted wrapped over two lines, so sshd sees
+    a truncated key. Rebuild the file from /root/ci/id_ed25519.pub and keep the deploy@laptop line (`grep deploy@laptop`).'
+- order: 4
+  cost: 40
+  content: 'After the file is right, `ls -Z` / `ausearch -m avc` show authorized_keys carries tmp_t from the copy:
+    `restorecon -R /home/deploy/.ssh` gives it ssh_home_t.'
+- order: 5
+  cost: 60
+  content: grep deploy@laptop authorized_keys > /tmp/ak.new; cat /root/ci/id_ed25519.pub >> /tmp/ak.new; cat /tmp/ak.new
+    > authorized_keys; chown deploy:deploy; chmod 600; chmod 755 /home/deploy; restorecon -R /home/deploy/.ssh;
+    ssh -i /root/ci/id_ed25519 deploy@localhost id.
+summary: Diagnose three independent reasons sshd ignores a valid public key and fix each without loosening sshd_config.
+estimated_minutes: 30
+xp_reward: 300
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- ssh
+- authorized_keys
+- StrictModes
+- restorecon
+- selinux
+- permissions
+- chmod
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- StrictModes and directory modes
+- authorized_keys format (one key per line)
+- SELinux labels for ~/.ssh
+- Testing key login with ssh -i
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'CI Key Refused for deploy: Loose Modes, a Wrapped Key and the Wrong SELinux Label'
+  description: Diagnose three independent reasons sshd ignores a valid public key and fix each without loosening
+    sshd_config.
+  background: '`ssh -i /root/ci/id_ed25519 deploy@localhost id` answers `Permission denied (publickey,gssapi-keyex,gssapi-with-mic)`;
+    /var/log/secure has `bad ownership or modes`.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: chmod 755 /home/deploy, chown deploy:deploy and chmod 600 authorized_keys, rebuild authorized_keys with
+    the laptop key plus the unwrapped CI public key, restorecon -R /home/deploy/.ssh.
+  files_changed: []
+  commands_run:
+  - chmod 755 /home/deploy, chown deploy:deploy and chmod 600 authorized_keys, rebuild authorized_keys with the
+    laptop key plus the unwrapped CI public key, restorecon -R /home/deploy/.ssh.
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Home, ~/.ssh and authorized_keys belong to deploy and are not group- or world-w…
+    instruction: Home, ~/.ssh and authorized_keys belong to deploy and are not group- or world-writable. Work in
+      the terminal, then press Check this task; the check reads the live state of the host.
+    expected_output: Home, ~/.ssh and authorized_keys belong to deploy and are not group- or world-writable
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: authorized_keys has the complete CI public key on one line
+    instruction: authorized_keys has the complete CI public key on one line. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: authorized_keys has the complete CI public key on one line
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: authorized_keys has the SELinux type ssh_home_t
+    instruction: authorized_keys has the SELinux type ssh_home_t. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: authorized_keys has the SELinux type ssh_home_t
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: ssh -i /root/ci/id_ed25519 deploy@localhost succeeds
+    instruction: ssh -i /root/ci/id_ed25519 deploy@localhost succeeds. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: ssh -i /root/ci/id_ed25519 deploy@localhost succeeds
+limitations:
+- The login is a policy check (sshd running, public-key auth on, AllowGroups/Users, StrictModes on ownership and
+  modes, SELinux label, key match); no cryptography or network is involved.
+- Only ed25519 and RSA key lines are understood; options such as command= and from= are not evaluated.
+- SELinux is modelled as file types; the ssh_home_t rule for ~/.ssh is the only label this lab needs.

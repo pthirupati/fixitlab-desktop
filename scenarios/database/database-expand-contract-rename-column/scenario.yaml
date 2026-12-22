@@ -1,0 +1,252 @@
+title: Rename customers.fullname to display_name while the old app version is still deployed
+slug: database-expand-contract-rename-column
+technology: database
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: |-
+  CONTEXT: Rename customers.fullname to display_name while the old app version is still deployed. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
+
+  SYMPTOM / STARTING STATE: A plain ALTER TABLE ... RENAME COLUMN breaks the version of the app that is still running during the rolling deploy: its SELECT, INSERT and UPDATE statements use fullname. The team needs a migration both versions survive.
+
+  OBJECTIVE: Do the rename as expand then contract: the new column and the new table name for new code, a compatibility view with the old column name that still accepts inserts and updates for old code.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: run a rename as expand then contract so old and new app versions both work'
+initial_state: 'A plain ALTER TABLE ... RENAME COLUMN breaks the version of the app that is still running during
+  the rolling deploy: its SELECT, INSERT and UPDATE statements use fullname. The team needs a migration both versions
+  survive. solution.sql contains the starting point; the tests fail until you finish it.'
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT - A direct RENAME COLUMN is fine for the database but not for the old app, which still says fullname.
+    Expand/contract keeps both vocabularies alive until every client has moved.
+- order: 2
+  cost: 10
+  content: 'APPROACH - Step 1 (expand/rename): ALTER TABLE customers RENAME COLUMN fullname TO display_name; SQLite
+    rewrites the table definition and keeps the data. New code uses customers.display_name.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - Step 2 (compatibility): CREATE VIEW customers_v1 AS SELECT id, display_name AS fullname,
+    email FROM customers; The old app''s SELECT now works against the view.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - Views are read-only unless you add INSTEAD OF triggers: CREATE TRIGGER customers_v1_ins
+    INSTEAD OF INSERT ON customers_v1 BEGIN INSERT INTO customers (display_name, email) VALUES (NEW.fullname, NEW.email);
+    END;'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION - And one for updates: CREATE TRIGGER customers_v1_upd INSTEAD OF UPDATE ON customers_v1
+    BEGIN UPDATE customers SET display_name = NEW.fullname, email = NEW.email WHERE id = OLD.id; END; Verify old-style
+    INSERT and UPDATE statements against customers_v1. Write the statements in solution.sql and use Run to check
+    each one.'
+summary: 'Do the rename as expand then contract: the new column and the new table name for new code, a compatibility
+  view with the old column name that still accepts inserts and updates for old code.'
+estimated_minutes: 30
+xp_reward: 230
+prerequisites:
+- Basic database administration SQL literacy
+tags:
+- fix
+- hands-on
+- database
+- migration
+- expand-contract
+- views
+- instead-of-triggers
+linked_tutorial: database-engineering-zero-hero
+what_you_will_learn:
+- Run a rename as expand then contract so old and new app versions both work
+- Expose the old schema through a view
+- Make the view writable with INSTEAD OF triggers
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Rename customers.fullname to display_name while the old app version is still deployed
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run:
+  - ALTER TABLE customers RENAME COLUMN fullname TO display_name;
+  - CREATE VIEW customers_v1 AS SELECT id, display_name AS fullname, email FROM customers;
+  - CREATE TRIGGER customers_v1_ins INSTEAD OF INSERT ON customers_v1
+  - BEGIN
+  - INSERT INTO customers (display_name, email) VALUES (NEW.fullname, NEW.email);
+  - END;
+  - CREATE TRIGGER customers_v1_upd INSTEAD OF UPDATE ON customers_v1
+  - BEGIN
+  - UPDATE customers SET display_name = NEW.fullname, email = NEW.email WHERE id = OLD.id;
+  - END;
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    After your script:
+      - the table customers has the column display_name (NOT NULL) holding the existing names, and no column called fullname;
+      - a view customers_v1(id, fullname, email) shows the same rows with display_name exposed as fullname, so the OLD application's SELECT still works;
+      - INSERT INTO customers_v1 (fullname, email) VALUES (...) and UPDATE customers_v1 SET fullname = ... WHERE id = ... write through to customers.display_name (use INSTEAD OF triggers);
+      - the 3 existing rows and the unique email constraint are untouched.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, fullname TEXT NOT NULL, email TEXT NOT NULL UNIQUE);
+      INSERT INTO customers (id, fullname, email) VALUES (1, 'Ada Lovelace', 'ada@x.com'), (2, 'Alan Turing', 'alan@x.com'), (3, 'Grace Hopper', 'grace@x.com');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ALTER TABLE customers RENAME COLUMN fullname TO display_name;
+      -- CREATE VIEW customers_v1 ...;
+      -- CREATE TRIGGER ... INSTEAD OF INSERT / UPDATE ON customers_v1 ...;
+    readonly: false
+  visible_tests:
+  - name: the new column holds the names
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, display_name FROM customers ORDER BY id') == [(1,'Ada Lovelace'),(2,'Alan Turing'),(3,'Grace Hopper')]
+  - name: the old query still works through the view
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, fullname, email FROM customers_v1 ORDER BY id')[0] == (1, 'Ada Lovelace', 'ada@x.com')
+  hidden_tests:
+  - name: fullname is gone from the table
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'fullname' not in columns('customers') and 'display_name' in columns('customers')
+  - name: old code can insert through the view
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO customers_v1 (fullname, email) VALUES ('Edsger Dijkstra', 'edsger@x.com')")
+      assert rows("SELECT display_name FROM customers WHERE email = 'edsger@x.com'") == [('Edsger Dijkstra',)]
+  - name: old code can update through the view
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE customers_v1 SET fullname = 'Ada King' WHERE id = 1")
+      assert rows('SELECT display_name FROM customers WHERE id = 1') == [('Ada King',)]
+      assert rows('SELECT fullname FROM customers_v1 WHERE id = 1') == [('Ada King',)]
+  - name: new code writes are visible to old code
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE customers SET display_name = 'G. Hopper' WHERE id = 3")
+      assert rows('SELECT fullname FROM customers_v1 WHERE id = 3') == [('G. Hopper',)]
+  - name: display_name is NOT NULL and email stays unique
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO customers (display_name, email) VALUES (NULL, 'z@x.com')")
+      assert raises("INSERT INTO customers_v1 (fullname, email) VALUES ('Dup', 'ada@x.com')")
+  - name: no rows were lost or duplicated
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM customers') == 3
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  ALTER TABLE customers RENAME COLUMN fullname TO display_name;
+
+  CREATE VIEW customers_v1 AS SELECT id, display_name AS fullname, email FROM customers;
+
+  CREATE TRIGGER customers_v1_ins INSTEAD OF INSERT ON customers_v1
+  BEGIN
+    INSERT INTO customers (display_name, email) VALUES (NEW.fullname, NEW.email);
+  END;
+
+  CREATE TRIGGER customers_v1_upd INSTEAD OF UPDATE ON customers_v1
+  BEGIN
+    UPDATE customers SET display_name = NEW.fullname, email = NEW.email WHERE id = OLD.id;
+  END;

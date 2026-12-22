@@ -1,0 +1,166 @@
+title: 'No Outbound Internet After a Network Change: Default Route to None'
+slug: az-udr-default-route-blackhole
+technology: azure
+category: Troubleshoot
+difficulty: medium
+lab_mode: simulation
+simulation_type: azure
+infrastructure_type: docker
+time_limit: 900
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The cloud operations team has raised a ticket: No Outbound Internet After a Network Change:
+  Default Route to None.
+
+
+  ENVIRONMENT: FixitLab''s Azure practice subscription: the Azure portal (virtual machines, disks, networking, storage,
+  Key Vault, access control, App Service, Monitor), Cloud Shell with the az CLI, Network Watcher diagnostics, and
+  a lab terminal for the primary VM.
+
+
+  SYMPTOM: vm-app01 (snet-app) cannot reach the package repository 52.239.1.10 on 443 since route table rt-app was
+  attached. rt-app has default-drop (0.0.0.0/0 to None) and to-onprem (10.20.0.0/16 to VirtualNetworkGateway). The
+  NSG allows outbound.
+
+
+  OBJECTIVE: Find the user-defined route that drops all Internet-bound traffic and repair it without losing the
+  on-premises route.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live Azure resource state and every constraint
+  (least privilege kept, nothing deleted, no security control weakened) must hold. The checklist updates as you
+  work and each task can be checked on its own; nothing is checked by a marker file, and the legacy one-click shortcuts
+  do not exist.
+
+
+  LIMITATIONS: A training model of the Azure portal and CLI, never compared with a real subscription: rule and route
+  evaluation covers the cases these labs need, changes apply instantly, and prices and metrics are illustrative.'
+initial_state: vm-app01 (snet-app) cannot reach the package repository 52.239.1.10 on 443 since route table rt-app
+  was attached. rt-app has default-drop (0.0.0.0/0 to None) and to-onprem (10.20.0.0/16 to VirtualNetworkGateway).
+  The NSG allows outbound.
+objectives:
+- Query the next hop for 52.239.1.10 and read the route that captures it
+- Remove or replace the drop route so the next hop is Internet
+- Keep to-onprem and the route table association
+- Run the connection test and see Reachable
+hints:
+- order: 1
+  cost: 0
+  content: 'If the NSG allows the traffic, look at routing: which route decides where packets to the Internet go?'
+- order: 2
+  cost: 10
+  content: Network Watcher > Next hop for vm-app01 to 52.239.1.10 names the route and its next hop type.
+- order: 3
+  cost: 25
+  content: A user route for 0.0.0.0/0 overrides the system route to the Internet, and the next hop type None drops
+    everything.
+- order: 4
+  cost: 40
+  content: Delete default-drop from rt-app (az network route-table route delete), or replace it with a 0.0.0.0/0
+    route whose next hop type is Internet.
+- order: 5
+  cost: 60
+  content: Do not touch to-onprem or detach rt-app from snet-app; then run the connection test to 52.239.1.10 on
+    443.
+summary: Find the user-defined route that drops all Internet-bound traffic and repair it without losing the on-premises
+  route.
+estimated_minutes: 15
+xp_reward: 150
+prerequisites:
+- Basic networking (ACLs, firewall rule ordering)
+tags:
+- troubleshoot
+- hands-on
+- azure
+- networking
+- routing
+linked_tutorial: azure-cloud-zero-hero
+what_you_will_learn:
+- How user-defined routes override system routes
+- The next hop type None as a black hole
+- Fixing one route without disturbing the others
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 LTS
+    hostname: vm-web01
+    ip: 10.10.1.4
+    specs: Standard_B2s (2 vCPU / 4 GiB) behind nsg-web with no inbound rule for TCP/22
+  pre_installed:
+  - azure-portal
+  credentials:
+  - user: admin@fixitlab.onmicrosoft.com
+    password: lab123
+tasks:
+- id: task_1
+  title: 'No Outbound Internet After a Network Change: Default Route to None'
+  description: Find the user-defined route that drops all Internet-bound traffic and repair it without losing the
+    on-premises route.
+  background: vm-app01 (snet-app) cannot reach the package repository 52.239.1.10 on 443 since route table rt-app
+    was attached. rt-app has default-drop (0.0.0.0/0 to None) and to-onprem (10.20.0.0/16 to VirtualNetworkGateway).
+    The NSG allows outbound.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Internet traffic still drops, the on-premises route or the association was removed, or the connection
+      test was not run.
+solution:
+  summary: az network watcher show-next-hop --vm vm-app01 --dest-ip 52.239.1.10; az network route-table route delete
+    --route-table-name rt-app -n default-drop; connection test vm-app01 -> 52.239.1.10:443 Reachable.
+  files_changed: []
+  commands_run:
+  - az network watcher show-next-hop --vm vm-app01 --dest-ip 52.239.1.10; az network route-table route delete --route-table-name
+    rt-app -n default-drop; connection test vm-app01 -> 52.239.1.10:443 Reachable.
+  reference_docs: azure-cloud-zero-hero
+consoles:
+- azure
+- terminal
+lab_servers:
+- id: vm-web01
+  role: primary
+  hostname: vm-web01
+  persona: azure
+  appears_in:
+  - azure
+  - terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Query the next hop from vm-app01 to 52.239.1.10 and read which route captures it
+    instruction: 'Network Watcher > Next hop: VM vm-app01, destination 52.239.1.10 (az network watcher show-next-hop).
+      Press Check this task when you are done; the check reads the live Azure state.'
+    expected_output: Query the next hop from vm-app01 to 52.239.1.10 and read which route captures it
+  - step: 2
+    task: fix
+    command: '# task:fix'
+    next_on: task_check
+    title: Make the next hop for 52.239.1.10 the Internet
+    instruction: A user route beats the system 0.0.0.0/0 route. Delete default-drop, or replace it with a route
+      whose next hop type is Internet. Press Check this task when you are done; the check reads the live Azure state.
+    expected_output: Make the next hop for 52.239.1.10 the Internet
+  - step: 3
+    task: onprem
+    command: '# task:onprem'
+    next_on: task_check
+    title: Keep the on-premises route and the route table association in place
+    instruction: Only the drop route is faulty. Press Check this task when you are done; the check reads the live
+      Azure state.
+    expected_output: Keep the on-premises route and the route table association in place
+  - step: 4
+    task: verify
+    command: '# task:verify'
+    next_on: task_check
+    title: Run the connection test to 52.239.1.10 on 443 and see Reachable
+    instruction: 'Network Watcher > Connection troubleshoot: source vm-app01, destination 52.239.1.10, port 443.
+      Press Check this task when you are done; the check reads the live Azure state.'
+    expected_output: Run the connection test to 52.239.1.10 on 443 and see Reachable
+limitations:
+- 'A training model of the Azure portal and CLI, never compared with a real subscription: rule and route evaluation
+  covers the cases these labs need, changes apply instantly, and prices and metrics are illustrative.'

@@ -1,0 +1,157 @@
+title: 'Signed-image admission: enforce, pin the signer identity, cover our registry and nothing else'
+slug: dso-signed-image-admission-policy
+technology: devsecops-supplychain
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Signed-image admission: enforce, pin the signer identity, cover our registry and nothing
+  else.
+
+
+  ENVIRONMENT: FixitLab''s DevSecOps workbench: a small repository with a GitHub-Actions-style workflow, scanner
+  configuration and supply-chain policy files in an editor, and a console that runs the pipeline model with deterministic
+  stub scanners. Offline and synthetic: real YAML grammar, real flag semantics, nothing executed for real.
+
+
+  TICKET: The cluster''s image policy only warns, trusts any signer (`subjectRegExp: .*`) and covers only the api
+  image. Rewrite it so unsigned and mutable-tag images are rejected, only acme/shop''s release workflow on main
+  counts as a signer, every image under registry.acme.test/shop/ (even future ones) is covered, and Kubernetes system
+  images still start.
+
+
+  OBJECTIVE: Write an image admission policy that enforces signatures, trusts exactly one signer identity, covers
+  our registry and lets system images start.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: A model of the policy-controller''s ClusterImagePolicy fields used here (mode, images.glob, keyless
+  identities with exact or regular-expression issuer/subject, anchored matching); there is no Fulcio, Rekor or admission
+  webhook, and tag resolution is a fixed table. The pipeline, the scanners, the registries and every package or
+  image are a deterministic synthetic model (real YAML grammar, real flag semantics, no network, nothing executed
+  for real); versions, CVE ids and digests are invented for the lab.'
+objectives:
+- Switch the policy from warn to enforce
+- Pin the keyless signer identity
+- Cover every image under registry.acme.test/shop/
+- Keep Kubernetes system images admitted
+initial_state: 'The cluster''s image policy only warns, trusts any signer (`subjectRegExp: .*`) and covers only
+  the api image. Rewrite it so unsigned and mutable-tag images are rejected, only acme/shop''s release workflow
+  on main counts as a signer, every image under registry.acme.test/shop/ (even future ones) is covered, and Kubernetes
+  system images still start.'
+hints:
+- order: 1
+  cost: 0
+  content: Read README.md and run `policy test-all` to see which attack images are admitted.
+- order: 2
+  cost: 10
+  content: 'mode: warn admits everything with a log line: use enforce.'
+- order: 3
+  cost: 25
+  content: 'subjectRegExp: .* trusts every signer. Give the issuer and the exact subject of acme/shop''s release
+    workflow on main.'
+- order: 4
+  cost: 40
+  content: 'The glob covers only registry.acme.test/shop/api**: a new service and the worker are outside it.'
+- order: 5
+  cost: 60
+  content: 'Use registry.acme.test/shop/** (not **): `**` would also deny the unsigned registry.k8s.io system images.'
+estimated_minutes: 30
+xp_reward: 250
+summary: Write an image admission policy that enforces signatures, trusts exactly one signer identity, covers our
+  registry and lets system images start.
+tags:
+- devsecops
+- hands-on
+- supply-chain
+- ci-cd
+- cosign
+- admission-control
+- sigstore
+what_you_will_learn:
+- Enforce versus warn
+- Keyless identity pinning
+- Policy scope
+consoles:
+- secops
+dual_terminal: false
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Unsigned images and mutable tags are rejected while our signed images are admitted
+    instruction: 'spec.mode: enforce Press Check this task when you are done; the check runs your files against
+      the lab''s hidden cases.'
+    expected_output: Unsigned images and mutable tags are rejected while our signed images are admitted
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: 'Only acme/shop''s release workflow on refs/heads/main from GitHub''s issuer is trusted: a f…'
+    instruction: 'issuer: https://token.actions.githubusercontent.com; subject: https://github.com/acme/shop/.github/workflows/release.yml@refs/heads/main
+      Press Check this task when you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: 'Only acme/shop''s release workflow on refs/heads/main from GitHub''s issuer is trusted: a
+      fork''s signature and a feature-branch signature are rejected'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The policy covers every image under registry.acme.test/shop/ (including a new service) bu…
+    instruction: 'images: - glob: "registry.acme.test/shop/**"   (not `**`, not shop/api**) Press Check this task
+      when you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: The policy covers every image under registry.acme.test/shop/ (including a new service) but
+      not Kubernetes system images
+tasks:
+- id: task_1
+  title: 'Signed-image admission: enforce, pin the signer identity, cover our registry and nothing else'
+  description: Write an image admission policy that enforces signatures, trusts exactly one signer identity, covers
+    our registry and lets system images start.
+  background: 'The cluster''s image policy only warns, trusts any signer (`subjectRegExp: .*`) and covers only the
+    api image. Rewrite it so unsigned and mutable-tag images are rejected, only acme/shop''s release workflow on
+    main counts as a signer, every image under registry.acme.test/shop/ (even future ones) is covered, and Kubernetes
+    system images still start.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: An unsigned, fork-signed or branch-signed image is admitted, a legitimate or system image is
+      denied, or the scope is wrong.
+solution:
+  summary: 'mode: enforce; images glob registry.acme.test/shop/**; identity issuer https://token.actions.githubusercontent.com
+    and the exact main-workflow subject.'
+  files_changed: []
+  commands_run:
+  - 'mode: enforce; images glob registry.acme.test/shop/**; identity issuer https://token.actions.githubusercontent.com
+    and the exact main-workflow subject.'
+  reference_docs: devsecops-supplychain
+limitations:
+- A model of the policy-controller's ClusterImagePolicy fields used here (mode, images.glob, keyless identities
+  with exact or regular-expression issuer/subject, anchored matching); there is no Fulcio, Rekor or admission webhook,
+  and tag resolution is a fixed table.
+- The pipeline, the scanners, the registries and every package or image are a deterministic synthetic model (real
+  YAML grammar, real flag semantics, no network, nothing executed for real); versions, CVE ids and digests are invented
+  for the lab.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []

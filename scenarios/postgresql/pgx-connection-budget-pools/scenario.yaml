@@ -1,0 +1,264 @@
+title: 'Too many connections: the pools add up to more than the server allows'
+slug: pgx-connection-budget-pools
+technology: postgresql
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: Too many connections: the pools add up to more than the server allows. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables below imitate the shape of PostgreSQL's catalog and statistics views (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a PostgreSQL server.
+
+  SYMPTOM / STARTING STATE: At peak the application logs 'FATAL: sorry, too many clients already'. Each team sized its own pool; nobody added them up. Sessions also pile up 'idle in transaction' because no timeout is set.
+
+  OBJECTIVE: Resize four application pools to fit max_connections with headroom, without starving any app, and stop idle-in-transaction leaks.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: The server and pool values are a written snapshot, not live connections. PgBouncer transaction pooling (which lets many clients share few backends) is the usual real-world fix and is not modelled.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: add up pool sizes across applications against max_connections'
+initial_state: 'At peak the application logs ''FATAL: sorry, too many clients already''. Each team sized its own
+  pool; nobody added them up. Sessions also pile up ''idle in transaction'' because no timeout is set. solution.sql
+  contains the starting point; the tests fail until you finish it.'
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Add it up first: 6x20 + 4x25 + 2x30 + 4x10 = 320 potential connections against a server that
+    accepts 97 non-reserved ones.'
+- order: 2
+  cost: 10
+  content: APPROACH - Budget = max_connections - superuser_reserved_connections = 97. Ten percent headroom means
+    total demand must be at most 87.
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - Each instance needs at least peak_active + 2 connections. Add up instances * (peak_active
+    + 2) for all apps: that is the least you can allow, and it must still fit under the budget. Pick pool_max values
+    between that minimum and what fits.'
+- order: 4
+  cost: 40
+  content: NARROW DOWN - 'idle in transaction' sessions hold locks and a backend for nothing. idle_in_transaction_session_timeout
+    cuts them off; use a value that is longer than your slowest legitimate transaction.
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - CREATE VIEW pool_budget AS SELECT (SELECT value FROM server_settings WHERE name='max_connections')
+    - (SELECT value FROM server_settings WHERE name='superuser_reserved_connections') AS budget, ...
+summary: Resize four application pools to fit max_connections with headroom, without starving any app, and stop
+  idle-in-transaction leaks.
+estimated_minutes: 25
+xp_reward: 170
+prerequisites:
+- Basic PostgreSQL SQL literacy
+tags:
+- fix
+- hands-on
+- postgresql
+- connections
+- pooling
+- capacity
+- idle-in-transaction
+linked_tutorial: postgresql-dba-zero-hero
+what_you_will_learn:
+- Add up pool sizes across applications against max_connections
+- Size pools from observed peak activity, not from habit
+- Use timeouts to stop idle-in-transaction leaks
+limitations:
+- The server and pool values are a written snapshot, not live connections. PgBouncer transaction pooling (which
+  lets many clients share few backends) is the usual real-world fix and is not modelled.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Too many connections: the pools add up to more than the server allows'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    server_settings and app_pools are a MODELLED snapshot of a PostgreSQL server and four application pool configurations. Total pool demand is the sum of instances * pool_max over all apps.
+
+    Edit app_pools with UPDATE statements in solution.sql so that:
+      1. total demand fits inside (max_connections - superuser_reserved_connections) with at least 10% of that budget left as headroom;
+      2. no app is starved: each instance keeps pool_max >= peak_active + 2 (a little burst room);
+      3. every app has idle_in_tx_timeout_s between 1 and 120 (so leaked transactions are cut loose);
+      4. instances and the server settings are NOT changed (raising max_connections is not the fix: each backend costs memory and the server stays the bottleneck).
+
+    Then create the view pool_budget(budget, demand, headroom) returning ONE row with those three numbers (headroom = budget - demand), computed live from the tables.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      -- MODELLED server settings and per-application pool configuration (shape of pg_settings / pgbouncer.ini).
+      CREATE TABLE server_settings (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
+      INSERT INTO server_settings VALUES ('max_connections', 100), ('superuser_reserved_connections', 3);
+      CREATE TABLE app_pools (
+        app TEXT PRIMARY KEY, instances INTEGER NOT NULL, pool_max INTEGER NOT NULL,
+        peak_active INTEGER NOT NULL,          -- highest concurrently ACTIVE connections observed in a week, per instance
+        idle_in_tx_timeout_s INTEGER NOT NULL);
+      INSERT INTO app_pools VALUES
+       ('checkout', 6, 20, 3, 0),
+       ('search',   4, 25, 3, 0),
+       ('reports',  2, 30, 4, 0),
+       ('workers',  4, 10, 1, 0);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- Start by adding up instances * pool_max. Run: SELECT SUM(instances * pool_max) FROM app_pools;
+    readonly: false
+  visible_tests:
+  - name: total demand fits with 10% headroom
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      demand = scalar('SELECT SUM(instances * pool_max) FROM app_pools')
+      assert demand <= 97 * 0.9, demand
+  - name: pool_budget reports budget, demand and headroom
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT budget, demand, headroom FROM pool_budget')
+      assert len(r) == 1 and r[0][0] == 97 and r[0][2] == r[0][0] - r[0][1], r
+  hidden_tests:
+  - name: no app is starved
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      bad = rows('SELECT app, pool_max, peak_active FROM app_pools WHERE pool_max < peak_active + 2')
+      assert bad == [], bad
+  - name: idle-in-transaction timeouts are set
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      bad = rows('SELECT app FROM app_pools WHERE idle_in_tx_timeout_s < 1 OR idle_in_tx_timeout_s > 120')
+      assert bad == [], bad
+  - name: instances and server settings were left alone
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT app, instances FROM app_pools ORDER BY app') == [('checkout', 6), ('reports', 2), ('search', 4), ('workers', 4)]
+      assert rows('SELECT name, value FROM server_settings ORDER BY name') == [('max_connections', 100), ('superuser_reserved_connections', 3)]
+  - name: pool_budget follows the data
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE server_settings SET value = 200 WHERE name = 'max_connections'")
+      r = rows('SELECT budget FROM pool_budget')
+      assert r == [(197,)], r
+  - name: pool_budget demand follows the pools
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO app_pools VALUES ('extra', 1, 5, 1, 10)")
+      assert scalar('SELECT demand FROM pool_budget') == scalar('SELECT SUM(instances * pool_max) FROM app_pools')
+  - name: pools were not simply deleted
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM app_pools') == 4
+  - name: each app still gets more than the minimum useful size
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT app FROM app_pools WHERE pool_max < 5') == []
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  UPDATE app_pools SET pool_max = 5, idle_in_tx_timeout_s = 30 WHERE app = 'checkout';
+  UPDATE app_pools SET pool_max = 5, idle_in_tx_timeout_s = 30 WHERE app = 'search';
+  UPDATE app_pools SET pool_max = 6, idle_in_tx_timeout_s = 60 WHERE app = 'reports';
+  UPDATE app_pools SET pool_max = 5, idle_in_tx_timeout_s = 30 WHERE app = 'workers';
+
+  CREATE VIEW pool_budget AS
+  SELECT b AS budget, d AS demand, b - d AS headroom FROM (
+    SELECT (SELECT value FROM server_settings WHERE name = 'max_connections')
+         - (SELECT value FROM server_settings WHERE name = 'superuser_reserved_connections') AS b,
+           (SELECT SUM(instances * pool_max) FROM app_pools) AS d);

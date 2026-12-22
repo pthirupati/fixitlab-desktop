@@ -1,0 +1,222 @@
+title: Fix the Swallowed Error in try/catch
+slug: nodejs-fix-async-await-error-handling
+technology: nodejs
+category: Fix
+description: 'CONTEXT: A team operating Node.js backends has raised a ticket for `Fix the Swallowed Error
+  in try/catch`. A customer-facing workflow is degraded and the on-call engineer (you) must diagnose and
+  resolve it. Business impact: reduced service reliability and blocked users until the underlying state
+  is repaired.
+
+  ENVIRONMENT: You are working in FixitLab''s offline Node.js application. The architecture is a single
+  lab-primary node exposing Express routes, middleware, and package.json; treat it as the production host
+  for this incident. All tools run locally — no paid APIs or external cloud calls are required.
+
+  SYMPTOM / STARTING STATE: safeCall(fn) should run fn and ALWAYS return a result object — {ok:true, value}
+  on success or {ok:false, error} (the thrown error''s message) on failure. The current code calls fn()
+  with no try/catch, so when fn throws the error escapes and safeCall throws too instead of returning
+  the error object. Add the try/catch so a throw becomes a value.
+
+  OBJECTIVE: See that a throwing fn makes safeCall throw instead of returning an error object; Wrap the
+  call in try/catch so both outcomes become a returned value; Return {ok:true,value} on success and {ok:false,error}
+  on failure. Acceptance criteria: the change is minimal and reversible, and success means all hidden
+  tests pass.
+
+  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
+  already on the host. Make the smallest configuration change that moves the system toward the objective
+  (edit the relevant Express routes, middleware, and package.json), changing one thing at a time. Check
+  your work continuously against the objective — success means all hidden tests pass.
+
+  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
+  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
+  once.
+
+  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
+  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
+  Never stack unverified changes.
+
+  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
+  marker files — the checker validates real system state.'
+difficulty: easy
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+jira_priority: Medium
+time_limit: 1200
+max_score: 100
+is_free: true
+dual_terminal: false
+objectives:
+- See that a throwing fn makes safeCall throw instead of returning an error object
+- Wrap the call in try/catch so both outcomes become a returned value
+- Return {ok:true,value} on success and {ok:false,error} on failure
+initial_state: safeCall(fn) should run fn and ALWAYS return a result object — {ok:true, value} on success
+  or {ok:false, error} (the thrown error's message) on failure. The current code calls fn() with no try/catch,
+  so when fn throws the error escapes and safeCall throws too instead of returning the error object. Add
+  the try/catch so a throw becomes a value.
+solution_explanation: 'This is the "Result object" pattern at the heart of robust async/await error handling:
+  instead of letting an exception propagate, you catch it and hand the caller a settled value that says
+  whether it worked. Without a try/catch, a throw from fn() bubbles straight out of safeCall, so every
+  caller would need its own try/catch. Wrapping the call converts a throw into { ok: false, error }, while
+  the happy path returns { ok: true, value }. (In real async code you would mark the function async and
+  `await fn()` inside the same try/catch — the structure is identical.)
+
+  '
+coding_spec:
+  language: javascript
+  entrypoint: solution.js
+  kind: fix
+  instructions: "Fix safeCall(fn): it must ALWAYS return a result object (never throw).\n  success: {\
+    \ ok: true,  value: <fn's return value> }\n  failure: { ok: false, error: <thrown error's .message>\
+    \ }\nThe current version has no try/catch, so a throwing fn makes safeCall throw too.\nClick Run to\
+    \ try it, then Check Solution to grade against all tests.\n"
+  files:
+  - path: solution.js
+    content: "function safeCall(fn) {\n  // bug: no try/catch — if fn throws, the error escapes and safeCall\
+      \ throws too,\n  // instead of returning an { ok: false, error } object.\n  const value = fn();\n\
+      \  return { ok: true, value };\n}\n"
+    readonly: false
+  visible_tests:
+  - name: success wraps the value
+    code: 'const r = safeCall(() => 5);
+
+      assert(JSON.stringify(r) === JSON.stringify({ ok: true, value: 5 }), JSON.stringify(r));
+
+      '
+  - name: failure becomes a returned error object
+    code: 'const r = safeCall(() => { throw new Error(''boom''); });
+
+      assert(r.ok === false && r.error === ''boom'', JSON.stringify(r));
+
+      '
+  hidden_tests:
+  - name: never throws on a throwing fn
+    code: 'let threw = false; let r = null;
+
+      try { r = safeCall(() => { throw new Error(''nope''); }); }
+
+      catch (e) { threw = true; }
+
+      assert(threw === false, ''safeCall must not throw — it must return a result object'');
+
+      assert(r.ok === false, ''expected ok:false, got '' + JSON.stringify(r));
+
+      '
+  - name: preserves object values
+    code: 'const r = safeCall(() => ({ a: 1 }));
+
+      assert(r.ok === true && r.value.a === 1, JSON.stringify(r));
+
+      '
+  - name: error message comes from the thrown error
+    code: 'const r = safeCall(() => { throw new Error(''disk full''); });
+
+      assert(r.error === ''disk full'', JSON.stringify(r));
+
+      '
+  - name: ok flag is a boolean true on success
+    code: 'const r = safeCall(() => 1);
+
+      assert(r.ok === true, JSON.stringify(r));
+
+      '
+  - name: falsy return values still succeed
+    code: 'const r = safeCall(() => 0);
+
+      assert(r.ok === true && r.value === 0, JSON.stringify(r));
+
+      '
+  timeout: 8
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT — what to observe and why:
+
+    Do not touch anything yet. First observe the symptom: fix the swallowed error in try/catch is not
+    behaving as the scenario objectives require. This lab is about fix the swallowed error in try/catch
+    — how fix the swallowed error in try/catch behaves in a Node.js backends environment. Read the objectives
+    and the current state, and note precisely what looks wrong versus healthy before you form any theory.'
+- order: 2
+  cost: 10
+  content: 'APPROACH — the troubleshooting method:
+
+    Work from evidence, not guesses. For fix the swallowed error in try/catch problems the reliable method
+    is: (1) reproduce/observe the failure, (2) narrow from the whole system down to the one component
+    that owns the symptom, (3) change exactly one thing, (4) re-check. Fix the underlying misconfiguration
+    you identified (not just the noisy log line), changing one thing at a time.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — the diagnostic command(s):
+
+    Open `solution.js`, read the instructions, and run the visible tests to see which assertion fails
+    first.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — isolate the subsystem:
+
+    1. From the evidence above, decide which single part of fix the swallowed error in try/catch is at
+    fault.
+
+    2. Re-run the most relevant of Express routes, middleware, and package.json focused on just that part
+    to confirm it.
+
+    3. State a one-line hypothesis: the smallest change that would move the state from ''fix the swallowed
+    error in try/catch is not behaving as the scenario objectives require'' toward ''all hidden tests
+    pass''.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
+
+    1. Edit `solution.js` with the smallest correct change.
+
+    2. Re-run visible tests, then Check Solution (includes hidden tests).
+
+    3. Confirm every test passes.
+
+    WHY: coding labs grade against hidden test cases, not marker files.'
+summary: Complete the fix the swallowed error in try/catch nodejs lab and verify success with the checker
+estimated_minutes: 20
+xp_reward: 100
+prerequisites:
+- Basic nodejs literacy
+tags:
+- fix
+- hands-on
+- nodejs
+linked_tutorial: nodejs-zero-hero
+what_you_will_learn:
+- See that a throwing fn makes safeCall throw instead of returning an error object
+- Wrap the call in try/catch so both outcomes become a returned value
+- Return {ok:true,value} on success and {ok:false,error} on failure
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Node.js application
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - nodejs
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Fix the Swallowed Error in try/catch
+  description: Restore healthy behavior for Fix the Swallowed Error in try/catch by investigating the
+    failure, applying the smallest safe fix, and validating the outcome.
+  background: 'This nodejs lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
+      submit again.
+solution:
+  summary: The solution passes all hidden tests by implementing the required behavior in code.
+  files_changed: []
+  commands_run: []
+  reference_docs: nodejs-fundamentals

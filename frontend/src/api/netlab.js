@@ -1,0 +1,28 @@
+import api from './client'
+
+const base = (sessionId) => `/vmware/netlab/sessions/${sessionId}`
+
+export const netlabApi = {
+  getState(sessionId, scenarioSlug = '') {
+    const q = scenarioSlug ? `?scenario=${encodeURIComponent(scenarioSlug)}` : ''
+    return api.get(`${base(sessionId)}${q}`, { silentError: true }).then((r) => r.data)
+  },
+  action(sessionId, action, payload = {}) {
+    return api.post(`${base(sessionId)}/action/`, { action, payload }, { silentError: true }).then((r) => r.data)
+  },
+  release(sessionId) {
+    return api.post(`${base(sessionId)}/release/`, {}, { silentError: true }).then((r) => r.data).catch(() => ({ released: true }))
+  },
+  /** One typed console line on one device (IOS-style on routers/switches, Linux on hosts). The engine answers with the real output. */
+  cli(sessionId, device, line) {
+    return netlabApi.action(sessionId, 'cli', { device, line })
+  },
+  /** Tab completion for the console line: {completions: [...], line} computed by the engine's own command tables. */
+  complete(sessionId, device, line) {
+    return netlabApi.action(sessionId, 'complete', { device, line })
+  },
+  /** Free-play only: put the sandbox back. Graded labs refuse it. */
+  reset(sessionId) {
+    return netlabApi.action(sessionId, 'reset', {})
+  },
+}

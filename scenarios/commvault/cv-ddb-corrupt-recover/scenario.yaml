@@ -1,0 +1,153 @@
+title: After a power cut DDB-01 needs reconstruction and its MediaAgent is down
+slug: cv-ddb-corrupt-recover
+technology: commvault
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: commvault
+infrastructure_type: docker
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: Start the MediaAgent, reconstruct the DDB from its snapshot instead of sealing it, and prove backups work.
+estimated_minutes: 30
+xp_reward: 250
+prerequisites:
+- Basic backup and recovery concepts (full vs. incremental, retention)
+tags:
+- fix
+- commvault
+- deduplication
+- ddb
+- recovery
+- mediaagent
+what_you_will_learn:
+- DDB recovery order
+- Reconstruct versus seal
+- Reading a refusal
+description: 'CONTEXT: The backup team has raised a ticket: After a power cut DDB-01 needs reconstruction and its
+  MediaAgent is down.
+
+
+  ENVIRONMENT: FixitLab''s training Command Center for a small CommCell: clients web01, db01 and app01 (plus lab-specific
+  servers), storage policies Gold-Retention-30d and Silver-Retention-7d, libraries DiskLib-01 and CloudLib-S3, MediaAgents
+  MA-01 and MA-02. Sign in with the lab credentials shown on the login card. Everything you see is computed from
+  the lab''s CommCell state; nothing real is touched.
+
+
+  SYMPTOM: After a power cut, backups to the Gold policy fail. DDB-01 reports ''needs recovery'' and MA-01''s services
+  are stopped.
+
+
+  OBJECTIVE: Start the MediaAgent, reconstruct the DDB from its snapshot instead of sealing it, and prove backups
+  work.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated device configuration disturbed, no workaround that only hides the fault) must hold. The checklist
+  updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of a CommCell console, not Commvault software: names and behaviour follow the product
+  documentation for the part a lab needs, job timelines are seconds, and nothing was compared with a licensed install.
+  The CommServe clock only moves when you press ''advance time''.'
+initial_state: After a power cut, backups to the Gold policy fail. DDB-01 reports 'needs recovery' and MA-01's services
+  are stopped.
+objectives:
+- Find the failure reason and the order dependencies
+- Start the services on MA-01
+- Reconstruct DDB-01 rather than sealing it
+- Complete a backup of web01
+hints:
+- order: 1
+  cost: 0
+  content: 'Read the failed job: it names DDB-01. Then look at Storage -> Media Agents.'
+- order: 2
+  cost: 10
+  content: A DDB reconstruction needs the MediaAgent that hosts it. MA-01 shows offline.
+- order: 3
+  cost: 25
+  content: 'Try Reconstruct on DDB-01 before MA-01 is up and read the refusal: the order matters.'
+- order: 4
+  cost: 40
+  content: Sealing starts a new store and re-baselines 15% of the library, which the ticket says there is no room
+    for.
+- order: 5
+  cost: 60
+  content: Media Agents -> MA-01 -> Start, then Deduplication -> DDB-01 -> Reconstruct, then back up web01. (console
+    action ddb_recover).
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Commvault CommCell environment
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated Commvault Command Center
+  pre_installed:
+  - commvault-command-center
+  credentials:
+  - user: admin
+    password: lab123
+tasks:
+- id: task_1
+  title: After a power cut DDB-01 needs reconstruction and its MediaAgent is down
+  description: Start the MediaAgent, reconstruct the DDB from its snapshot instead of sealing it, and prove backups
+    work.
+  background: After a power cut, backups to the Gold policy fail. DDB-01 reports 'needs recovery' and MA-01's services
+    are stopped.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: MA-01 is down, DDB-01 was sealed or not reconstructed, or web01 has no completed backup.
+solution:
+  summary: Start MA-01's services, reconstruct DDB-01 (not seal it), then back up web01. (console action ddb_recover)
+  files_changed: []
+  commands_run:
+  - Start MA-01's services, reconstruct DDB-01 (not seal it), then back up web01. (console action ddb_recover)
+  reference_docs: commvault-fundamentals
+consoles:
+- commvault
+lab_servers:
+- id: db01
+  role: primary
+  hostname: db01
+  persona: linux
+  appears_in:
+  - commvault
+limitations:
+- 'A training model of a CommCell console, not Commvault software: names and behaviour follow the product documentation
+  for the part a lab needs, job timelines are seconds, and nothing was compared with a licensed install.'
+- The CommServe clock only moves when you press 'advance time'.
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: ma
+    command: '# task:ma'
+    next_on: task_check
+    title: Start the services on MA-01
+    instruction: 'Storage -> Media Agents -> MA-01: services. Press Check this task when you are done; the check
+      reads the live engine state.'
+    expected_output: Start the services on MA-01
+  - step: 2
+    task: ddb
+    command: '# task:ddb'
+    next_on: task_check
+    title: Reconstruct DDB-01 from its snapshot
+    instruction: 'Storage -> Deduplication engines -> DDB-01: Reconstruct (needs MA-01 up). Press Check this task
+      when you are done; the check reads the live engine state.'
+    expected_output: Reconstruct DDB-01 from its snapshot
+  - step: 3
+    task: backup
+    command: '# task:backup'
+    next_on: task_check
+    title: Back up web01
+    instruction: Run a backup and wait for it to finish. Press Check this task when you are done; the check reads
+      the live engine state.
+    expected_output: Back up web01

@@ -1,0 +1,173 @@
+title: inventory Service Has No Endpoints
+slug: k8s-service-selector-typo
+technology: kubernetes
+category: Fix
+difficulty: easy
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 840
+max_score: 100
+is_free: true
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: inventory Service Has No Endpoints.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
+  CoreDNS, an NGINX ingress controller, and the shop namespace with a toolbox pod (curl, wget, nslookup) for testing
+  from inside the cluster. kubectl and ssh <node> work in the lab terminal; YAML can be edited in the Manifest editor.
+
+
+  SYMPTOM: Calls to http://inventory.shop are refused although both inventory pods are Ready. The Deployment is
+  correct; the Service routes nowhere.
+
+
+  OBJECTIVE: Repair a Service whose selector matches no pod and whose targetPort is wrong, without changing the
+  healthy Deployment.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime,
+  so what a container does when it starts is decided from a small contract per image (listening port, health paths,
+  required environment and files, memory working set). Timings are instant, port-forward is not available (`kubectl
+  top` and the HPA read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'
+initial_state: Calls to http://inventory.shop are refused although both inventory pods are Ready. The Deployment
+  is correct; the Service routes nowhere.
+objectives:
+- Compare the Service selector with the pod labels
+- Fix the selector so both pods become endpoints
+- Fix the target port
+- Call the service from the toolbox
+hints:
+- order: 1
+  cost: 0
+  content: A Service finds pods only through its label selector. Start with the Service's endpoints.
+- order: 2
+  cost: 10
+  content: 'kubectl describe service inventory -n shop shows Endpoints: <none>. Compare its Selector with kubectl
+    get pods --show-labels.'
+- order: 3
+  cost: 25
+  content: 'Do not relabel pods by hand: those labels vanish on the next restart. The Deployment is right; the Service
+    is wrong.'
+- order: 4
+  cost: 40
+  content: After the selector is right there are endpoints, but they use the wrong port. TargetPort must be the
+    port the container listens on (or its name).
+- order: 5
+  cost: 60
+  content: kubectl patch service inventory -n shop --type=merge -p '{"spec":{"selector":{"app":"inventory"},"ports":[{"name":"http","port":80,"targetPort":"http"}]}}'
+summary: Repair a Service whose selector matches no pod and whose targetPort is wrong, without changing the healthy
+  Deployment.
+estimated_minutes: 14
+xp_reward: 120
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- services
+- endpoints
+- selectors
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- How selectors drive endpoints
+- Service port versus targetPort
+- Why labelling pods by hand is not a fix
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: inventory Service Has No Endpoints
+  description: Repair a Service whose selector matches no pod and whose targetPort is wrong, without changing the
+    healthy Deployment.
+  background: Calls to http://inventory.shop are refused although both inventory pods are Ready. The Deployment
+    is correct; the Service routes nowhere.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The selector matches no pod, endpoints are missing or on the wrong port, the Deployment or its
+      pods were relabelled, or the metrics Service was changed.
+solution:
+  summary: 'kubectl patch service inventory -n shop: selector app=inventory and targetPort http (8086); kubectl
+    get endpoints inventory -n shop --show-labels shows both pods; curl http://inventory.shop/items.'
+  files_changed: []
+  commands_run:
+  - 'kubectl patch service inventory -n shop: selector app=inventory and targetPort http (8086); kubectl get endpoints
+    inventory -n shop --show-labels shows both pods; curl http://inventory.shop/items.'
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: selector
+    command: '# task:selector'
+    next_on: task_check
+    title: The Service selector matches the inventory pods
+    instruction: 'kubectl describe service inventory -n shop shows Endpoints: <none>. Compare its Selector with
+      kubectl get pods -n shop --show-labels. Press Check this task when you are done; the check reads the live
+      cluster state.'
+    expected_output: The Service selector matches the inventory pods
+  - step: 2
+    task: endpoints
+    command: '# task:endpoints'
+    next_on: task_check
+    title: kubectl get endpoints lists both pods
+    instruction: Once the selector is right both pods appear as ready endpoints. Press Check this task when you
+      are done; the check reads the live cluster state.
+    expected_output: kubectl get endpoints lists both pods
+  - step: 3
+    task: port
+    command: '# task:port'
+    next_on: task_check
+    title: The endpoints use the port the container listens on
+    instruction: The endpoint port is 80 but the application listens on 8086 (containerPort http). Fix targetPort
+      (a number or the port name http). Press Check this task when you are done; the check reads the live cluster
+      state.
+    expected_output: The endpoints use the port the container listens on
+  - step: 4
+    task: serve
+    command: '# task:serve'
+    next_on: task_check
+    title: http://inventory.shop/items answers 200
+    instruction: kubectl exec -n shop deploy/toolbox -- curl -s http://inventory.shop/items Press Check this task
+      when you are done; the check reads the live cluster state.
+    expected_output: http://inventory.shop/items answers 200
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small contract per image (listening port, health paths, required
+  environment and files, memory working set). Timings are instant, port-forward is not available (`kubectl top`
+  and the HPA read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'

@@ -1,0 +1,103 @@
+"""In-process replacement for `celery beat` + workers.
+
+The server runs 4 Celery workers and a beat container. On a laptop, tasks run
+eagerly (CELERY_TASK_ALWAYS_EAGER) and this thread fires the *same*
+CELERY_BEAT_SCHEDULE entries on the *same* cadence, so every periodic job in
+celery_app/beat_schedule.py keeps working unchanged.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+
+from celery.schedules import maybe_schedule
+
+logger = logging.getLogger(__name__)
+
+TICK_SECONDS = 5.0
+
+# Server-only jobs that are meaningless (or harmful) on one person's laptop.
+SKIP_TASKS = frozenset({
+    "celery_app.tasks.process_subscription_expiry",   # no subscriptions
+    "celery_app.tasks.send_marketing_nurture_emails",  # no marketing mail
+    "celery_app.tasks.process_inactive_accounts",      # single permanent local user
+    "billing.fail_stuck_payment_transactions",         # no payments
+    "monitoring.check_business_signals",               # server alerting
+    "celery_app.tasks.beat_heartbeat",                 # container healthcheck only
+})
+DOCKER_TASKS = frozenset({
+    "celery_app.tasks.cleanup_orphaned_containers",
+    "celery_app.tasks.prune_docker_artifacts",
+})
+
+
+class DesktopScheduler:
+    def __init__(self, schedule: dict | None = None):
+        if schedule is None:
+            from celery_app.beat_schedule import CELERY_BEAT_SCHEDULE as schedule
+        self._entries = {}
+        now = datetime.now(timezone.utc)
+        for name, entry in schedule.items():
+            task = entry["task"]
+            if task in SKIP_TASKS:
+                continue
+            sched = maybe_schedule(entry["schedule"])
+            # Start "just ran": interval jobs wait one period, cron jobs wait for
+            # their slot. Nothing fires in a burst the moment the app opens.
+            self._entries[name] = {"task": task, "schedule": sched, "last_run": now}
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="fxl-task")
+
+    @property
+    def task_names(self) -> list[str]:
+        return sorted(e["task"] for e in self._entries.values())
+
+    def _run_task(self, task_name: str) -> None:
+        from django.db import close_old_connections
+
+        try:
+            if task_name in DOCKER_TASKS:
+                from .runtime import resolve_lab_runtime
+
+                if resolve_lab_runtime() != "docker":
+                    return
+            from celery import current_app
+
+            current_app.tasks[task_name].apply()
+        except Exception:  # a failing job must never take the app down
+            logger.exception("Scheduled task %s failed", task_name)
+        finally:
+            close_old_connections()
+
+    def tick(self, now: datetime | None = None) -> list[str]:
+        """Fire everything that is due. Returns the task names fired (for tests)."""
+        now = now or datetime.now(timezone.utc)
+        fired = []
+        for entry in self._entries.values():
+            is_due, _ = entry["schedule"].is_due(entry["last_run"])
+            if is_due:
+                entry["last_run"] = now
+                fired.append(entry["task"])
+                self._pool.submit(self._run_task, entry["task"])
+        return fired
+
+    def _loop(self) -> None:
+        while not self._stop.wait(TICK_SECONDS):
+            try:
+                self.tick()
+            except Exception:
+                logger.exception("Scheduler tick failed")
+
+    def start(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._thread = threading.Thread(target=self._loop, name="fxl-scheduler", daemon=True)
+        self._thread.start()
+        logger.info("Desktop scheduler started with %d jobs", len(self._entries))
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._pool.shutdown(wait=False, cancel_futures=True)

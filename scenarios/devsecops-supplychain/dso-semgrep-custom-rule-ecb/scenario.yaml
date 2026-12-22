@@ -1,0 +1,163 @@
+title: 'Write the Semgrep rule: ban ECB in every spelling, then migrate the call sites'
+slug: dso-semgrep-custom-rule-ecb
+technology: devsecops-supplychain
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Write the Semgrep rule: ban ECB in every spelling, then migrate the call sites.
+
+
+  ENVIRONMENT: FixitLab''s DevSecOps workbench: a small repository with a GitHub-Actions-style workflow, scanner
+  configuration and supply-chain policy files in an editor, and a console that runs the pipeline model with deterministic
+  stub scanners. Offline and synthetic: real YAML grammar, real flag semantics, nothing executed for real.
+
+
+  TICKET: A review found ECB-mode encryption in payment code. The team wrote a Semgrep rule to ban it, but it flags
+  nothing: wrong language, a pattern that only matches calls with no arguments, INFO severity (CI only gates on
+  ERROR) and a paths section that looks at one directory. Fix the rule so it catches every spelling of the call
+  without flagging look-alikes or tests/, then migrate the three call sites to GCM so the gate goes green.
+
+
+  OBJECTIVE: Fix a custom Semgrep rule so it catches every spelling of an ECB-mode call without false positives,
+  then migrate the code so the gate is green.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: The Semgrep model reads rules with pattern, patterns (pattern / pattern-not), pattern-either, languages,
+  severity, message and paths include/exclude. Matching is regular-expression based on a single call expression
+  with `...` and $METAVARIABLES and with import-alias resolution; it is not Semgrep''s AST engine (no taint mode,
+  no pattern-inside, no data flow). legacy_crypto is an invented module. The pipeline, the scanners, the registries
+  and every package or image are a deterministic synthetic model (real YAML grammar, real flag semantics, no network,
+  nothing executed for real); versions, CVE ids and digests are invented for the lab.'
+objectives:
+- Make the rule a Python rule at ERROR severity
+- Match any arguments, aliases and multi-line calls
+- Exclude tests/ and avoid look-alikes
+- Migrate the call sites to encrypt_gcm
+initial_state: 'A review found ECB-mode encryption in payment code. The team wrote a Semgrep rule to ban it, but
+  it flags nothing: wrong language, a pattern that only matches calls with no arguments, INFO severity (CI only
+  gates on ERROR) and a paths section that looks at one directory. Fix the rule so it catches every spelling of
+  the call without flagging look-alikes or tests/, then migrate the three call sites to GCM so the gate goes green.'
+hints:
+- order: 1
+  cost: 0
+  content: Run `semgrep scan --config rules/ecb.yml .` and note that nothing is reported.
+- order: 2
+  cost: 10
+  content: languages must be [python] and severity ERROR, because CI runs with --severity ERROR.
+- order: 3
+  cost: 25
+  content: 'pattern: legacy_crypto.encrypt_ecb(...) - the three dots match any arguments; the empty parentheses
+    only matched calls with none.'
+- order: 4
+  cost: 40
+  content: 'Remove the paths include of src/payments/ and add paths: exclude: [tests/]; Semgrep resolves import
+    aliases (as enc, as lc), so one pattern covers them.'
+- order: 5
+  cost: 60
+  content: 'Migrate with legacy_crypto.encrypt_gcm(KEY, os.urandom(12), data) in src/payments/card.py, src/export/report.py
+    and src/legacy/aliases.py; do not add # nosemgrep.'
+estimated_minutes: 35
+xp_reward: 290
+summary: Fix a custom Semgrep rule so it catches every spelling of an ECB-mode call without false positives, then
+  migrate the code so the gate is green.
+tags:
+- devsecops
+- hands-on
+- supply-chain
+- ci-cd
+- semgrep
+- sast
+- custom-rules
+what_you_will_learn:
+- Writing Semgrep patterns with ellipsis and aliases
+- Severity and CI gating
+- Rule testing with unseen variants
+consoles:
+- secops
+dual_terminal: false
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The rule is valid for Python at severity ERROR and flags src/payments/card.py
+    instruction: 'languages: [python], severity: ERROR, pattern: legacy_crypto.encrypt_ecb(...)  (the ... matches
+      any arguments). Press Check this task when you are done; the check runs your files against the lab''s hidden
+      cases.'
+    expected_output: The rule is valid for Python at severity ERROR and flags src/payments/card.py
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: It flags exactly the three real call sites (attribute call, alias import, aliased module,…
+    instruction: 'Remove the include list (or widen it to src/) and add `paths: exclude: [tests/]`; Semgrep resolves
+      aliases, so one pattern is enough. Press Check this task when you are done; the check runs your files against
+      the lab''s hidden cases.'
+    expected_output: It flags exactly the three real call sites (attribute call, alias import, aliased module, keyword
+      and multi-line arguments), nothing in tests/ or look-alikes, and unseen spellings too
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The three call sites use encrypt_gcm, the pipeline is green, and a new ECB call added lat…
+    instruction: legacy_crypto.encrypt_gcm(KEY, os.urandom(12), data); keep --error and the rule path in the workflow.
+      Press Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: The three call sites use encrypt_gcm, the pipeline is green, and a new ECB call added later
+      stops it
+tasks:
+- id: task_1
+  title: 'Write the Semgrep rule: ban ECB in every spelling, then migrate the call sites'
+  description: Fix a custom Semgrep rule so it catches every spelling of an ECB-mode call without false positives,
+    then migrate the code so the gate is green.
+  background: 'A review found ECB-mode encryption in payment code. The team wrote a Semgrep rule to ban it, but
+    it flags nothing: wrong language, a pattern that only matches calls with no arguments, INFO severity (CI only
+    gates on ERROR) and a paths section that looks at one directory. Fix the rule so it catches every spelling of
+    the call without flagging look-alikes or tests/, then migrate the three call sites to GCM so the gate goes green.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The rule misses a call form, flags a look-alike or tests/, or the pipeline is not green after
+      migration.
+solution:
+  summary: 'rules/ecb.yml: languages [python], severity ERROR, pattern legacy_crypto.encrypt_ecb(...), paths exclude
+    tests/; call sites changed to encrypt_gcm(key, os.urandom(12), data).'
+  files_changed: []
+  commands_run:
+  - 'rules/ecb.yml: languages [python], severity ERROR, pattern legacy_crypto.encrypt_ecb(...), paths exclude tests/;
+    call sites changed to encrypt_gcm(key, os.urandom(12), data).'
+  reference_docs: devsecops-supplychain
+limitations:
+- The Semgrep model reads rules with pattern, patterns (pattern / pattern-not), pattern-either, languages, severity,
+  message and paths include/exclude. Matching is regular-expression based on a single call expression with `...`
+  and $METAVARIABLES and with import-alias resolution; it is not Semgrep's AST engine (no taint mode, no pattern-inside,
+  no data flow).
+- legacy_crypto is an invented module.
+- The pipeline, the scanners, the registries and every package or image are a deterministic synthetic model (real
+  YAML grammar, real flag semantics, no network, nothing executed for real); versions, CVE ids and digests are invented
+  for the lab.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []

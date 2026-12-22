@@ -1,0 +1,160 @@
+title: 'app-data Is Corrupt: Restore From the Last Good Snapshot'
+slug: gcp-snapshot-restore-corrupt-disk
+technology: gcp
+category: Build
+difficulty: hard
+lab_mode: simulation
+simulation_type: gcp
+infrastructure_type: docker
+time_limit: 1200
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The cloud operations team has raised a ticket: app-data Is Corrupt: Restore From the Last
+  Good Snapshot.
+
+
+  ENVIRONMENT: FixitLab''s Google Cloud Console and Cloud Shell for project fixitlab-prod-247319: VPC vpc-prod with
+  subnet-us-central1, firewall rules, Compute Engine instance web01 (Debian 12, tag web), persistent disks, Cloud
+  Storage, IAM and Cloud Monitoring. Everything runs locally; no real Google Cloud account is used.
+
+
+  SYMPTOM: web01''s kernel logged ext4 journal corruption on app-data (device data1) at 2026-10-25 01:40. Nightly
+  snapshots exist for Oct 23, 24 and 25; the Oct 25 snapshot, taken at 02:00, already contains the corruption.
+
+
+  OBJECTIVE: Restore the newest snapshot taken before the corruption into a new disk, swap it in as data1, and keep
+  the corrupt disk for forensics.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live project state and every constraint
+  (least privilege kept, nothing else disturbed, no resource deleted and re-created) must hold. The checklist updates
+  as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of a Google Cloud project, not the real platform: it was never compared with a live
+  project, settings apply instantly, and quotas, billing and propagation delays are not modelled.'
+initial_state: web01's kernel logged ext4 journal corruption on app-data (device data1) at 2026-10-25 01:40. Nightly
+  snapshots exist for Oct 23, 24 and 25; the Oct 25 snapshot, taken at 02:00, already contains the corruption.
+objectives:
+- Pick the right snapshot by comparing creation times with the incident time
+- Create a new disk from it
+- Detach the corrupt disk and attach the restored one read-write as data1
+- Verify with lsblk inside web01
+hints:
+- order: 1
+  cost: 0
+  content: The incident time is in the Operations log. The snapshots list shows each snapshot's creation time.
+- order: 2
+  cost: 10
+  content: 'The newest snapshot is not necessarily good: it was taken after the corruption began.'
+- order: 3
+  cost: 25
+  content: You want the most recent snapshot from before 01:40 on Oct 25, which is app-data-nightly-1024.
+- order: 4
+  cost: 40
+  content: Create a disk from that snapshot, detach app-data (do not delete it), then attach the new disk with device
+    name data1, read/write.
+- order: 5
+  cost: 60
+  content: 'Run lsblk over SSH on web01: google-data1 must appear. gcloud compute disks create app-data-restored
+    --source-snapshot=app-data-nightly-1024 is the first step.'
+summary: Restore the newest snapshot taken before the corruption into a new disk, swap it in as data1, and keep
+  the corrupt disk for forensics.
+estimated_minutes: 20
+xp_reward: 200
+prerequisites:
+- Basic Google Cloud console and gcloud familiarity
+tags:
+- fix
+- hands-on
+- gcp
+- google-cloud
+- storage
+- snapshot
+- recovery
+- disk
+linked_tutorial: gcp-cloud-zero-hero
+what_you_will_learn:
+- Choosing a recovery point from an incident timeline
+- Restoring a persistent disk from a snapshot
+- Swapping disks while preserving evidence
+environment:
+  nodes:
+  - role: primary
+    os: Debian GNU/Linux 12
+    hostname: web01
+    ip: 10.128.0.4
+    specs: e2-medium (2 vCPU / 4 GiB)
+  pre_installed:
+  - gcp-console
+  credentials:
+  - user: admin@fixitlab.io
+    password: lab123
+tasks:
+- id: task_1
+  title: 'app-data Is Corrupt: Restore From the Last Good Snapshot'
+  description: Restore the newest snapshot taken before the corruption into a new disk, swap it in as data1, and
+    keep the corrupt disk for forensics.
+  background: web01's kernel logged ext4 journal corruption on app-data (device data1) at 2026-10-25 01:40. Nightly
+    snapshots exist for Oct 23, 24 and 25; the Oct 25 snapshot, taken at 02:00, already contains the corruption.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The restored disk came from a corrupted or older-than-necessary snapshot, is not attached to
+      web01 as data1 read-write, the corrupt disk is still attached or was deleted, or lsblk was not checked.
+solution:
+  summary: gcloud compute disks create app-data-restored --source-snapshot=app-data-nightly-1024; gcloud compute
+    instances detach-disk web01 --disk=app-data; gcloud compute instances attach-disk web01 --disk=app-data-restored
+    --device-name=data1 --mode=rw; gcloud compute ssh web01 --command lsblk.
+  files_changed: []
+  commands_run:
+  - gcloud compute disks create app-data-restored --source-snapshot=app-data-nightly-1024; gcloud compute instances
+    detach-disk web01 --disk=app-data; gcloud compute instances attach-disk web01 --disk=app-data-restored --device-name=data1
+    --mode=rw; gcloud compute ssh web01 --command lsblk.
+  reference_docs: gcp-fundamentals
+consoles:
+- gcp
+- terminal
+lab_servers:
+- id: web01
+  role: primary
+  hostname: web01
+  persona: gcp
+  appears_in:
+  - gcp
+  - terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: restore
+    command: '# task:restore'
+    next_on: task_check
+    title: Create a new disk from the newest snapshot taken before the corruption
+    instruction: 'Compute Engine > Snapshots: compare the creation times with the incident time in Operations (gcloud
+      compute disks create app-data-restored --source-snapshot=...). Press Check this task when you are done; the
+      check reads the live project state.'
+    expected_output: Create a new disk from the newest snapshot taken before the corruption
+  - step: 2
+    task: swap
+    command: '# task:swap'
+    next_on: task_check
+    title: Detach the corrupt app-data and attach the restored disk to web01 read-write as…
+    instruction: Disks > Detach, then Attach to instance with device name data1 (gcloud compute instances detach-disk
+      / attach-disk --device-name=data1). Press Check this task when you are done; the check reads the live project
+      state.
+    expected_output: Detach the corrupt app-data and attach the restored disk to web01 read-write as device data1
+  - step: 3
+    task: verify
+    command: '# task:verify'
+    next_on: task_check
+    title: 'SSH to web01 and run lsblk: google-data1 is the restored disk'
+    instruction: VM instances > SSH, run lsblk. Press Check this task when you are done; the check reads the live
+      project state.
+    expected_output: 'SSH to web01 and run lsblk: google-data1 is the restored disk'
+limitations:
+- 'A training model of a Google Cloud project, not the real platform: it was never compared with a live project,
+  settings apply instantly, and quotas, billing and propagation delays are not modelled.'

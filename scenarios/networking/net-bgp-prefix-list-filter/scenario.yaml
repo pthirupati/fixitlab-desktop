@@ -1,0 +1,151 @@
+title: 'A customer announcement hijacks our internal server: no inbound prefix filter on the customer session'
+slug: net-bgp-prefix-list-filter
+technology: networking
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: networking
+time_limit: 2100
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The network operations team has raised a ticket: A customer announcement hijacks our internal
+  server: no inbound prefix filter on the customer session.
+
+
+  ENVIRONMENT: FixitLab''s network lab console: a topology of routers, switches, firewalls and Linux hosts. Click
+  a device (or its tab) to open its console: IOS-style commands on routers and switches, a Linux shell on hosts.
+  Everything you observe is computed from device configuration; nothing real is touched.
+
+
+  SYMPTOM: Monitoring cannot reach the internal server 10.20.0.10 since a customer was connected. The customer also
+  announces 10.20.0.0/24; eBGP (AD 20) beats OSPF (AD 110) on R1.
+
+
+  OBJECTIVE: Stop a customer''s mistaken announcement from hijacking internal address space by accepting only the
+  customer''s own prefix.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated device configuration disturbed, no workaround that only hides the fault) must hold. The checklist
+  updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
+  by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
+  are not modelled; nothing was compared with real gear.'
+initial_state: Monitoring cannot reach the internal server 10.20.0.10 since a customer was connected. The customer
+  also announces 10.20.0.0/24; eBGP (AD 20) beats OSPF (AD 110) on R1.
+objectives:
+- Find the BGP route that overrides the OSPF route
+- Build a prefix-list for the customer's allocation
+- Apply it inbound on the customer neighbour
+- Verify the customer prefix still works
+hints:
+- order: 1
+  cost: 0
+  content: '`show ip route 10.20.0.10` on R1: the route source is B, not O. Which neighbour sent it?'
+- order: 2
+  cost: 10
+  content: 'Administrative distance: eBGP is 20, OSPF 110. A leaked announcement wins over the legitimate internal
+    route.'
+- order: 3
+  cost: 25
+  content: Accept only what the customer owns. A prefix-list permits exact prefixes; anything not listed is denied
+    at the end.
+- order: 4
+  cost: 40
+  content: 'A deny-all filter would also drop 203.0.113.0/24, the customer''s real network: the check requires it
+    to stay.'
+- order: 5
+  cost: 60
+  content: 'R1: `ip prefix-list CUST-IN seq 5 permit 203.0.113.0/24`, `router bgp 65001`, `neighbor 172.31.0.2 prefix-list
+    CUST-IN in`.'
+summary: Stop a customer's mistaken announcement from hijacking internal address space by accepting only the customer's
+  own prefix.
+estimated_minutes: 35
+xp_reward: 300
+prerequisites:
+- Basic networking literacy
+tags:
+- fix
+- hands-on
+- networking
+- bgp
+- prefix-list
+- route-leak
+- administrative-distance
+- filtering
+linked_tutorial: tcpip-networking-zero-hero
+what_you_will_learn:
+- Prefix-lists
+- Route leaks
+- Administrative distance and filtering
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab network lab
+    hostname: netlab
+    ip: 127.0.0.1
+    specs: simulated topology
+  pre_installed:
+  - ip
+  - ping
+  - traceroute
+  - ios-cli
+  credentials: []
+tasks:
+- id: task_1
+  title: 'A customer announcement hijacks our internal server: no inbound prefix filter on the customer session'
+  description: Stop a customer's mistaken announcement from hijacking internal address space by accepting only the
+    customer's own prefix.
+  background: Monitoring cannot reach the internal server 10.20.0.10 since a customer was connected. The customer
+    also announces 10.20.0.0/24; eBGP (AD 20) beats OSPF (AD 110) on R1.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: R1 still prefers the customer for 10.20.0.0/24, the customer's own prefix is missing, or the
+      session went down.
+solution:
+  summary: Create prefix-list CUST-IN permitting only 203.0.113.0/24 and apply it inbound on neighbor 172.31.0.2.
+  files_changed: []
+  commands_run:
+  - Create prefix-list CUST-IN permitting only 203.0.113.0/24 and apply it inbound on neighbor 172.31.0.2.
+  reference_docs: networking-fundamentals
+consoles:
+- netlab
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: hijack
+    command: '# task:hijack'
+    next_on: task_check
+    title: R1 reaches 10.20.0.0/24 through OSPF again (no BGP route for it)
+    instruction: '`show ip route 10.20.0.10` on R1: ''B'' beats ''O''. What is the customer allowed to announce?
+      Press Check this task when you are done; the check reads the live engine state.'
+    expected_output: R1 reaches 10.20.0.0/24 through OSPF again (no BGP route for it)
+  - step: 2
+    task: mon
+    command: '# task:mon'
+    next_on: task_check
+    title: MON reaches the internal server 10.20.0.10
+    instruction: After the filter, the OSPF route is the best one again. Press Check this task when you are done;
+      the check reads the live engine state.
+    expected_output: MON reaches the internal server 10.20.0.10
+  - step: 3
+    task: customer
+    command: '# task:customer'
+    next_on: task_check
+    title: The customer's own prefix is still accepted and MON reaches the customer PC; no…
+    instruction: 'Permit exactly 203.0.113.0/24: `ip prefix-list CUST-IN seq 5 permit 203.0.113.0/24`, then `neighbor
+      172.31.0.2 prefix-list CUST-IN in`. A deny-all filter would also drop the customer''s own network. Press Check
+      this task when you are done; the check reads the live engine state.'
+    expected_output: The customer's own prefix is still accepted and MON reaches the customer PC; nothing else is
+      accepted from the customer
+limitations:
+- 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
+  exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
+  nothing was compared with real gear.'

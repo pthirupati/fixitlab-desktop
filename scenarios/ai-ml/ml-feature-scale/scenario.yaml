@@ -1,0 +1,516 @@
+title: 'Scaling and encoding bug: the model disagrees with itself online'
+slug: ml-feature-scale
+technology: ai-ml
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 2100
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: Scaling and encoding bug: the model disagrees with itself online. A team that ships ML and
+  LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor.
+
+
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs
+  (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD
+  marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part
+  changes nothing.
+
+
+  SYMPTOM / STARTING STATE: Offline evaluation was fine; online, single-customer requests score differently from
+  the same customer in a batch job.
+
+
+  OBJECTIVE: transform() re-computes means, standard deviations and category lists from the batch it receives. In
+  a one-row online request the std is 0 and the category list has one entry, so every column shifts; an unseen plan
+  name can never be represented; the column order depends on which categories happen to be present.
+
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt
+  in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
+
+
+  VERIFY: Check Solution runs every visible and hidden test against what your code or prompt actually produces.
+  Any correct solution passes; the grader checks outputs, not wording.
+
+
+  LIMITATIONS: The ''model'' is a fixed set of logistic weights, not a trained estimator. Real pipelines also version
+  the preprocessing artefacts alongside the model.
+
+  '
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: Offline evaluation was fine; online, single-customer requests score differently from the same customer
+  in a batch job. solution.py is runnable; the tests fail until you fix it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT — Run it and compare the three score columns. Which row is wrong, and is it wrong in the batch,
+    online, or both?
+- order: 2
+  cost: 10
+  content: APPROACH — Ask what each statistic should be computed FROM. The model was trained against one fixed set
+    of numbers; serving must reproduce them, whatever batch arrives.
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — Look at what transform() does with `rows`: it derives mean, std and category lists from
+    them. That is fitting, and fitting belongs in fit_pipeline() on the training rows.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — Store {column: (mean, std)} and {column: sorted categories} in the object fit_pipeline()
+    returns; transform() reads them and never recomputes.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — Numeric: (v - mean) / std if std else 0.0, with None replaced by mean first. Categorical:
+    for k in pipe[''cats''][c], 1.0 if row[c] == k else 0.0, columns in alphabetical order.'
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'transform() re-computes means, standard deviations and category lists from the batch it receives.
+    In a one-row online request the std is 0 and the category list has one entry, so every column shifts; an unseen
+    plan name can never be represented; the column order depends on which categories happen to be present.
+
+    Fix solution.py so that fit_pipeline(train_rows) learns the statistics and category lists once, and transform(pipe,
+    rows) only applies them. Rules are in the docstrings: population std, alphabetical one-hot over TRAINING categories,
+    unseen category = all zeros, missing number = training mean, zero std = 0.0.
+
+    Run prints batch vs single-row scores next to the offline truth, then Check Solution.
+
+    Click Run to try it, then Check Solution to grade.
+
+    '
+  files:
+  - path: solution.py
+    content: "\"\"\"The model scores differently online than it did offline. Fix the preprocessing pipeline.\n\n\
+      The deployed model expects this layout, in this order:\n  [age_z, income_z, plan=enterprise, plan=free, plan=pro,\
+      \ plan=team, region=apac, region=eu, region=us]\nwhere *_z is (value - train_mean) / train_std (population\
+      \ std) and the one-hot columns are alphabetical.\n\"\"\"\n\nNUMERIC = [\"age\", \"income\"]\nCATEGORICAL =\
+      \ {\"plan\": [\"enterprise\", \"free\", \"pro\", \"team\"], \"region\": [\"apac\", \"eu\", \"us\"]}\n\n\n\
+      def fit_pipeline(train_rows):\n    \"\"\"Learn everything transform() needs from the TRAINING rows and return\
+      \ it.\"\"\"\n    return {}\n\n\ndef transform(pipe, rows):\n    \"\"\"Return one feature vector per row, in\
+      \ the layout above.\n\n    - numeric columns: standardise with the TRAINING mean and std; a missing value\
+      \ (None) becomes the training mean\n      (so it standardises to 0.0); a zero std gives 0.0.\n    - categorical\
+      \ columns: one-hot over the categories seen in TRAINING, alphabetical; an unseen category is all zeros.\n\
+      \    \"\"\"\n    stats = {}\n    for c in NUMERIC:\n        vals = [r[c] for r in rows if r[c] is not None]\n\
+      \        m = sum(vals) / len(vals)\n        s = (sum((v - m) ** 2 for v in vals) / len(vals)) ** 0.5\n   \
+      \     stats[c] = (m, s or 1.0)\n    cats = {c: sorted({r[c] for r in rows}) for c in CATEGORICAL}\n    out\
+      \ = []\n    for r in rows:\n        vec = []\n        for c in NUMERIC:\n            m, s = stats[c]\n   \
+      \         vec.append(((r[c] if r[c] is not None else m) - m) / s)\n        for c in sorted(CATEGORICAL):\n\
+      \            vec.extend(1.0 if r[c] == k else 0.0 for k in cats[c])\n        out.append(vec)\n    return out\n\
+      \n\n# ==========================================================================\n# LAB WORLD - deterministic\
+      \ stub (reference copy; the grader uses its own pristine copy)\n# ==========================================================================\n\
+      class LCG:\n    \"\"\"Tiny deterministic generator (same numbers on every machine; no `random` module state).\"\
+      \"\"\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n\
+      \        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def\
+      \ shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n   \
+      \         j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return\
+      \ items\n\nimport math\n\nNUMERIC = [\"age\", \"income\"]\nCATEGORICAL = {\"plan\": [\"enterprise\", \"free\"\
+      , \"pro\", \"team\"], \"region\": [\"apac\", \"eu\", \"us\"]}\n\n\ndef train_rows():\n    g = LCG(21)\n  \
+      \  rows = []\n    for i in range(200):\n        rows.append({\"age\": 18 + int(g.rand() * 50), \"income\"\
+      : round(20000 + g.rand() * 140000),\n                     \"plan\": [\"free\", \"pro\", \"team\", \"enterprise\"\
+      ][int(g.rand() * 4)],\n                     \"region\": [\"us\", \"eu\", \"apac\"][int(g.rand() * 3)]})\n\
+      \    return rows\n\n\ndef serving_rows():\n    return [\n        {\"age\": 41, \"income\": 88000, \"plan\"\
+      : \"pro\", \"region\": \"eu\"},\n        {\"age\": 29, \"income\": 31000, \"plan\": \"free\", \"region\":\
+      \ \"us\"},\n        {\"age\": 55, \"income\": 150000, \"plan\": \"enterprise\", \"region\": \"apac\"},\n \
+      \       {\"age\": 33, \"income\": None, \"plan\": \"team\", \"region\": \"us\"},          # missing income\n\
+      \        {\"age\": 47, \"income\": 64000, \"plan\": \"starter\", \"region\": \"eu\"},      # plan never seen\
+      \ in training\n    ]\n\n\ndef expected_vectors(train, rows):\n    \"\"\"The feature layout the deployed model\
+      \ was trained on.\"\"\"\n    stats = {}\n    for c in NUMERIC:\n        vals = [r[c] for r in train]\n   \
+      \     m = sum(vals) / len(vals)\n        s = (sum((v - m) ** 2 for v in vals) / len(vals)) ** 0.5\n      \
+      \  stats[c] = (m, s)\n    out = []\n    for r in rows:\n        vec = []\n        for c in NUMERIC:\n    \
+      \        m, s = stats[c]\n            v = r[c] if r[c] is not None else m\n            vec.append((v - m)\
+      \ / s if s else 0.0)\n        for c, cats in sorted(CATEGORICAL.items()):\n            vec.extend(1.0 if r[c]\
+      \ == k else 0.0 for k in cats)\n        out.append(vec)\n    return out\n\n\nWEIGHTS = [0.9, 0.6, 1.2, -0.8,\
+      \ 0.3, 0.1, 0.5, -0.4, 0.2]   # the trained model: one weight per column above\n\n\ndef model_score(vec):\n\
+      \    z = sum(w * x for w, x in zip(WEIGHTS, vec)) - 0.2\n    return 1 / (1 + math.exp(-z))\n\n\nif __name__\
+      \ == \"__main__\":\n    train, serve = train_rows(), serving_rows()\n    pipe = fit_pipeline(train)\n    batch\
+      \ = transform(pipe, serve)\n    print(\"row | offline-style batch score | online single-row score | what the\
+      \ model was trained on\")\n    want = expected_vectors(train, serve)\n    for i, row in enumerate(serve):\n\
+      \        try:\n            online = \"%.3f\" % model_score(transform(pipe, [row])[0])\n        except Exception\
+      \ as exc:\n            online = \"crashed: \" + type(exc).__name__\n        print(i, \"%.3f\" % model_score(batch[i]),\
+      \ \"      \" + online, \"      %.3f\" % model_score(want[i]))\n"
+    readonly: false
+  visible_tests:
+  - name: the layout and standardisation match the training pipeline
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('class LCG:\\n    \"\"\"Tiny deterministic\
+      \ generator (same numbers on every machine; no `random` module state).\"\"\"\\n    def __init__(self, seed):\\\
+      n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\\n    def rand(self):\\n        self.s = (1103515245\
+      \ * self.s + 12345) & 0x7FFFFFFF\\n        return self.s / 2147483648.0\\n    def shuffle(self, items):\\\
+      n        items = list(items)\\n        for i in range(len(items) - 1, 0, -1):\\n            j = int(self.rand()\
+      \ * (i + 1))\\n            items[i], items[j] = items[j], items[i]\\n        return items\\n\\nimport math\\\
+      n\\nNUMERIC = [\"age\", \"income\"]\\nCATEGORICAL = {\"plan\": [\"enterprise\", \"free\", \"pro\", \"team\"\
+      ], \"region\": [\"apac\", \"eu\", \"us\"]}\\n\\n\\ndef train_rows():\\n    g = LCG(21)\\n    rows = []\\n\
+      \    for i in range(200):\\n        rows.append({\"age\": 18 + int(g.rand() * 50), \"income\": round(20000\
+      \ + g.rand() * 140000),\\n                     \"plan\": [\"free\", \"pro\", \"team\", \"enterprise\"][int(g.rand()\
+      \ * 4)],\\n                     \"region\": [\"us\", \"eu\", \"apac\"][int(g.rand() * 3)]})\\n    return rows\\\
+      n\\n\\ndef serving_rows():\\n    return [\\n        {\"age\": 41, \"income\": 88000, \"plan\": \"pro\", \"\
+      region\": \"eu\"},\\n        {\"age\": 29, \"income\": 31000, \"plan\": \"free\", \"region\": \"us\"},\\n\
+      \        {\"age\": 55, \"income\": 150000, \"plan\": \"enterprise\", \"region\": \"apac\"},\\n        {\"\
+      age\": 33, \"income\": None, \"plan\": \"team\", \"region\": \"us\"},          # missing income\\n       \
+      \ {\"age\": 47, \"income\": 64000, \"plan\": \"starter\", \"region\": \"eu\"},      # plan never seen in training\\\
+      n    ]\\n\\n\\ndef expected_vectors(train, rows):\\n    \"\"\"The feature layout the deployed model was trained\
+      \ on.\"\"\"\\n    stats = {}\\n    for c in NUMERIC:\\n        vals = [r[c] for r in train]\\n        m =\
+      \ sum(vals) / len(vals)\\n        s = (sum((v - m) ** 2 for v in vals) / len(vals)) ** 0.5\\n        stats[c]\
+      \ = (m, s)\\n    out = []\\n    for r in rows:\\n        vec = []\\n        for c in NUMERIC:\\n         \
+      \   m, s = stats[c]\\n            v = r[c] if r[c] is not None else m\\n            vec.append((v - m) / s\
+      \ if s else 0.0)\\n        for c, cats in sorted(CATEGORICAL.items()):\\n            vec.extend(1.0 if r[c]\
+      \ == k else 0.0 for k in cats)\\n        out.append(vec)\\n    return out\\n\\n\\nWEIGHTS = [0.9, 0.6, 1.2,\
+      \ -0.8, 0.3, 0.1, 0.5, -0.4, 0.2]   # the trained model: one weight per column above\\n\\n\\ndef model_score(vec):\\\
+      n    z = sum(w * x for w, x in zip(WEIGHTS, vec)) - 0.2\\n    return 1 / (1 + math.exp(-z))\\n', W.__dict__)\n\
+      train, serve = W.train_rows(), W.serving_rows()\ngot = transform(fit_pipeline(train), serve[:3])\nwant = W.expected_vectors(train,\
+      \ serve[:3])\nfor g, w in zip(got, want):\n    assert len(g) == len(w) == 9, (len(g), len(w))\n    assert\
+      \ all(abs(a - b) < 1e-9 for a, b in zip(g, w)), (g, w)\n"
+  - name: a single online row equals the same row in a batch
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('class LCG:\\n    \"\"\"Tiny deterministic\
+      \ generator (same numbers on every machine; no `random` module state).\"\"\"\\n    def __init__(self, seed):\\\
+      n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\\n    def rand(self):\\n        self.s = (1103515245\
+      \ * self.s + 12345) & 0x7FFFFFFF\\n        return self.s / 2147483648.0\\n    def shuffle(self, items):\\\
+      n        items = list(items)\\n        for i in range(len(items) - 1, 0, -1):\\n            j = int(self.rand()\
+      \ * (i + 1))\\n            items[i], items[j] = items[j], items[i]\\n        return items\\n\\nimport math\\\
+      n\\nNUMERIC = [\"age\", \"income\"]\\nCATEGORICAL = {\"plan\": [\"enterprise\", \"free\", \"pro\", \"team\"\
+      ], \"region\": [\"apac\", \"eu\", \"us\"]}\\n\\n\\ndef train_rows():\\n    g = LCG(21)\\n    rows = []\\n\
+      \    for i in range(200):\\n        rows.append({\"age\": 18 + int(g.rand() * 50), \"income\": round(20000\
+      \ + g.rand() * 140000),\\n                     \"plan\": [\"free\", \"pro\", \"team\", \"enterprise\"][int(g.rand()\
+      \ * 4)],\\n                     \"region\": [\"us\", \"eu\", \"apac\"][int(g.rand() * 3)]})\\n    return rows\\\
+      n\\n\\ndef serving_rows():\\n    return [\\n        {\"age\": 41, \"income\": 88000, \"plan\": \"pro\", \"\
+      region\": \"eu\"},\\n        {\"age\": 29, \"income\": 31000, \"plan\": \"free\", \"region\": \"us\"},\\n\
+      \        {\"age\": 55, \"income\": 150000, \"plan\": \"enterprise\", \"region\": \"apac\"},\\n        {\"\
+      age\": 33, \"income\": None, \"plan\": \"team\", \"region\": \"us\"},          # missing income\\n       \
+      \ {\"age\": 47, \"income\": 64000, \"plan\": \"starter\", \"region\": \"eu\"},      # plan never seen in training\\\
+      n    ]\\n\\n\\ndef expected_vectors(train, rows):\\n    \"\"\"The feature layout the deployed model was trained\
+      \ on.\"\"\"\\n    stats = {}\\n    for c in NUMERIC:\\n        vals = [r[c] for r in train]\\n        m =\
+      \ sum(vals) / len(vals)\\n        s = (sum((v - m) ** 2 for v in vals) / len(vals)) ** 0.5\\n        stats[c]\
+      \ = (m, s)\\n    out = []\\n    for r in rows:\\n        vec = []\\n        for c in NUMERIC:\\n         \
+      \   m, s = stats[c]\\n            v = r[c] if r[c] is not None else m\\n            vec.append((v - m) / s\
+      \ if s else 0.0)\\n        for c, cats in sorted(CATEGORICAL.items()):\\n            vec.extend(1.0 if r[c]\
+      \ == k else 0.0 for k in cats)\\n        out.append(vec)\\n    return out\\n\\n\\nWEIGHTS = [0.9, 0.6, 1.2,\
+      \ -0.8, 0.3, 0.1, 0.5, -0.4, 0.2]   # the trained model: one weight per column above\\n\\n\\ndef model_score(vec):\\\
+      n    z = sum(w * x for w, x in zip(WEIGHTS, vec)) - 0.2\\n    return 1 / (1 + math.exp(-z))\\n', W.__dict__)\n\
+      train, serve = W.train_rows(), W.serving_rows()\npipe = fit_pipeline(train)\nbatch = transform(pipe, serve)\n\
+      for i, row in enumerate(serve):\n    one = transform(pipe, [row])[0]\n    assert all(abs(a - b) < 1e-9 for\
+      \ a, b in zip(one, batch[i])), (i, one, batch[i])\n"
+  hidden_tests:
+  - name: an unseen category is all zeros and keeps the layout
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport
+      math\n\nNUMERIC = ["age", "income"]\nCATEGORICAL = {"plan": ["enterprise", "free", "pro", "team"], "region":
+      ["apac", "eu", "us"]}\n\n\ndef train_rows():\n    g = LCG(21)\n    rows = []\n    for i in range(200):\n        rows.append({"age":
+      18 + int(g.rand() * 50), "income": round(20000 + g.rand() * 140000),\n                     "plan": ["free",
+      "pro", "team", "enterprise"][int(g.rand() * 4)],\n                     "region": ["us", "eu", "apac"][int(g.rand()
+      * 3)]})\n    return rows\n\n\ndef serving_rows():\n    return [\n        {"age": 41, "income": 88000, "plan":
+      "pro", "region": "eu"},\n        {"age": 29, "income": 31000, "plan": "free", "region": "us"},\n        {"age":
+      55, "income": 150000, "plan": "enterprise", "region": "apac"},\n        {"age": 33, "income": None, "plan":
+      "team", "region": "us"},          # missing income\n        {"age": 47, "income": 64000, "plan": "starter",
+      "region": "eu"},      # plan never seen in training\n    ]\n\n\ndef expected_vectors(train, rows):\n    """The
+      feature layout the deployed model was trained on."""\n    stats = {}\n    for c in NUMERIC:\n        vals
+      = [r[c] for r in train]\n        m = sum(vals) / len(vals)\n        s = (sum((v - m) ** 2 for v in vals) /
+      len(vals)) ** 0.5\n        stats[c] = (m, s)\n    out = []\n    for r in rows:\n        vec = []\n        for
+      c in NUMERIC:\n            m, s = stats[c]\n            v = r[c] if r[c] is not None else m\n            vec.append((v
+      - m) / s if s else 0.0)\n        for c, cats in sorted(CATEGORICAL.items()):\n            vec.extend(1.0 if
+      r[c] == k else 0.0 for k in cats)\n        out.append(vec)\n    return out\n\n\nWEIGHTS = [0.9, 0.6, 1.2,
+      -0.8, 0.3, 0.1, 0.5, -0.4, 0.2]   # the trained model: one weight per column above\n\n\ndef model_score(vec):\n    z
+      = sum(w * x for w, x in zip(WEIGHTS, vec)) - 0.2\n    return 1 / (1 + math.exp(-z))\n\n'', W.__dict__)
+
+      train, serve = W.train_rows(), W.serving_rows()
+
+      vec = transform(fit_pipeline(train), [serve[4]])[0]
+
+      assert len(vec) == 9
+
+      assert vec[2:6] == [0.0, 0.0, 0.0, 0.0], vec[2:6]
+
+      assert vec[6:9] == [0.0, 1.0, 0.0], vec[6:9]
+
+      '
+  - name: a missing numeric value becomes the training mean (z = 0)
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport
+      math\n\nNUMERIC = ["age", "income"]\nCATEGORICAL = {"plan": ["enterprise", "free", "pro", "team"], "region":
+      ["apac", "eu", "us"]}\n\n\ndef train_rows():\n    g = LCG(21)\n    rows = []\n    for i in range(200):\n        rows.append({"age":
+      18 + int(g.rand() * 50), "income": round(20000 + g.rand() * 140000),\n                     "plan": ["free",
+      "pro", "team", "enterprise"][int(g.rand() * 4)],\n                     "region": ["us", "eu", "apac"][int(g.rand()
+      * 3)]})\n    return rows\n\n\ndef serving_rows():\n    return [\n        {"age": 41, "income": 88000, "plan":
+      "pro", "region": "eu"},\n        {"age": 29, "income": 31000, "plan": "free", "region": "us"},\n        {"age":
+      55, "income": 150000, "plan": "enterprise", "region": "apac"},\n        {"age": 33, "income": None, "plan":
+      "team", "region": "us"},          # missing income\n        {"age": 47, "income": 64000, "plan": "starter",
+      "region": "eu"},      # plan never seen in training\n    ]\n\n\ndef expected_vectors(train, rows):\n    """The
+      feature layout the deployed model was trained on."""\n    stats = {}\n    for c in NUMERIC:\n        vals
+      = [r[c] for r in train]\n        m = sum(vals) / len(vals)\n        s = (sum((v - m) ** 2 for v in vals) /
+      len(vals)) ** 0.5\n        stats[c] = (m, s)\n    out = []\n    for r in rows:\n        vec = []\n        for
+      c in NUMERIC:\n            m, s = stats[c]\n            v = r[c] if r[c] is not None else m\n            vec.append((v
+      - m) / s if s else 0.0)\n        for c, cats in sorted(CATEGORICAL.items()):\n            vec.extend(1.0 if
+      r[c] == k else 0.0 for k in cats)\n        out.append(vec)\n    return out\n\n\nWEIGHTS = [0.9, 0.6, 1.2,
+      -0.8, 0.3, 0.1, 0.5, -0.4, 0.2]   # the trained model: one weight per column above\n\n\ndef model_score(vec):\n    z
+      = sum(w * x for w, x in zip(WEIGHTS, vec)) - 0.2\n    return 1 / (1 + math.exp(-z))\n\n'', W.__dict__)
+
+      train, serve = W.train_rows(), W.serving_rows()
+
+      vec = transform(fit_pipeline(train), [serve[3]])[0]
+
+      assert abs(vec[1]) < 1e-9, vec[1]
+
+      '
+  - name: every serving row reproduces the offline vectors exactly
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('class LCG:\\n    \"\"\"Tiny deterministic\
+      \ generator (same numbers on every machine; no `random` module state).\"\"\"\\n    def __init__(self, seed):\\\
+      n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\\n    def rand(self):\\n        self.s = (1103515245\
+      \ * self.s + 12345) & 0x7FFFFFFF\\n        return self.s / 2147483648.0\\n    def shuffle(self, items):\\\
+      n        items = list(items)\\n        for i in range(len(items) - 1, 0, -1):\\n            j = int(self.rand()\
+      \ * (i + 1))\\n            items[i], items[j] = items[j], items[i]\\n        return items\\n\\nimport math\\\
+      n\\nNUMERIC = [\"age\", \"income\"]\\nCATEGORICAL = {\"plan\": [\"enterprise\", \"free\", \"pro\", \"team\"\
+      ], \"region\": [\"apac\", \"eu\", \"us\"]}\\n\\n\\ndef train_rows():\\n    g = LCG(21)\\n    rows = []\\n\
+      \    for i in range(200):\\n        rows.append({\"age\": 18 + int(g.rand() * 50), \"income\": round(20000\
+      \ + g.rand() * 140000),\\n                     \"plan\": [\"free\", \"pro\", \"team\", \"enterprise\"][int(g.rand()\
+      \ * 4)],\\n                     \"region\": [\"us\", \"eu\", \"apac\"][int(g.rand() * 3)]})\\n    return rows\\\
+      n\\n\\ndef serving_rows():\\n    return [\\n        {\"age\": 41, \"income\": 88000, \"plan\": \"pro\", \"\
+      region\": \"eu\"},\\n        {\"age\": 29, \"income\": 31000, \"plan\": \"free\", \"region\": \"us\"},\\n\
+      \        {\"age\": 55, \"income\": 150000, \"plan\": \"enterprise\", \"region\": \"apac\"},\\n        {\"\
+      age\": 33, \"income\": None, \"plan\": \"team\", \"region\": \"us\"},          # missing income\\n       \
+      \ {\"age\": 47, \"income\": 64000, \"plan\": \"starter\", \"region\": \"eu\"},      # plan never seen in training\\\
+      n    ]\\n\\n\\ndef expected_vectors(train, rows):\\n    \"\"\"The feature layout the deployed model was trained\
+      \ on.\"\"\"\\n    stats = {}\\n    for c in NUMERIC:\\n        vals = [r[c] for r in train]\\n        m =\
+      \ sum(vals) / len(vals)\\n        s = (sum((v - m) ** 2 for v in vals) / len(vals)) ** 0.5\\n        stats[c]\
+      \ = (m, s)\\n    out = []\\n    for r in rows:\\n        vec = []\\n        for c in NUMERIC:\\n         \
+      \   m, s = stats[c]\\n            v = r[c] if r[c] is not None else m\\n            vec.append((v - m) / s\
+      \ if s else 0.0)\\n        for c, cats in sorted(CATEGORICAL.items()):\\n            vec.extend(1.0 if r[c]\
+      \ == k else 0.0 for k in cats)\\n        out.append(vec)\\n    return out\\n\\n\\nWEIGHTS = [0.9, 0.6, 1.2,\
+      \ -0.8, 0.3, 0.1, 0.5, -0.4, 0.2]   # the trained model: one weight per column above\\n\\n\\ndef model_score(vec):\\\
+      n    z = sum(w * x for w, x in zip(WEIGHTS, vec)) - 0.2\\n    return 1 / (1 + math.exp(-z))\\n\\n', W.__dict__)\n\
+      train, serve = W.train_rows(), W.serving_rows()\ngot = transform(fit_pipeline(train), serve)\nwant = W.expected_vectors(train,\
+      \ serve)\nfor g, w in zip(got, want):\n    assert all(abs(a - b) < 1e-9 for a, b in zip(g, w)), (g, w)\n"
+  - name: model predictions online equal the offline predictions
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('class LCG:\\n    \"\"\"Tiny deterministic\
+      \ generator (same numbers on every machine; no `random` module state).\"\"\"\\n    def __init__(self, seed):\\\
+      n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\\n    def rand(self):\\n        self.s = (1103515245\
+      \ * self.s + 12345) & 0x7FFFFFFF\\n        return self.s / 2147483648.0\\n    def shuffle(self, items):\\\
+      n        items = list(items)\\n        for i in range(len(items) - 1, 0, -1):\\n            j = int(self.rand()\
+      \ * (i + 1))\\n            items[i], items[j] = items[j], items[i]\\n        return items\\n\\nimport math\\\
+      n\\nNUMERIC = [\"age\", \"income\"]\\nCATEGORICAL = {\"plan\": [\"enterprise\", \"free\", \"pro\", \"team\"\
+      ], \"region\": [\"apac\", \"eu\", \"us\"]}\\n\\n\\ndef train_rows():\\n    g = LCG(21)\\n    rows = []\\n\
+      \    for i in range(200):\\n        rows.append({\"age\": 18 + int(g.rand() * 50), \"income\": round(20000\
+      \ + g.rand() * 140000),\\n                     \"plan\": [\"free\", \"pro\", \"team\", \"enterprise\"][int(g.rand()\
+      \ * 4)],\\n                     \"region\": [\"us\", \"eu\", \"apac\"][int(g.rand() * 3)]})\\n    return rows\\\
+      n\\n\\ndef serving_rows():\\n    return [\\n        {\"age\": 41, \"income\": 88000, \"plan\": \"pro\", \"\
+      region\": \"eu\"},\\n        {\"age\": 29, \"income\": 31000, \"plan\": \"free\", \"region\": \"us\"},\\n\
+      \        {\"age\": 55, \"income\": 150000, \"plan\": \"enterprise\", \"region\": \"apac\"},\\n        {\"\
+      age\": 33, \"income\": None, \"plan\": \"team\", \"region\": \"us\"},          # missing income\\n       \
+      \ {\"age\": 47, \"income\": 64000, \"plan\": \"starter\", \"region\": \"eu\"},      # plan never seen in training\\\
+      n    ]\\n\\n\\ndef expected_vectors(train, rows):\\n    \"\"\"The feature layout the deployed model was trained\
+      \ on.\"\"\"\\n    stats = {}\\n    for c in NUMERIC:\\n        vals = [r[c] for r in train]\\n        m =\
+      \ sum(vals) / len(vals)\\n        s = (sum((v - m) ** 2 for v in vals) / len(vals)) ** 0.5\\n        stats[c]\
+      \ = (m, s)\\n    out = []\\n    for r in rows:\\n        vec = []\\n        for c in NUMERIC:\\n         \
+      \   m, s = stats[c]\\n            v = r[c] if r[c] is not None else m\\n            vec.append((v - m) / s\
+      \ if s else 0.0)\\n        for c, cats in sorted(CATEGORICAL.items()):\\n            vec.extend(1.0 if r[c]\
+      \ == k else 0.0 for k in cats)\\n        out.append(vec)\\n    return out\\n\\n\\nWEIGHTS = [0.9, 0.6, 1.2,\
+      \ -0.8, 0.3, 0.1, 0.5, -0.4, 0.2]   # the trained model: one weight per column above\\n\\n\\ndef model_score(vec):\\\
+      n    z = sum(w * x for w, x in zip(WEIGHTS, vec)) - 0.2\\n    return 1 / (1 + math.exp(-z))\\n\\n', W.__dict__)\n\
+      train, serve = W.train_rows(), W.serving_rows()\npipe = fit_pipeline(train)\nwant = [W.model_score(v) for\
+      \ v in W.expected_vectors(train, serve)]\nfor row, w in zip(serve, want):\n    got = W.model_score(transform(pipe,\
+      \ [row])[0])\n    assert abs(got - w) < 1e-9, (row, got, w)\n"
+  - name: statistics come from the training data, not from the rows being transformed
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport
+      math\n\nNUMERIC = ["age", "income"]\nCATEGORICAL = {"plan": ["enterprise", "free", "pro", "team"], "region":
+      ["apac", "eu", "us"]}\n\n\ndef train_rows():\n    g = LCG(21)\n    rows = []\n    for i in range(200):\n        rows.append({"age":
+      18 + int(g.rand() * 50), "income": round(20000 + g.rand() * 140000),\n                     "plan": ["free",
+      "pro", "team", "enterprise"][int(g.rand() * 4)],\n                     "region": ["us", "eu", "apac"][int(g.rand()
+      * 3)]})\n    return rows\n\n\ndef serving_rows():\n    return [\n        {"age": 41, "income": 88000, "plan":
+      "pro", "region": "eu"},\n        {"age": 29, "income": 31000, "plan": "free", "region": "us"},\n        {"age":
+      55, "income": 150000, "plan": "enterprise", "region": "apac"},\n        {"age": 33, "income": None, "plan":
+      "team", "region": "us"},          # missing income\n        {"age": 47, "income": 64000, "plan": "starter",
+      "region": "eu"},      # plan never seen in training\n    ]\n\n\ndef expected_vectors(train, rows):\n    """The
+      feature layout the deployed model was trained on."""\n    stats = {}\n    for c in NUMERIC:\n        vals
+      = [r[c] for r in train]\n        m = sum(vals) / len(vals)\n        s = (sum((v - m) ** 2 for v in vals) /
+      len(vals)) ** 0.5\n        stats[c] = (m, s)\n    out = []\n    for r in rows:\n        vec = []\n        for
+      c in NUMERIC:\n            m, s = stats[c]\n            v = r[c] if r[c] is not None else m\n            vec.append((v
+      - m) / s if s else 0.0)\n        for c, cats in sorted(CATEGORICAL.items()):\n            vec.extend(1.0 if
+      r[c] == k else 0.0 for k in cats)\n        out.append(vec)\n    return out\n\n\nWEIGHTS = [0.9, 0.6, 1.2,
+      -0.8, 0.3, 0.1, 0.5, -0.4, 0.2]   # the trained model: one weight per column above\n\n\ndef model_score(vec):\n    z
+      = sum(w * x for w, x in zip(WEIGHTS, vec)) - 0.2\n    return 1 / (1 + math.exp(-z))\n\n'', W.__dict__)
+
+      train = W.train_rows()
+
+      pipe = fit_pipeline(train)
+
+      shifted = [{"age": 90, "income": 500000, "plan": "pro", "region": "us"}] * 3
+
+      vec = transform(pipe, shifted)
+
+      assert all(abs(v[0] - vec[0][0]) < 1e-12 for v in vec)
+
+      assert vec[0][0] > 3.0, "age 90 must be far above the training mean, not standardised against itself"
+
+      '
+  - name: a constant training column standardises to 0.0 without dividing by zero
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport
+      math\n\nNUMERIC = ["age", "income"]\nCATEGORICAL = {"plan": ["enterprise", "free", "pro", "team"], "region":
+      ["apac", "eu", "us"]}\n\n\ndef train_rows():\n    g = LCG(21)\n    rows = []\n    for i in range(200):\n        rows.append({"age":
+      18 + int(g.rand() * 50), "income": round(20000 + g.rand() * 140000),\n                     "plan": ["free",
+      "pro", "team", "enterprise"][int(g.rand() * 4)],\n                     "region": ["us", "eu", "apac"][int(g.rand()
+      * 3)]})\n    return rows\n\n\ndef serving_rows():\n    return [\n        {"age": 41, "income": 88000, "plan":
+      "pro", "region": "eu"},\n        {"age": 29, "income": 31000, "plan": "free", "region": "us"},\n        {"age":
+      55, "income": 150000, "plan": "enterprise", "region": "apac"},\n        {"age": 33, "income": None, "plan":
+      "team", "region": "us"},          # missing income\n        {"age": 47, "income": 64000, "plan": "starter",
+      "region": "eu"},      # plan never seen in training\n    ]\n\n\ndef expected_vectors(train, rows):\n    """The
+      feature layout the deployed model was trained on."""\n    stats = {}\n    for c in NUMERIC:\n        vals
+      = [r[c] for r in train]\n        m = sum(vals) / len(vals)\n        s = (sum((v - m) ** 2 for v in vals) /
+      len(vals)) ** 0.5\n        stats[c] = (m, s)\n    out = []\n    for r in rows:\n        vec = []\n        for
+      c in NUMERIC:\n            m, s = stats[c]\n            v = r[c] if r[c] is not None else m\n            vec.append((v
+      - m) / s if s else 0.0)\n        for c, cats in sorted(CATEGORICAL.items()):\n            vec.extend(1.0 if
+      r[c] == k else 0.0 for k in cats)\n        out.append(vec)\n    return out\n\n\nWEIGHTS = [0.9, 0.6, 1.2,
+      -0.8, 0.3, 0.1, 0.5, -0.4, 0.2]   # the trained model: one weight per column above\n\n\ndef model_score(vec):\n    z
+      = sum(w * x for w, x in zip(WEIGHTS, vec)) - 0.2\n    return 1 / (1 + math.exp(-z))\n\n'', W.__dict__)
+
+      train = [{"age": 30, "income": 100.0 + i, "plan": "pro", "region": "us"} for i in range(10)]
+
+      pipe = fit_pipeline(train)
+
+      vec = transform(pipe, [{"age": 55, "income": 104.5, "plan": "pro", "region": "us"}])[0]
+
+      assert vec[0] == 0.0, vec[0]
+
+      assert abs(vec[1]) < 1e-9, vec[1]
+
+      '
+  - name: transform does not mutate the rows or the pipeline
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nimport
+      math\n\nNUMERIC = ["age", "income"]\nCATEGORICAL = {"plan": ["enterprise", "free", "pro", "team"], "region":
+      ["apac", "eu", "us"]}\n\n\ndef train_rows():\n    g = LCG(21)\n    rows = []\n    for i in range(200):\n        rows.append({"age":
+      18 + int(g.rand() * 50), "income": round(20000 + g.rand() * 140000),\n                     "plan": ["free",
+      "pro", "team", "enterprise"][int(g.rand() * 4)],\n                     "region": ["us", "eu", "apac"][int(g.rand()
+      * 3)]})\n    return rows\n\n\ndef serving_rows():\n    return [\n        {"age": 41, "income": 88000, "plan":
+      "pro", "region": "eu"},\n        {"age": 29, "income": 31000, "plan": "free", "region": "us"},\n        {"age":
+      55, "income": 150000, "plan": "enterprise", "region": "apac"},\n        {"age": 33, "income": None, "plan":
+      "team", "region": "us"},          # missing income\n        {"age": 47, "income": 64000, "plan": "starter",
+      "region": "eu"},      # plan never seen in training\n    ]\n\n\ndef expected_vectors(train, rows):\n    """The
+      feature layout the deployed model was trained on."""\n    stats = {}\n    for c in NUMERIC:\n        vals
+      = [r[c] for r in train]\n        m = sum(vals) / len(vals)\n        s = (sum((v - m) ** 2 for v in vals) /
+      len(vals)) ** 0.5\n        stats[c] = (m, s)\n    out = []\n    for r in rows:\n        vec = []\n        for
+      c in NUMERIC:\n            m, s = stats[c]\n            v = r[c] if r[c] is not None else m\n            vec.append((v
+      - m) / s if s else 0.0)\n        for c, cats in sorted(CATEGORICAL.items()):\n            vec.extend(1.0 if
+      r[c] == k else 0.0 for k in cats)\n        out.append(vec)\n    return out\n\n\nWEIGHTS = [0.9, 0.6, 1.2,
+      -0.8, 0.3, 0.1, 0.5, -0.4, 0.2]   # the trained model: one weight per column above\n\n\ndef model_score(vec):\n    z
+      = sum(w * x for w, x in zip(WEIGHTS, vec)) - 0.2\n    return 1 / (1 + math.exp(-z))\n\n'', W.__dict__)
+
+      import copy
+
+      train, serve = W.train_rows(), W.serving_rows()
+
+      pipe = fit_pipeline(train)
+
+      snap_pipe, snap_rows = copy.deepcopy(pipe), copy.deepcopy(serve)
+
+      transform(pipe, serve)
+
+      assert pipe == snap_pipe and serve == snap_rows
+
+      '
+  timeout: 12
+summary: Fix a preprocessing pipeline that re-fits its statistics on whatever batch it is given, so the same customer
+  scores differently online than offline.
+estimated_minutes: 25
+xp_reward: 150
+prerequisites:
+- Basic Python
+tags:
+- ai-ml
+- hands-on
+- graded-by-execution
+linked_tutorial: ai-infrastructure-zero-hero
+what_you_will_learn:
+- Train-serve skew from re-fitting preprocessing
+- Fit/transform separation
+- One-hot layout stability and unseen categories
+- Missing values and zero-variance columns
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Python editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Scaling and encoding bug: the model disagrees with itself online'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+solution_explanation: "Any statistic or vocabulary a model depends on is part of the model. Compute it once on the\
+  \ training data, store it with the model and apply it unchanged at serving time. Re-fitting on the request batch\
+  \ gives results that depend on who else is in the batch, and makes single-row traffic meaningless.\n\nOne correct\
+  \ solution (others pass too; the grader tests behaviour):\n\n\"\"\"The model scores differently online than it\
+  \ did offline. Fix the preprocessing pipeline.\n\nThe deployed model expects this layout, in this order:\n  [age_z,\
+  \ income_z, plan=enterprise, plan=free, plan=pro, plan=team, region=apac, region=eu, region=us]\nwhere *_z is\
+  \ (value - train_mean) / train_std (population std) and the one-hot columns are alphabetical.\n\"\"\"\n\nNUMERIC\
+  \ = [\"age\", \"income\"]\nCATEGORICAL = {\"plan\": [\"enterprise\", \"free\", \"pro\", \"team\"], \"region\"\
+  : [\"apac\", \"eu\", \"us\"]}\n\n\ndef fit_pipeline(train_rows):\n    \"\"\"Learn everything transform() needs\
+  \ from the TRAINING rows and return it.\"\"\"\n    stats = {}\n    for c in NUMERIC:\n        vals = [r[c] for\
+  \ r in train_rows if r[c] is not None]\n        m = sum(vals) / len(vals)\n        s = (sum((v - m) ** 2 for v\
+  \ in vals) / len(vals)) ** 0.5\n        stats[c] = (m, s)\n    cats = {c: sorted({r[c] for r in train_rows}) for\
+  \ c in CATEGORICAL}\n    return {\"stats\": stats, \"cats\": cats}\n\n\ndef transform(pipe, rows):\n    \"\"\"\
+  Return one feature vector per row, in the layout above.\n\n    - numeric columns: standardise with the TRAINING\
+  \ mean and std; a missing value (None) becomes the training mean\n      (so it standardises to 0.0); a zero std\
+  \ gives 0.0.\n    - categorical columns: one-hot over the categories seen in TRAINING, alphabetical; an unseen\
+  \ category is all zeros.\n    \"\"\"\n    out = []\n    for r in rows:\n        vec = []\n        for c in NUMERIC:\n\
+  \            m, s = pipe[\"stats\"][c]\n            v = r[c] if r[c] is not None else m\n            vec.append((v\
+  \ - m) / s if s else 0.0)\n        for c in sorted(CATEGORICAL):\n            vec.extend(1.0 if r[c] == k else\
+  \ 0.0 for k in pipe[\"cats\"][c])\n        out.append(vec)\n    return out\n"
+solution:
+  summary: Fix the code or prompt so every visible and hidden test passes.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero

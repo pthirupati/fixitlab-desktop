@@ -1,0 +1,182 @@
+title: Atomic loans load with a savepoint
+slug: academy-sqlite-013-operate-transactions-2
+technology: sqlite
+category: Build
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: database
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: 'CONTEXT: Atomic loans load with a savepoint. A team runs this service on SQLite and has
+  raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+
+  ENVIRONMENT: FixitLab SQL editor on a real SQLite engine. You write one SQL script; Check Solution runs
+  it on a fresh database and tests the resulting tables, rows, indexes and query plans.
+
+
+  SYMPTOM / STARTING STATE: Rows are written one statement at a time with no atomicity; a failure mid-way
+  leaves partial data.
+
+
+  OBJECTIVE: The loans table has two rows. Load new rows atomically, in ONE transaction:
+
+
+  VERIFY: Check Solution passes every visible and hidden test. Any correct SQL passes — the grader checks
+  behaviour, not wording.
+
+  '
+objectives:
+- Complete solution.sql so the visible tests pass
+- Pass Check Solution (hidden tests assert real behaviour)
+- Understand why each constraint, index or pragma is needed
+initial_state: Rows are written one statement at a time with no atomicity; a failure mid-way leaves partial
+  data. solution.sql contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT — A transaction groups statements so they all apply, or none do.
+- order: 2
+  cost: 10
+  content: APPROACH — BEGIN starts one; COMMIT makes it permanent; ROLLBACK discards it.
+- order: 3
+  cost: 25
+  content: WHICH TOOL — SAVEPOINT name marks a point inside a transaction you can undo to without abandoning
+    it.
+- order: 4
+  cost: 40
+  content: NARROW DOWN — ROLLBACK TO name undoes work since the savepoint; RELEASE name removes the marker.
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — Order: BEGIN; insert; SAVEPOINT; insert; ROLLBACK TO; RELEASE; insert; COMMIT.'
+summary: Complete the transactions — operate lab sqlite lab and verify success with the checker
+estimated_minutes: 20
+xp_reward: 100
+prerequisites:
+- Basic sqlite literacy
+tags:
+- do
+- hands-on
+- sqlite
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Day-2 transactions work completes safely in this environment
+- Changes are verified with before/after checks
+- The system remains stable for dependent teams
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQLite database file
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Atomic loans load with a savepoint
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: This lab is graded against a real SQLite engine, not a script of expected commands.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing — re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: impl
+  instructions: "The loans table has two rows. Load new rows atomically, in ONE transaction:\n\n  1. INSERT\
+    \ a 'returned' row (amount 300)\n  2. SAVEPOINT, INSERT a tentative 'overdue' row (amount 999), then\
+    \ ROLLBACK TO the savepoint\n  3. INSERT a second 'returned' row (amount 400)\n  4. COMMIT — do not\
+    \ leave the transaction open.\n\nThe tentative row must be attempted and then undone, not simply skipped.\n\
+    \nEdit solution.sql, then Check Solution to grade it.\n"
+  files:
+  - path: solution.sql
+    content: 'CREATE TABLE loans (id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL, amount INTEGER NOT
+      NULL, status TEXT NOT NULL);
+
+      INSERT INTO loans(member_id, amount, status) VALUES (1, 100, ''open''), (1, 250, ''open'');
+
+
+      -- TODO: in ONE transaction:
+
+      --   1. insert a ''returned'' row (amount 300)
+
+      --   2. open a SAVEPOINT, insert a tentative ''overdue'' row (amount 999), then ROLL BACK TO the
+      savepoint
+
+      --   3. insert a second ''returned'' row (amount 400)
+
+      --   4. COMMIT
+
+      '
+    readonly: false
+  visible_tests:
+  - name: both good rows are present
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar(\"SELECT COUNT(*) FROM loans WHERE status='returned'\"\
+      ) == 2"
+  - name: the tentative row was rolled back
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar(\"SELECT COUNT(*) FROM loans WHERE amount=999\"\
+      ) == 0"
+  hidden_tests:
+  - name: original rows untouched
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar(\"SELECT COUNT(*) FROM loans WHERE status='open'\"\
+      ) == 2"
+  - name: transaction was committed (none left open)
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert db.in_transaction is False"
+  - name: total row count is exactly seed + 2
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('SELECT COUNT(*) FROM loans') == 4"
+  - name: the tentative insert was really attempted, then undone
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nref = sqlite3.connect(':memory:'); ref.executescript(\"\
+      CREATE TABLE loans (id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL, amount INTEGER NOT NULL,\
+      \ status TEXT NOT NULL);\\nINSERT INTO loans(member_id, amount, status) VALUES (1, 100, 'open'),\
+      \ (1, 250, 'open');\\nBEGIN;\\nINSERT INTO loans(member_id, amount, status) VALUES (1, 300, 'returned');\\\
+      nSAVEPOINT sp;\\nINSERT INTO loans(member_id, amount, status) VALUES (1, 999, 'overdue');\\nROLLBACK\
+      \ TO sp;\\nRELEASE sp;\\nINSERT INTO loans(member_id, amount, status) VALUES (1, 400, 'returned');\\\
+      nCOMMIT;\\n\")\nassert db.total_changes >= ref.total_changes, (db.total_changes, ref.total_changes)"
+  timeout: 8
+solution_explanation: 'One correct solution (others pass too — the grader tests behaviour):
+
+
+  CREATE TABLE loans (id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL, amount INTEGER NOT NULL, status
+  TEXT NOT NULL);
+
+  INSERT INTO loans(member_id, amount, status) VALUES (1, 100, ''open''), (1, 250, ''open'');
+
+  BEGIN;
+
+  INSERT INTO loans(member_id, amount, status) VALUES (1, 300, ''returned'');
+
+  SAVEPOINT sp;
+
+  INSERT INTO loans(member_id, amount, status) VALUES (1, 999, ''overdue'');
+
+  ROLLBACK TO sp;
+
+  RELEASE sp;
+
+  INSERT INTO loans(member_id, amount, status) VALUES (1, 400, ''returned'');
+
+  COMMIT;
+
+  '

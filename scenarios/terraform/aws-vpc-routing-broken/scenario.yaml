@@ -1,0 +1,155 @@
+title: EC2 Private Subnet Has No Internet Access
+slug: aws-vpc-routing-broken
+difficulty: hard
+category: Fix
+description: 'CONTEXT: The platform team has raised a ticket: EC2 Private Subnet Has No Internet Access.
+
+
+  ENVIRONMENT: FixitLab''s Terraform workspace: the HCL files of the stack in the editor, a Terraform CLI console
+  (init, validate, plan, apply, destroy, import, state, workspace, force-unlock, output), a read-only aws CLI, a
+  Runbook tab with the ticket and CI status, and a modelled AWS account.
+
+
+  SYMPTOM: The app instance in the private subnet times out on every outbound connection. The VPC has an internet
+  gateway, public and private subnets, an Elastic IP and a NAT gateway; the stack applied without errors.
+
+
+  OBJECTIVE: A private instance cannot reach the internet although a NAT gateway exists. Find both routing faults
+  and fix them in Terraform without rebuilding the VPC or the instance.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the real workspace (files, state, backend,
+  locks and the account) and every constraint (nothing else changed or destroyed, guard rails kept) must hold. The
+  checklist updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: a subset of the language,
+  resource types and CLI flags, and the AWS account is an in-session model.'
+initial_state: The app instance in the private subnet times out on every outbound connection. The VPC has an internet
+  gateway, public and private subnets, an Elastic IP and a NAT gateway; the stack applied without errors.
+objectives:
+- 'Trace the path a private packet takes: subnet, route table, NAT gateway, public subnet, internet gateway'
+- Find the missing 0.0.0.0/0 route on the private route table
+- Find that the NAT gateway itself sits in the wrong subnet and move it to the public one
+- Apply without rebuilding the VPC or the instance and finish with a clean plan
+lab_mode: simulation
+simulation_type: terraform
+time_limit: 1800
+max_score: 100
+is_free: false
+hints:
+- order: 1
+  cost: 0
+  content: terraform state list and terraform state show aws_route_table.private show what exists; compare the private
+    route table with the public one.
+- order: 2
+  cost: 10
+  content: The public route table has an aws_route to the internet gateway; the private one has no aws_route at
+    all.
+- order: 3
+  cost: 25
+  content: Private instances need 0.0.0.0/0 -> NAT gateway on their route table. Add aws_route private_default with
+    nat_gateway_id = aws_nat_gateway.main.id.
+- order: 4
+  cost: 40
+  content: 'That alone is not enough: a NAT gateway needs a route to the internet gateway of its own. Look at which
+    subnet aws_nat_gateway.main uses.'
+- order: 5
+  cost: 60
+  content: Change subnet_id of aws_nat_gateway.main to aws_subnet.public.id (the NAT gateway is replaced, the Elastic
+    IP stays) and add the private_default route, then terraform apply and terraform plan.
+requires_companion_hosts: false
+dual_terminal: false
+jira_priority: High
+technology: terraform
+summary: A private instance cannot reach the internet although a NAT gateway exists. Find both routing faults and
+  fix them in Terraform without rebuilding the VPC or the instance.
+estimated_minutes: 30
+xp_reward: 200
+prerequisites:
+- Basic terraform literacy
+tags:
+- fix
+- hands-on
+- terraform
+- iac
+- vpc
+- nat-gateway
+- routing
+- networking
+linked_tutorial: terraform-iac-zero-hero
+what_you_will_learn:
+- How private subnets reach the internet
+- NAT gateway placement
+- Route tables and associations in Terraform
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Terraform workspace
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - terraform
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: EC2 Private Subnet Has No Internet Access
+  description: A private instance cannot reach the internet although a NAT gateway exists. Find both routing faults
+    and fix them in Terraform without rebuilding the VPC or the instance.
+  background: The app instance in the private subnet times out on every outbound connection. The VPC has an internet
+    gateway, public and private subnets, an Elastic IP and a NAT gateway; the stack applied without errors.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The NAT gateway is still in a private subnet, the private route table has no route to it, or
+      the VPC or instance was rebuilt.
+solution:
+  summary: Add aws_route.private_default (route_table_id = aws_route_table.private.id, destination_cidr_block =
+    "0.0.0.0/0", nat_gateway_id = aws_nat_gateway.main.id) and set aws_nat_gateway.main subnet_id = aws_subnet.public.id;
+    terraform apply -auto-approve; terraform plan shows no changes.
+  files_changed: []
+  commands_run:
+  - Add aws_route.private_default (route_table_id = aws_route_table.private.id, destination_cidr_block = "0.0.0.0/0",
+    nat_gateway_id = aws_nat_gateway.main.id) and set aws_nat_gateway.main subnet_id = aws_subnet.public.id; terraform
+    apply -auto-approve; terraform plan shows no changes.
+  reference_docs: terraform-iac-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: nat-in-public-subnet
+    command: '# task:nat-in-public-subnet'
+    next_on: task_check
+    title: The NAT gateway is in a public subnet (one whose route table has 0.0.0.0/0 -> t…
+    instruction: A NAT gateway forwards traffic out through the internet gateway, so its own subnet must route to
+      the IGW. Check which subnet aws_nat_gateway.main uses. Press Check this task when you are done; the check
+      reads the real workspace state.
+    expected_output: The NAT gateway is in a public subnet (one whose route table has 0.0.0.0/0 -> the internet
+      gateway)
+  - step: 2
+    task: private-default-route
+    command: '# task:private-default-route'
+    next_on: task_check
+    title: The private route table sends 0.0.0.0/0 to the NAT gateway
+    instruction: 'Route tables decide where a subnet''s traffic goes: an aws_route with destination_cidr_block 0.0.0.0/0
+      and nat_gateway_id on the private route table. Press Check this task when you are done; the check reads the
+      real workspace state.'
+    expected_output: The private route table sends 0.0.0.0/0 to the NAT gateway
+  - step: 3
+    task: egress-complete
+    command: '# task:egress-complete'
+    next_on: task_check
+    title: The path private subnet -> NAT -> public subnet -> internet gateway is complete…
+    instruction: Apply and run plan again. The NAT gateway moves to another subnet by replacement; the instance
+      and the VPC are not touched. Press Check this task when you are done; the check reads the real workspace state.
+    expected_output: The path private subnet -> NAT -> public subnet -> internet gateway is complete, uses the Elastic
+      IP, and plan is clean
+limitations:
+- 'A training model of Terraform 1.7 and the AWS provider, not the real binaries: a subset of the language, resource
+  types and CLI flags, and the AWS account is an in-session model.'

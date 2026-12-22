@@ -1,0 +1,161 @@
+title: Hotfix Night Changes That Will Not Survive the Reboot
+slug: lx-persist-runtime-vs-saved
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The hotfix night was all done live. Keep the hostname app-01 and port 8081/tcp, and put SELinux
+  back to enforcing. Nobody has rebooted since, and a reboot is scheduled for the weekend: find out what would be
+  lost and make it stick.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `hostname` says app-01, but /etc/hostname does not; `firewall-cmd --list-ports` shows 8081/tcp but `--permanent`
+  does not; getenforce says Permissive.
+
+
+  OBJECTIVE: A hostname, a firewall port and a SELinux mode were changed live only: persist the first two, restore
+  the third, and prove it with a reboot.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Runtime and permanent firewalld configuration, SELinux mode, hostname and sysctl are modelled; kernel
+  command-line parameters and systemd-hostnamed are not.'
+objectives:
+- Compare the runtime and the persistent view of the hostname, firewalld and SELinux
+- Persist the hostname and the port
+- Restore enforcing mode without disabling SELinux in its config
+- Reboot and verify everything
+initial_state: '`hostname` says app-01, but /etc/hostname does not; `firewall-cmd --list-ports` shows 8081/tcp but
+  `--permanent` does not; getenforce says Permissive.'
+hints:
+- order: 1
+  cost: 0
+  content: '`hostname`, `cat /etc/hostname`, `hostnamectl`; `firewall-cmd --list-ports` versus `firewall-cmd --permanent
+    --list-ports`; `getenforce` and `cat /etc/selinux/config`.'
+- order: 2
+  cost: 10
+  content: The runtime state lives in memory; the persistent state is a file (hostname, firewalld permanent config,
+    /etc/selinux/config) read at boot.
+- order: 3
+  cost: 25
+  content: '`hostnamectl set-hostname app-01` writes /etc/hostname. `firewall-cmd --permanent --add-port=8081/tcp`
+    (then `--reload`) writes the permanent zone. `setenforce 1` returns to enforcing.'
+- order: 4
+  cost: 40
+  content: After --reload the runtime copy is rebuilt from the permanent one; check `firewall-cmd --list-ports`
+    still shows 8081/tcp.
+- order: 5
+  cost: 60
+  content: hostnamectl set-hostname app-01; firewall-cmd --permanent --add-port=8081/tcp; firewall-cmd --reload;
+    setenforce 1; reboot
+summary: 'A hostname, a firewall port and a SELinux mode were changed live only: persist the first two, restore
+  the third, and prove it with a reboot.'
+estimated_minutes: 20
+xp_reward: 200
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- hostnamectl
+- firewalld
+- selinux
+- persistence
+- runtime
+- reboot
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Runtime versus persistent configuration
+- firewall-cmd --permanent and --reload
+- hostnamectl vs hostname
+- setenforce vs /etc/selinux/config
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Hotfix Night Changes That Will Not Survive the Reboot
+  description: 'A hostname, a firewall port and a SELinux mode were changed live only: persist the first two, restore
+    the third, and prove it with a reboot.'
+  background: '`hostname` says app-01, but /etc/hostname does not; `firewall-cmd --list-ports` shows 8081/tcp but
+    `--permanent` does not; getenforce says Permissive.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: hostnamectl set-hostname app-01; firewall-cmd --permanent --add-port=8081/tcp; firewall-cmd --reload;
+    setenforce 1; reboot and check all three.
+  files_changed: []
+  commands_run:
+  - hostnamectl set-hostname app-01; firewall-cmd --permanent --add-port=8081/tcp; firewall-cmd --reload; setenforce
+    1; reboot and check all three.
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The hostname app-01 is persistent (/etc/hostname)
+    instruction: The hostname app-01 is persistent (/etc/hostname). Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: The hostname app-01 is persistent (/etc/hostname)
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: 8081/tcp is in the permanent public zone
+    instruction: 8081/tcp is in the permanent public zone. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: 8081/tcp is in the permanent public zone
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: SELinux is enforcing now and in its configuration
+    instruction: SELinux is enforcing now and in its configuration. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: SELinux is enforcing now and in its configuration
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: After a reboot the hostname, the port and enforcing mode are all in place
+    instruction: After a reboot the hostname, the port and enforcing mode are all in place. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: After a reboot the hostname, the port and enforcing mode are all in place
+limitations:
+- Runtime and permanent firewalld configuration, SELinux mode, hostname and sysctl are modelled; kernel command-line
+  parameters and systemd-hostnamed are not.

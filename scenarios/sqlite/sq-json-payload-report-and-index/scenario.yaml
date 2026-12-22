@@ -1,0 +1,249 @@
+title: 'The event payloads are JSON: revenue per country, and a lookup by user that scans 3,000 documents'
+slug: sq-json-payload-report-and-index
+technology: sqlite
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The event payloads are JSON: revenue per country, and a lookup by user that scans 3,000 documents. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3, SQLite 3.37 or newer in the sandbox). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  SYMPTOM / STARTING STATE: Analytics asks for revenue per country from the purchase events (each has an items array with qty and price_cents). Support looks up all events of one user, and EXPLAIN QUERY PLAN says SCAN events. Some events have no country at all.
+
+  OBJECTIVE: Report revenue from nested JSON items with json_each and index the user id with an expression index so lookups stop scanning.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports 'memory').
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read nested JSON with json_extract and expand arrays with json_each'
+initial_state: Analytics asks for revenue per country from the purchase events (each has an items array with qty
+  and price_cents). Support looks up all events of one user, and EXPLAIN QUERY PLAN says SCAN events. Some events
+  have no country at all. solution.sql contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - json_extract(payload, ''$.type'') reads one value. For the items array use the table-valued
+    function json_each: FROM events e, json_each(e.payload, ''$.items'') AS i, then json_extract(i.value, ''$.qty'').'
+- order: 2
+  cost: 10
+  content: 'APPROACH - Do not join the items rows to the events and then COUNT(*): an order with two items would
+    count twice. Aggregate revenue from the items, count orders with COUNT(DISTINCT e.id) (or compute revenue in
+    a subquery per event first).'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - Missing country: json_extract returns NULL for a JSON null or a missing key. COALESCE(json_extract(payload,
+    ''$.user.country''), ''unknown''). Purchases without items (none here) would vanish from an inner json_each
+    join: use a LEFT JOIN or a per-event subquery to be safe.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - The lookup scans because the expression is not indexed. SQLite supports indexes on expressions:
+    CREATE INDEX idx_events_user ON events (json_extract(payload, ''$.user.id''));  the query must use exactly the
+    same expression.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION - Verify: EXPLAIN QUERY PLAN SELECT id FROM events WHERE json_extract(payload, ''$.user.id'')
+    = 42; should say SEARCH events USING INDEX idx_events_user. Write the statements in solution.sql and use Run
+    to check each one.'
+summary: Report revenue from nested JSON items with json_each and index the user id with an expression index so
+  lookups stop scanning.
+estimated_minutes: 25
+xp_reward: 180
+prerequisites:
+- Basic SQLite SQL literacy
+tags:
+- fix
+- hands-on
+- sqlite
+- json
+- json_each
+- expression-index
+- report
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Read nested JSON with json_extract and expand arrays with json_each
+- Avoid double counting when joining a parent to its array items
+- Index an expression and keep the query's expression identical
+limitations:
+- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports ''memory'').'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'The event payloads are JSON: revenue per country, and a lookup by user that scans 3,000 documents'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run:
+  - CREATE VIEW purchases_by_country AS
+  - SELECT COALESCE(json_extract(e.payload, '$.user.country'), 'unknown') AS country,
+  - COUNT(*) AS orders,
+  - SUM((SELECT COALESCE(SUM(json_extract(i.value, '$.qty') * json_extract(i.value, '$.price_cents')), 0) FROM jso
+  - FROM events e
+  - WHERE json_extract(e.payload, '$.type') = 'purchase'
+  - GROUP BY 1;
+  - CREATE INDEX idx_events_user ON events (json_extract(payload, '$.user.id'));
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    Create a view purchases_by_country(country, orders, revenue_cents):
+      - only events whose type is 'purchase';
+      - revenue is the sum over the items array of qty * price_cents; orders counts purchase events;
+      - events with no country are reported as 'unknown' (not dropped, not NULL).
+
+    And make this lookup use an index instead of scanning:  SELECT id FROM events WHERE json_extract(payload, '$.user.id') = 42;  (an index on the same expression). The events table must not change.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE events (id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
+      INSERT INTO events (id, payload) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 3000)
+        SELECT n, json_object('type', CASE WHEN n % 5 = 0 THEN 'purchase' ELSE 'view' END,
+                              'user', json_object('id', 1 + (n * 7919) % 300, 'country', CASE n % 4 WHEN 0 THEN 'DE' WHEN 1 THEN 'FR' WHEN 2 THEN 'ES' ELSE NULL END),
+                              'items', CASE WHEN n % 5 = 0 THEN json_array(json_object('sku', 'A' || (n % 7), 'qty', 1 + n % 3, 'price_cents', 1000 + (n % 5) * 100),
+                                                                          json_object('sku', 'B' || (n % 4), 'qty', 1, 'price_cents', 500)) ELSE json_array() END)
+        FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- CREATE VIEW purchases_by_country AS ... json_extract / json_each
+      -- CREATE INDEX ... ON events (json_extract(payload, '$.user.id'));
+    readonly: false
+  visible_tests:
+  - name: the view reports every country including unknown
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sorted(x[0] for x in rows('SELECT country FROM purchases_by_country')) == ['DE', 'ES', 'FR', 'unknown']
+  - name: the user lookup uses an index
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM events WHERE json_extract(payload, '$.user.id') = 42")
+      assert p.startswith('SEARCH') and 'INDEX' in p, p
+  hidden_tests:
+  - name: revenue matches a hand computation
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      want = {}
+      import json
+      for (pl,) in rows('SELECT payload FROM events'):
+          d = json.loads(pl)
+          if d['type'] != 'purchase': continue
+          c = d['user'].get('country') or 'unknown'
+          o, r = want.get(c, (0, 0))
+          want[c] = (o + 1, r + sum(i['qty'] * i['price_cents'] for i in d['items']))
+      got = {c: (o, r) for c, o, r in rows('SELECT country, orders, revenue_cents FROM purchases_by_country')}
+      assert got == want, (got, want)
+  - name: views and clicks are not counted
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sum(x[0] for x in rows('SELECT orders FROM purchases_by_country')) == scalar("SELECT COUNT(*) FROM events WHERE json_extract(payload, '$.type') = 'purchase'")
+  - name: the index answers with the right rows
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      a = sorted(rows("SELECT id FROM events WHERE json_extract(payload, '$.user.id') = 42"))
+      b = sorted(rows("SELECT id FROM events NOT INDEXED WHERE json_extract(payload, '$.user.id') = 42"))
+      assert a == b and len(a) > 3
+  - name: a different user is also served by the index
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM events WHERE json_extract(payload, '$.user.id') = 250")
+      assert p.startswith('SEARCH') and 'INDEX' in p, p
+  - name: events were not modified
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM events') == 3000
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE VIEW purchases_by_country AS
+  SELECT COALESCE(json_extract(e.payload, '$.user.country'), 'unknown') AS country,
+         COUNT(*) AS orders,
+         SUM((SELECT COALESCE(SUM(json_extract(i.value, '$.qty') * json_extract(i.value, '$.price_cents')), 0) FROM json_each(e.payload, '$.items') AS i)) AS revenue_cents
+  FROM events e
+  WHERE json_extract(e.payload, '$.type') = 'purchase'
+  GROUP BY 1;
+
+  CREATE INDEX idx_events_user ON events (json_extract(payload, '$.user.id'));

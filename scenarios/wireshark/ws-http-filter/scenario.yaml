@@ -1,0 +1,163 @@
+title: Trace HTTP 5xx errors to a broken backend
+slug: ws-http-filter
+technology: wireshark
+category: Fix
+description: 'CONTEXT: Customers report checkout errors on shop.example (10.0.3.10). The capture has a few minutes
+  of cleartext HTTP with plenty of harmless 404s and one 401 in it. Find the server errors that matter, follow the
+  first failing conversation to read what the server said, and name the endpoint and the backend that is broken.
+
+
+  ENVIRONMENT: FixitLab''s Wireshark console on a synthetic, deterministic capture: packet list, capture and display
+  filters, packet details, Follow TCP Stream, Statistics (Conversations, I/O Graph, Expert Information) and a Findings
+  panel.
+
+
+  SYMPTOM: Checkout fails on shop.example. The capture is cleartext HTTP with 404s, a 401 and a run of server errors.
+
+
+  OBJECTIVE: Separate harmless 4xx from real 5xx in HTTP traffic, follow the first failing stream and name the broken
+  upstream from the response body.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live session state AND every finding you record
+  must match what the capture shows. A filter alone does not pass a task; a wrong conclusion fails it. The checklist
+  updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+difficulty: medium
+lab_mode: simulation
+simulation_type: wireshark
+coding_mode: false
+jira_priority: High
+time_limit: 1200
+max_score: 100
+is_free: false
+dual_terminal: false
+objectives:
+- Filter server errors by status code
+- Follow the first failing TCP stream
+- Identify the failing endpoint and dominant error code
+- Name the broken upstream from the body
+initial_state: Checkout fails on shop.example. The capture is cleartext HTTP with 404s, a 401 and a run of server
+  errors.
+hints:
+- order: 1
+  cost: 0
+  content: HTTP status codes are a numeric field, so ranges work in a display filter.
+- order: 2
+  cost: 10
+  content: 4xx means the client asked for something wrong; 5xx means the server could not do its job.
+- order: 3
+  cost: 25
+  content: The packet list shows the status line only; the response body needs a reassembled view.
+- order: 4
+  cost: 40
+  content: Follow the stream of the EARLIEST 5xx, then count the codes across all of them.
+- order: 5
+  cost: 60
+  content: The body of the first error response names the service the proxy could not reach.
+summary: Separate harmless 4xx from real 5xx in HTTP traffic, follow the first failing stream and name the broken
+  upstream from the response body.
+estimated_minutes: 20
+xp_reward: 120
+prerequisites:
+- Basic wireshark literacy
+tags:
+- fix
+- hands-on
+- wireshark
+- packet-analysis
+- http
+- follow-stream
+linked_tutorial: wireshark-zero-hero
+what_you_will_learn:
+- HTTP status analysis
+- Follow TCP stream
+- Reading proxy error bodies
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab capture lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - systemctl
+  - wireshark
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Trace HTTP 5xx errors to a broken backend
+  description: Separate harmless 4xx from real 5xx in HTTP traffic, follow the first failing stream and name the
+    broken upstream from the response body.
+  background: Checkout fails on shop.example. The capture is cleartext HTTP with 404s, a 401 and a run of server
+    errors.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'A task above is not complete: a filter showed unrelated frames, the stream was not followed,
+      or a finding does not match the capture.'
+solution:
+  summary: Filter http.response.code >= 500, follow the stream of the first 5xx, read the body, and record the URI,
+    frame, stream, dominant code and upstream.
+  files_changed: []
+  commands_run:
+  - Filter http.response.code >= 500, follow the stream of the first 5xx, read the body, and record the URI, frame,
+    stream, dominant code and upstream.
+  reference_docs: wireshark-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: five
+    command: '# task:five'
+    next_on: task_check
+    title: Show the 5xx responses only (not the 4xx noise)
+    instruction: http.response.code is numeric, so >= 500 works. Press Check this task when you are done; the check
+      reads the live capture-analysis state.
+    expected_output: Show the 5xx responses only (not the 4xx noise)
+  - step: 2
+    task: follow
+    command: '# task:follow'
+    next_on: task_check
+    title: Follow the TCP stream of the first 5xx response
+    instruction: Use the 'follow' link on a packet of that stream, or Analyze > Follow TCP Stream. Press Check this
+      task when you are done; the check reads the live capture-analysis state.
+    expected_output: Follow the TCP stream of the first 5xx response
+  - step: 3
+    task: record
+    command: '# task:record'
+    next_on: task_check
+    title: Record the failing URI, the first 5xx frame (open it), its stream and the domin…
+    instruction: 'Count the codes: one status is repeated more than the others. Press Check this task when you are
+      done; the check reads the live capture-analysis state.'
+    expected_output: Record the failing URI, the first 5xx frame (open it), its stream and the dominant 5xx code
+  - step: 4
+    task: conclude
+    command: '# task:conclude'
+    next_on: task_check
+    title: Name the broken upstream from the response body
+    instruction: Follow Stream shows the reassembled response, including the body that the packet list hides. Press
+      Check this task when you are done; the check reads the live capture-analysis state.
+    expected_output: Name the broken upstream from the response body
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+scenario_type: fix

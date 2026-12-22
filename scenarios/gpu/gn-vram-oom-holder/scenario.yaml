@@ -1,0 +1,155 @@
+title: 'CUDA Out of Memory: Find the Process Holding the VRAM'
+slug: gn-vram-oom-holder
+technology: gpu
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+time_limit: 1200
+max_score: 100
+is_free: false
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: CUDA Out of Memory: Find the Process Holding the VRAM.
+
+
+  ENVIRONMENT: A GPU server you reach through the lab terminal (typed commands, real command grammar) and a Files
+  tab for its configuration files: gpu-node-07, Ubuntu 22.04, NVIDIA data-centre GPUs, Docker, containerd and a
+  single-node Kubernetes. A live checklist shows each task as the node reaches that state.
+
+
+  SYMPTOM: /opt/jobs/finetune.sh dies with `CUDA out of memory` on GPU 0, although nobody of ours should be using
+  it. Production training runs on all eight GPUs.
+
+
+  OBJECTIVE: Find which process holds GPU 0''s memory, free it without touching production training, and run the
+  fine-tune job.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live state of the node and every constraint
+  (production workloads untouched, existing settings kept, nothing hidden) must hold. The checklist updates as you
+  work and each task can be checked on its own; nothing is checked by a marker file, and one-command shortcuts that
+  skip the diagnosis fail a constraint.
+
+
+  LIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure
+  is computed by a small deterministic model from the node state, never measured; do not use these numbers to size
+  or tune real hardware. Host PIDs, container names and torch''s OOM wording are modelled; nvidia-smi on the host
+  lists PIDs, which is what makes the mapping to a container possible.'
+initial_state: /opt/jobs/finetune.sh dies with `CUDA out of memory` on GPU 0, although nobody of ours should be
+  using it. Production training runs on all eight GPUs.
+objectives:
+- List every process on GPU 0 with its owner, age and command
+- Free the memory by stopping only the idle, non-production holder
+- Run the fine-tune job on GPU 0
+hints:
+- order: 1
+  cost: 0
+  content: 'nvidia-smi can list compute processes in CSV with their memory. The PID alone is not enough: you need
+    to know who owns it and what it is.'
+- order: 2
+  cost: 10
+  content: ps -o pid,user,etime,cmd -p <pid> shows owner, age and command. Compare memory held with the GPU utilisation
+    of each process.
+- order: 3
+  cost: 25
+  content: One holder is a Jupyter kernel inside a container, nine days old, using no GPU time. The 97%-utilisation
+    processes are the production trainer.
+- order: 4
+  cost: 40
+  content: Stop the kernel with a normal TERM signal on its PID, or stop its container. A GPU reset would kill the
+    trainer too.
+- order: 5
+  cost: 60
+  content: kill <pid of ipykernel>; then bash /opt/jobs/finetune.sh. Check the free memory after the kill with nvidia-smi.
+summary: Find which process holds GPU 0's memory, free it without touching production training, and run the fine-tune
+  job.
+estimated_minutes: 20
+xp_reward: 150
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- gpu
+- nvidia
+- oom
+- vram
+- processes
+linked_tutorial: gpu-nvidia-zero-hero
+what_you_will_learn:
+- Mapping GPU memory to PIDs, owners and containers
+- Why GPU reset is the wrong tool for a memory hog
+- Freeing VRAM safely
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'CUDA Out of Memory: Find the Process Holding the VRAM'
+  description: Find which process holds GPU 0's memory, free it without touching production training, and run the
+    fine-tune job.
+  background: /opt/jobs/finetune.sh dies with `CUDA out of memory` on GPU 0, although nobody of ours should be using
+    it. Production training runs on all eight GPUs.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The notebook kernel still holds the memory, a production process was stopped, or the job is not
+      running.
+solution:
+  summary: nvidia-smi --query-compute-apps=...; ps -o pid,user,etime,cmd -p 3377; kill 3377; bash /opt/jobs/finetune.sh.
+  files_changed: []
+  commands_run:
+  - nvidia-smi --query-compute-apps=...; ps -o pid,user,etime,cmd -p 3377; kill 3377; bash /opt/jobs/finetune.sh.
+  reference_docs: gpu-fundamentals
+consoles:
+- gpu
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Identify every process on GPU 0 with its owner, age and command
+    instruction: nvidia-smi --query-compute-apps=pid,process_name,used_memory,gpu_bus_id --format=csv, then ps -o
+      pid,user,etime,cmd -p <pid>. Press Check this task when you are done; the check reads the live state of the
+      node.
+    expected_output: Identify every process on GPU 0 with its owner, age and command
+  - step: 2
+    task: free
+    command: '# task:free'
+    next_on: task_check
+    title: Free the memory by stopping only the process that is idle and not production
+    instruction: 'The notebook kernel (alice, 9 days old, 0% util) is a container: kill the PID or docker stop jupyter-alice.
+      Press Check this task when you are done; the check reads the live state of the node.'
+    expected_output: Free the memory by stopping only the process that is idle and not production
+  - step: 3
+    task: run
+    command: '# task:run'
+    next_on: task_check
+    title: Run the fine-tune job on GPU 0
+    instruction: bash /opt/jobs/finetune.sh Press Check this task when you are done; the check reads the live state
+      of the node.
+    expected_output: Run the fine-tune job on GPU 0
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- Host PIDs, container names and torch's OOM wording are modelled; nvidia-smi on the host lists PIDs, which is what
+  makes the mapping to a container possible.

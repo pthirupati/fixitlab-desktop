@@ -1,0 +1,167 @@
+title: 'Pod Security Admission: move the payments namespace to `restricted` and make the workloads fit'
+slug: dso-k8s-pod-security-restricted
+technology: devsecops-supplychain
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Pod Security Admission: move the payments namespace to `restricted` and make the workloads
+  fit.
+
+
+  ENVIRONMENT: FixitLab''s DevSecOps workbench: a small repository with a GitHub-Actions-style workflow, scanner
+  configuration and supply-chain policy files in an editor, and a console that runs the pipeline model with deterministic
+  stub scanners. Offline and synthetic: real YAML grammar, real flag semantics, nothing executed for real.
+
+
+  TICKET: The payments namespace enforces only `baseline`, and the security team wants `restricted`. payments-api
+  runs a root log shipper, mounts a hostPath and binds port 443, and the nightly report is privileged. Raise the
+  namespace to restricted (enforce and warn), then fix each workload so a server-side dry run prints no PodSecurity
+  warning, without changing what the service exposes or breaking log shipping.
+
+
+  OBJECTIVE: Raise a namespace to the restricted Pod Security Standard and make a Deployment and a CronJob fit it
+  without changing what they do.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: The Pod Security model implements the baseline and restricted checks for host namespaces, privileged,
+  hostPath/hostPort, capabilities, privilege escalation, runAsNonRoot/runAsUser, seccomp and volume types, in the
+  admission plugin''s wording; it is not the real plugin (no exemptions, no AppArmor/SELinux/sysctl checks). Controllers
+  only warn on `kubectl apply` of a Deployment (their pods are rejected later), exactly as in a real cluster; a
+  bare Pod is refused with an error. The pipeline, the scanners, the registries and every package or image are a
+  deterministic synthetic model (real YAML grammar, real flag semantics, no network, nothing executed for real);
+  versions, CVE ids and digests are invented for the lab.'
+objectives:
+- Label the namespace enforce and warn at restricted
+- Fix each container's securityContext
+- Replace a hostPath with an allowed volume while the log shipper keeps working
+- Keep the Service exposing 443
+initial_state: The payments namespace enforces only `baseline`, and the security team wants `restricted`. payments-api
+  runs a root log shipper, mounts a hostPath and binds port 443, and the nightly report is privileged. Raise the
+  namespace to restricted (enforce and warn), then fix each workload so a server-side dry run prints no PodSecurity
+  warning, without changing what the service exposes or breaking log shipping.
+hints:
+- order: 1
+  cost: 0
+  content: 'Run `kubectl apply --dry-run=server -f k8s/` and read the PodSecurity warning: it names each field.'
+- order: 2
+  cost: 10
+  content: 'k8s/namespace.yaml needs pod-security.kubernetes.io/enforce: restricted and pod-security.kubernetes.io/warn:
+    restricted.'
+- order: 3
+  cost: 25
+  content: 'Pod securityContext: runAsNonRoot: true and seccompProfile.type: RuntimeDefault; containers: allowPrivilegeEscalation:
+    false and capabilities.drop: [ALL].'
+- order: 4
+  cost: 40
+  content: 'Binding 443 as non-root needs capabilities.add: [NET_BIND_SERVICE] after drop ALL (or move to 8443 and
+    change the Service targetPort).'
+- order: 5
+  cost: 60
+  content: 'volumes: - name: logs / emptyDir: {} shared by api and log-shipper; the log-shipper runAsUser: 10001;
+    the CronJob uses spec.jobTemplate.spec.template.spec.'
+estimated_minutes: 35
+xp_reward: 290
+summary: Raise a namespace to the restricted Pod Security Standard and make a Deployment and a CronJob fit it without
+  changing what they do.
+tags:
+- devsecops
+- hands-on
+- supply-chain
+- ci-cd
+- kubernetes
+- pod-security
+- admission
+what_you_will_learn:
+- Pod Security Standards levels
+- Reading admission warnings
+- Fixing privileges without breaking functionality
+consoles:
+- secops
+dual_terminal: false
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The payments namespace enforces restricted and warns at restricted
+    instruction: 'Namespace labels: pod-security.kubernetes.io/enforce: restricted and pod-security.kubernetes.io/warn:
+      restricted. Press Check this task when you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: The payments namespace enforces restricted and warns at restricted
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: payments-api satisfies restricted (no root, no privilege escalation, drop ALL, seccomp Ru…
+    instruction: 'Pod/container securityContext: runAsNonRoot: true, seccompProfile.type: RuntimeDefault, allowPrivilegeEscalation:
+      false, capabilities drop [ALL] (add NET_BIND_SERVICE only if the port stays 443); log-shipper runAsUser 10001;
+      emptyDir for the logs. Press Check this task when you are done; the check runs your files against the lab''s
+      hidden cases.'
+    expected_output: payments-api satisfies restricted (no root, no privilege escalation, drop ALL, seccomp RuntimeDefault,
+      no hostPath) and still serves 443 and ships logs
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: nightly-report fits restricted too and `kubectl apply --dry-run=server -f k8s/` prints no…
+    instruction: Run the dry run after each change and read the exact field names in the warning; CronJob pods use
+      spec.jobTemplate.spec.template.spec. Press Check this task when you are done; the check runs your files against
+      the lab's hidden cases.
+    expected_output: nightly-report fits restricted too and `kubectl apply --dry-run=server -f k8s/` prints no PodSecurity
+      warning and exits 0
+tasks:
+- id: task_1
+  title: 'Pod Security Admission: move the payments namespace to `restricted` and make the workloads fit'
+  description: Raise a namespace to the restricted Pod Security Standard and make a Deployment and a CronJob fit
+    it without changing what they do.
+  background: The payments namespace enforces only `baseline`, and the security team wants `restricted`. payments-api
+    runs a root log shipper, mounts a hostPath and binds port 443, and the nightly report is privileged. Raise the
+    namespace to restricted (enforce and warn), then fix each workload so a server-side dry run prints no PodSecurity
+    warning, without changing what the service exposes or breaking log shipping.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The namespace is not restricted, a workload still violates it, or the service/logging behaviour
+      was broken.
+solution:
+  summary: Namespace labels enforce/warn restricted; runAsNonRoot, seccompProfile RuntimeDefault, allowPrivilegeEscalation
+    false, drop ALL (+NET_BIND_SERVICE) on all containers; emptyDir logs volume; nightly-report fixed the same way.
+  files_changed: []
+  commands_run:
+  - Namespace labels enforce/warn restricted; runAsNonRoot, seccompProfile RuntimeDefault, allowPrivilegeEscalation
+    false, drop ALL (+NET_BIND_SERVICE) on all containers; emptyDir logs volume; nightly-report fixed the same way.
+  reference_docs: devsecops-supplychain
+limitations:
+- The Pod Security model implements the baseline and restricted checks for host namespaces, privileged, hostPath/hostPort,
+  capabilities, privilege escalation, runAsNonRoot/runAsUser, seccomp and volume types, in the admission plugin's
+  wording; it is not the real plugin (no exemptions, no AppArmor/SELinux/sysctl checks).
+- Controllers only warn on `kubectl apply` of a Deployment (their pods are rejected later), exactly as in a real
+  cluster; a bare Pod is refused with an error.
+- The pipeline, the scanners, the registries and every package or image are a deterministic synthetic model (real
+  YAML grammar, real flag semantics, no network, nothing executed for real); versions, CVE ids and digests are invented
+  for the lab.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []

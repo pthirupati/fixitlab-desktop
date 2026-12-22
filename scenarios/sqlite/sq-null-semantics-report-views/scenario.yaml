@@ -1,0 +1,302 @@
+title: Four HR report views that lie when NULL shows up
+slug: sq-null-semantics-report-views
+technology: sqlite
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: Four HR report views that lie when NULL shows up. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  SYMPTOM / STARTING STATE: HR dashboards disagree with payroll: nobody appears under 'not yet reviewed' since a legacy review row with no employee was loaded, 'no manager' is always empty, averages are too low, and some people have no total pay.
+
+  OBJECTIVE: Repair four report views whose results are wrong as soon as a column contains NULL.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: NULL semantics are standard SQL and identical in MySQL and PostgreSQL.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: predict how NULL behaves in =, NOT IN, aggregates and arithmetic'
+initial_state: 'HR dashboards disagree with payroll: nobody appears under ''not yet reviewed'' since a legacy review
+  row with no employee was loaded, ''no manager'' is always empty, averages are too low, and some people have no
+  total pay. solution.sql contains the starting point; the tests fail until you finish it.'
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Write down what NULL means for each column: ''unknown'' or ''not applicable''. A comparison
+    with an unknown value is never true and never false, it is unknown.'
+- order: 2
+  cost: 10
+  content: APPROACH - x = NULL and x NOT IN (..., NULL, ...) are both unknown for every row, and a WHERE clause
+    keeps only rows where the condition is true.
+- order: 3
+  cost: 25
+  content: WHICH TOOL - Use IS NULL for the manager test, NOT EXISTS (a correlated subquery) for the 'has no review'
+    test, and COALESCE for the default bonus.
+- order: 4
+  cost: 40
+  content: NARROW DOWN - AVG() and COUNT(column) already skip NULLs; SUM()/COUNT(*) does not. Reviews without an
+    employee must be filtered out before grouping.
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - An employee whose scores are all NULL would give a group with COUNT(score) = 0. Filter
+    those groups out with HAVING.
+summary: Repair four report views whose results are wrong as soon as a column contains NULL.
+estimated_minutes: 20
+xp_reward: 140
+prerequisites:
+- Basic SQLite SQL literacy
+tags:
+- fix
+- hands-on
+- sqlite
+- 'null'
+- views
+- three-valued-logic
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Predict how NULL behaves in =, NOT IN, aggregates and arithmetic
+- Choose IS NULL, NOT EXISTS and COALESCE correctly
+- Make a report correct for data that does not exist yet
+limitations:
+- NULL semantics are standard SQL and identical in MySQL and PostgreSQL.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Four HR report views that lie when NULL shows up
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    solution.sql defines four views. Each one has a NULL bug. Rewrite them (same view and column names):
+
+      v_unreviewed(id, name)        employees with NO review row at all.
+      v_avg_score(employee_id, avg_score, scored)
+                                    average of the scores that were actually given; `scored` counts those scores.
+                                    A pending review (score NULL) is not a zero. Reviews with no employee are ignored.
+                                    Employees with no given score do not appear.
+      v_no_manager(id, name)        employees without a manager.
+      v_total_comp(id, name, total_comp)
+                                    salary plus bonus; a missing bonus means 0.
+
+    The reviews table already contains a row with employee_id NULL and one with score NULL. The checks also insert more NULL rows after your script ran, so the views must be right for NULLs in general, not for today's data.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT NOT NULL, manager_id INTEGER, salary INTEGER NOT NULL, bonus INTEGER);
+      CREATE TABLE reviews (id INTEGER PRIMARY KEY, employee_id INTEGER, score INTEGER);
+      INSERT INTO employees VALUES
+       (1,'Priya',NULL,9000,2000),(2,'Marco',1,7000,NULL),(3,'Aiko',1,7200,500),(4,'Tomas',2,5000,NULL),(5,'Lena',2,5200,300);
+      INSERT INTO reviews VALUES (1,2,4),(2,2,5),(3,3,3),(4,5,NULL),(5,NULL,5);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- Each view below has a NULL bug. Fix the four definitions (keep the view names and column names).
+      -- Business rules are in the instructions panel.
+
+      CREATE VIEW v_unreviewed AS
+      SELECT id, name FROM employees
+      WHERE id NOT IN (SELECT employee_id FROM reviews);
+
+      CREATE VIEW v_avg_score AS
+      SELECT employee_id, SUM(score) * 1.0 / COUNT(*) AS avg_score, COUNT(*) AS scored
+      FROM reviews
+      GROUP BY employee_id;
+
+      CREATE VIEW v_no_manager AS
+      SELECT id, name FROM employees WHERE manager_id = NULL;
+
+      CREATE VIEW v_total_comp AS
+      SELECT id, name, salary + bonus AS total_comp FROM employees;
+    readonly: false
+  visible_tests:
+  - name: employees without a review
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id FROM v_unreviewed ORDER BY id') == [(1,), (4,)], rows('SELECT id FROM v_unreviewed')
+  - name: people without a manager
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id FROM v_no_manager') == [(1,)], rows('SELECT id FROM v_no_manager')
+  - name: total pay with a missing bonus
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, total_comp FROM v_total_comp ORDER BY id') == [(1,11000),(2,7000),(3,7700),(4,5000),(5,5500)], rows('SELECT id, total_comp FROM v_total_comp ORDER BY id')
+  - name: average of given scores only
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT employee_id, avg_score, scored FROM v_avg_score ORDER BY employee_id')
+      assert r == [(2, 4.5, 2), (3, 3.0, 1)], r
+  hidden_tests:
+  - name: NULL employee_id in reviews must not hide anyone
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO reviews(employee_id, score) VALUES (NULL, 1)')
+      assert rows('SELECT id FROM v_unreviewed ORDER BY id') == [(1,), (4,)]
+  - name: a reviewed employee leaves the unreviewed list
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO reviews(employee_id, score) VALUES (4, NULL)')
+      assert rows('SELECT id FROM v_unreviewed ORDER BY id') == [(1,)]
+  - name: a new manager-less employee is listed
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO employees(name, manager_id, salary, bonus) VALUES ('Zed', NULL, 1, NULL)")
+      assert sorted(r[1] for r in rows('SELECT id, name FROM v_no_manager')) == ['Priya', 'Zed']
+  - name: an employee with only pending reviews has no average
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT employee_id FROM v_avg_score ORDER BY employee_id')
+      assert r == [(2,), (3,)], r  # employee 5 only has a NULL score
+  - name: a later score changes the average and the count
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO reviews(employee_id, score) VALUES (5, 2)')
+      db.execute('INSERT INTO reviews(employee_id, score) VALUES (5, NULL)')
+      r = rows('SELECT avg_score, scored FROM v_avg_score WHERE employee_id = 5')
+      assert r == [(2.0, 1)], r
+  - name: a NULL bonus never makes total pay NULL
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO employees(name, manager_id, salary, bonus) VALUES ('Q', 1, 100, NULL)")
+      assert scalar('SELECT COUNT(*) FROM v_total_comp WHERE total_comp IS NULL') == 0
+  - name: views read live data (they are not snapshots)
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      kinds = [r[0] for r in db.execute("SELECT type FROM sqlite_master WHERE name IN ('v_unreviewed','v_avg_score','v_no_manager','v_total_comp')")]
+      assert kinds == ['view'] * 4, kinds
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE VIEW v_unreviewed AS
+  SELECT e.id, e.name FROM employees e
+  WHERE NOT EXISTS (SELECT 1 FROM reviews r WHERE r.employee_id = e.id);
+
+  CREATE VIEW v_avg_score AS
+  SELECT employee_id, AVG(score) AS avg_score, COUNT(score) AS scored
+  FROM reviews
+  WHERE employee_id IS NOT NULL
+  GROUP BY employee_id
+  HAVING COUNT(score) > 0;
+
+  CREATE VIEW v_no_manager AS
+  SELECT id, name FROM employees WHERE manager_id IS NULL;
+
+  CREATE VIEW v_total_comp AS
+  SELECT id, name, salary + COALESCE(bonus, 0) AS total_comp FROM employees;

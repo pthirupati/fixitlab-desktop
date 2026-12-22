@@ -1,0 +1,169 @@
+title: 'docker pull Fails: Server Gave HTTP Response to HTTPS Client'
+slug: dock-registry-insecure-http
+technology: docker
+category: Build
+difficulty: medium
+lab_mode: simulation
+simulation_type: docker
+time_limit: 1080
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: docker pull Fails: Server Gave HTTP Response to HTTPS
+  Client.
+
+
+  ENVIRONMENT: FixitLab''s Docker host console: a single lab host with a Docker CLI terminal, the project folder
+  (Dockerfile, compose file, env files) in a file editor, and container, image, network and volume inventories.
+  All commands run in the lab environment; no real containers are started.
+
+
+  SYMPTOM: docker pull registry.local:5000/acme/ledger:2.4 fails with ''http: server gave HTTP response to HTTPS
+  client''. The cache container has no restart policy and must not be stopped.
+
+
+  OBJECTIVE: Trust a plain-HTTP internal registry through insecure-registries, apply it with a reload so the cache
+  container survives, then pull and run the image.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated container, volume or secret disturbed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: The registry is modelled with a catalog and tag list (curl http://registry.local:5000/v2/_catalog);
+  layers are not transferred. Only insecure-registries, log settings, live-restore, bip and debug are applied from
+  daemon.json; reload re-reads the reloadable subset (insecure-registries among them).'
+initial_state: 'docker pull registry.local:5000/acme/ledger:2.4 fails with ''http: server gave HTTP response to
+  HTTPS client''. The cache container has no restart policy and must not be stopped.'
+objectives:
+- Recognise the HTTP-versus-HTTPS registry error
+- Add insecure-registries to daemon.json next to the existing settings
+- Apply the setting without restarting containers
+- Pull and run the image
+hints:
+- order: 1
+  cost: 0
+  content: The daemon refuses to speak plain HTTP to a registry unless told it is trusted.
+- order: 2
+  cost: 10
+  content: docker info lists Insecure Registries; only 127.0.0.0/8 is there. The daemon reads /etc/docker/daemon.json.
+- order: 3
+  cost: 25
+  content: 'The file already has log settings and live-restore false: add a key, do not replace the file.'
+- order: 4
+  cost: 40
+  content: With live-restore off a restart stops containers that have no restart policy. insecure-registries can
+    be re-read on a reload (SIGHUP) instead.
+- order: 5
+  cost: 60
+  content: 'Add "insecure-registries": ["registry.local:5000"], sudo systemctl reload docker, docker info to confirm,
+    docker pull registry.local:5000/acme/ledger:2.4, docker run -d --name ledger -p 8082:8082 ...'
+summary: Trust a plain-HTTP internal registry through insecure-registries, apply it with a reload so the cache container
+  survives, then pull and run the image.
+estimated_minutes: 18
+xp_reward: 150
+prerequisites:
+- Basic docker literacy
+tags:
+- fix
+- hands-on
+- docker
+- containers
+- registry
+- daemon.json
+- insecure-registries
+- reload
+linked_tutorial: docker-containers-zero-hero
+what_you_will_learn:
+- Why Docker defaults to HTTPS for registries
+- Which daemon settings can be reloaded without a restart
+- The cost of restarting dockerd with live-restore off
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Docker host
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - docker
+  - docker-compose
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'docker pull Fails: Server Gave HTTP Response to HTTPS Client'
+  description: Trust a plain-HTTP internal registry through insecure-registries, apply it with a reload so the cache
+    container survives, then pull and run the image.
+  background: 'docker pull registry.local:5000/acme/ledger:2.4 fails with ''http: server gave HTTP response to HTTPS
+    client''. The cache container has no restart policy and must not be stopped.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: daemon.json lost settings or lacks the registry, the daemon has not loaded it, the image is not
+      pulled or running, or the cache container was stopped by a daemon restart.
+solution:
+  summary: 'add "insecure-registries": ["registry.local:5000"] to /etc/docker/daemon.json; sudo systemctl reload
+    docker; docker pull registry.local:5000/acme/ledger:2.4; docker run -d --name ledger -p 8082:8082 registry.local:5000/acme/ledger:2.4'
+  files_changed: []
+  commands_run:
+  - 'add "insecure-registries": ["registry.local:5000"] to /etc/docker/daemon.json; sudo systemctl reload docker;
+    docker pull registry.local:5000/acme/ledger:2.4; docker run -d --name ledger -p 8082:8082 registry.local:5000/acme/ledger:2.4'
+  reference_docs: docker-containers-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Reproduce the pull failure
+    instruction: docker pull registry.local:5000/acme/ledger:2.4 and read the message; docker info lists the daemon's
+      Insecure Registries. Press Check this task when you are done; the check reads the live engine state.
+    expected_output: Reproduce the pull failure
+  - step: 2
+    task: config
+    command: '# task:config'
+    next_on: task_check
+    title: daemon.json trusts registry.local:5000 and keeps its other settings
+    instruction: 'Edit /etc/docker/daemon.json (Files tab): add "insecure-registries": ["registry.local:5000"] next
+      to the existing keys. Press Check this task when you are done; the check reads the live engine state.'
+    expected_output: daemon.json trusts registry.local:5000 and keeps its other settings
+  - step: 3
+    task: applied
+    command: '# task:applied'
+    next_on: task_check
+    title: dockerd has loaded the setting
+    instruction: A restart would stop containers (live-restore is false). `sudo systemctl reload docker` re-reads
+      insecure-registries; docker info confirms. Press Check this task when you are done; the check reads the live
+      engine state.
+    expected_output: dockerd has loaded the setting
+  - step: 4
+    task: pulled
+    command: '# task:pulled'
+    next_on: task_check
+    title: The image is pulled
+    instruction: docker pull registry.local:5000/acme/ledger:2.4 Press Check this task when you are done; the check
+      reads the live engine state.
+    expected_output: The image is pulled
+  - step: 5
+    task: running
+    command: '# task:running'
+    next_on: task_check
+    title: '`ledger` runs from it and answers on 8082'
+    instruction: docker run -d --name ledger -p 8082:8082 registry.local:5000/acme/ledger:2.4; curl localhost:8082
+      Press Check this task when you are done; the check reads the live engine state.
+    expected_output: '`ledger` runs from it and answers on 8082'
+consoles:
+- docker
+limitations:
+- The registry is modelled with a catalog and tag list (curl http://registry.local:5000/v2/_catalog); layers are
+  not transferred.
+- Only insecure-registries, log settings, live-restore, bip and debug are applied from daemon.json; reload re-reads
+  the reloadable subset (insecure-registries among them).

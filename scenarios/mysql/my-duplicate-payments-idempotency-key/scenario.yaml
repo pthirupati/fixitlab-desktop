@@ -1,0 +1,252 @@
+title: Customers were charged twice when the gateway retried
+slug: my-duplicate-payments-idempotency-key
+technology: mysql
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: Customers were charged twice when the gateway retried. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for MySQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a MySQL server and MySQL-only syntax (ENGINE=InnoDB, ON DUPLICATE KEY, backticks) is not accepted.
+
+  SYMPTOM / STARTING STATE: A gateway timeout made clients retry. Payments with the same idem_key were inserted twice. Finance wants the duplicates gone, and wants the database to refuse them in future. 40 old payments predate idem_key and have NULL there.
+
+  OBJECTIVE: Remove the duplicate charges created by retries and make duplicates impossible, without touching the legacy payments that have no key.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: Uses ON CONFLICT DO NOTHING (SQLite/PostgreSQL); MySQL spells it INSERT IGNORE or ON DUPLICATE KEY UPDATE.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: deduplicate with a deterministic survivor'
+initial_state: A gateway timeout made clients retry. Payments with the same idem_key were inserted twice. Finance
+  wants the duplicates gone, and wants the database to refuse them in future. 40 old payments predate idem_key and
+  have NULL there. solution.sql contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Find the duplicates first: SELECT idem_key, COUNT(*) FROM payments WHERE idem_key IS NOT NULL
+    GROUP BY idem_key HAVING COUNT(*) > 1.'
+- order: 2
+  cost: 10
+  content: APPROACH - To keep the earliest, keep MIN(id) per key and delete every other row whose key is not NULL.
+- order: 3
+  cost: 25
+  content: WHICH TOOL - A UNIQUE index treats each NULL as a different value, so any number of legacy NULL-key rows
+    are allowed alongside it.
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - Do not group NULLs together: GROUP BY idem_key puts all 40 NULL rows in one group, and
+    MIN(id) would delete 39 real payments.'
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - Create the unique index after the delete, otherwise it fails on the existing duplicates.
+summary: Remove the duplicate charges created by retries and make duplicates impossible, without touching the legacy
+  payments that have no key.
+estimated_minutes: 25
+xp_reward: 170
+prerequisites:
+- Basic MySQL SQL literacy
+tags:
+- fix
+- hands-on
+- mysql
+- idempotency
+- dedupe
+- unique
+- 'null'
+linked_tutorial: mysql-dba-zero-hero
+what_you_will_learn:
+- Deduplicate with a deterministic survivor
+- Add a UNIQUE constraint that tolerates NULL
+- Protect legacy rows from an over-eager GROUP BY
+limitations:
+- Uses ON CONFLICT DO NOTHING (SQLite/PostgreSQL); MySQL spells it INSERT IGNORE or ON DUPLICATE KEY UPDATE.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Customers were charged twice when the gateway retried
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    payments(id, order_id, amount_cents, idem_key, created_at) has 40 duplicate rows: the same idem_key stored more than once.
+
+    In solution.sql:
+      1. keep the EARLIEST row (lowest id) of each idem_key and delete the other copies;
+      2. make a duplicate idem_key impossible from now on;
+      3. the 40 legacy payments with idem_key NULL are separate real payments: all of them must stay, and several NULLs must still be allowed.
+
+    The checks replay a retry with INSERT ... ON CONFLICT DO NOTHING (the portable form of MySQL's INSERT IGNORE / ON DUPLICATE KEY).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE payments (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL, idem_key TEXT, created_at TEXT NOT NULL);
+      INSERT INTO payments WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 400)
+      SELECT n, 1 + (n % 120), 500 + (n * 7) % 3000,
+             CASE WHEN n <= 40 THEN NULL ELSE 'pay-' || (CASE WHEN n % 9 = 0 THEN n - 1 ELSE n END) END,
+             datetime('2026-05-01', '+' || n || ' minutes') FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- payments exists (see schema.sql).
+    readonly: false
+  visible_tests:
+  - name: each idempotency key appears once
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT idem_key FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key HAVING COUNT(*) > 1') == []
+  - name: a retry is refused
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 1, 'pay-100', '2026-06-01')")
+  hidden_tests:
+  - name: only the copies were deleted
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM payments') == 360
+  - name: the earliest copy survived
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE payments (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL, idem_key TEXT, created_at TEXT NOT NULL);\nINSERT INTO payments WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 400)\nSELECT n, 1 + (n % 120), 500 + (n * 7) % 3000,\n       CASE WHEN n <= 40 THEN NULL ELSE 'pay-' || (CASE WHEN n % 9 = 0 THEN n - 1 ELSE n END) END,\n       datetime('2026-05-01', '+' || n || ' minutes') FROM seq;\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = [r[0] for r in o.execute('SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key ORDER BY 1')]
+      got = [r[0] for r in rows('SELECT id FROM payments WHERE idem_key IS NOT NULL ORDER BY id')]
+      assert got == want
+  - name: legacy NULL-key payments are all kept
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM payments WHERE idem_key IS NULL') == 40
+  - name: more rows without a key can still be inserted
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 5, NULL, '2026-06-01')")
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 5, NULL, '2026-06-01')")
+      assert scalar('SELECT COUNT(*) FROM payments WHERE idem_key IS NULL') == 42
+  - name: ON CONFLICT DO NOTHING makes a retry harmless
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      before = scalar('SELECT COUNT(*) FROM payments')
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 1, 'pay-200', '2026-06-01') ON CONFLICT(idem_key) DO NOTHING")
+      assert scalar('SELECT COUNT(*) FROM payments') == before
+  - name: a new key is accepted
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 1, 'brand-new', '2026-06-01')")
+      assert scalar("SELECT COUNT(*) FROM payments WHERE idem_key = 'brand-new'") == 1
+  - name: money is reduced by exactly the duplicates
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT SUM(amount_cents) FROM payments') == 679660
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  -- Keep the earliest payment of each idempotency key. Legacy rows without a key are different payments and must all stay.
+  DELETE FROM payments
+  WHERE idem_key IS NOT NULL
+    AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key);
+  CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);

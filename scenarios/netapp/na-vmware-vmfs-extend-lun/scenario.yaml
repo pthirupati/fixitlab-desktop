@@ -1,0 +1,195 @@
+title: datastore-ssd-01 Is Almost Full and Needs 300 GB More
+slug: na-vmware-vmfs-extend-lun
+technology: netapp
+category: VMware Integration
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: netapp
+infrastructure_type: docker
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+cross_technology: false
+vmware_link: true
+summary: Extend a VMFS datastore by growing the volume and LUN on the array, rescanning, and extending it in vCenter.
+estimated_minutes: 30
+xp_reward: 250
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- capacity
+- cross-technology
+- datastore
+- iscsi
+- lun
+- netapp
+- vmfs
+- vmware
+- vmware-integration
+what_you_will_learn:
+- 'The order of a VMFS extension: volume, LUN, rescan, datastore'
+- Why vCenter does not see array-side growth until a rescan
+- Volumes bound the LUNs they hold
+description: 'CONTEXT: Ticket VIR-3341: vCenter raised a capacity alarm on datastore-ssd-01, a VMFS datastore on
+  an iSCSI LUN from the NetApp. The virtualization team asks for 300 GB more without downtime.
+
+
+  IMPACT: web-prod-01 and api-prod-01 run on this datastore; a full datastore would pause them.
+
+
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA
+  pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data,
+  vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP
+  System Manager or the clustershell terminal (type ''help''). Nothing here touches real storage. The VMware console
+  is part of the same lab: vCenter with ESXi hosts esxi-01 and esxi-02, datastore-nfs-01 (NFS, volume vol_vmware_nfs
+  on svm-prod, reached at 10.0.10.50) and datastore-ssd-01 (VMFS on the iSCSI LUN /vol/vol_vmware_san/ds01, initiator
+  group ig_esxi). Changes on the array show in vCenter the next time it refreshes, and the other way round.
+
+
+  SYMPTOM: datastore-ssd-01 is 94% full and vCenter raises a capacity alarm. The VMs on it must keep running while
+  it grows by at least 300 GB.
+
+
+  OBJECTIVE: datastore-ssd-01 has grown by at least 300 GB with every host still connected.
+
+
+  TASK: Work through the checklist in order, using ONTAP System Manager or the clustershell terminal. Press Check
+  to verify against the live cluster; each checklist item turns green on its own as the infrastructure reaches that
+  state. RULES: No VM may be powered off or migrated. Do not create a second datastore; extend the existing one.
+  LIMITATIONS: A training model of an ONTAP cluster, System Manager and a vCenter, not NetApp or VMware software.
+  Datastore state is derived live from the training array; multipathing, VAAI, vVols, NFS 4.1 trunking and routing
+  between the ESXi and storage subnets are not modelled. ESXi VMkernel addresses (192.168.10.11 and .12) and iSCSI
+  names (iqn.1998-01.com.vmware:esxi-01 and :esxi-02) are the identities the array evaluates; real hosts may use
+  several of each. Growing the datastore uses the whole new LUN space; extents and partial extension are not modelled.'
+initial_state: datastore-ssd-01 is 94% full and vCenter raises a capacity alarm. The VMs on it must keep running
+  while it grows by at least 300 GB.
+objectives:
+- vol_vmware_san can hold a 900 GB LUN
+- The LUN behind datastore-ssd-01 is 900 GB
+- datastore-ssd-01 is 900 GB in vCenter
+hints:
+- order: 1
+  cost: 10
+  content: 'Where to look: In the VMware console try Increase Datastore Capacity on datastore-ssd-01 and read why
+    nothing is available. A VMFS datastore can only grow onto a larger LUN, and a LUN cannot be larger than the
+    volume that holds it. Work from the array outwards: volume, LUN, hosts, datastore.'
+- order: 2
+  cost: 20
+  content: 'Step by step: The LUN is 600 GB in a 700 GB volume. For a 900 GB LUN the volume needs at least 900 GB;
+    give it some slack. NetApp: resize vol_vmware_san to 1000 GB, then resize the LUN /vol/vol_vmware_san/ds01 to
+    900 GB. VMware: rescan the storage adapters, then Increase Datastore Capacity.'
+- order: 3
+  cost: 40
+  content: 'Full solution: NetApp: resize vol_vmware_san to 1000 GB, resize /vol/vol_vmware_san/ds01 to 900 GB.
+    VMware: rescan storage adapters, then Increase Datastore Capacity on datastore-ssd-01. CLI: volume size -volume
+    vol_vmware_san -new-size 1000GB; lun resize -path /vol/vol_vmware_san/ds01 -size 900GB. The hosts must rescan
+    before vCenter offers the new space.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: vol_vmware_san can hold a 900 GB LUN
+  description: Grow vol_vmware_san so it can hold a 900 GB LUN
+  background: Extend a VMFS datastore by growing the volume and LUN on the array, rescanning, and extending it in
+    vCenter.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Grow the volume, then the LUN, then rescan and extend datastore-ssd-01 in vCenter.
+- id: task_2
+  title: The LUN behind datastore-ssd-01 is 900 GB
+  description: Grow the LUN behind datastore-ssd-01 to 900 GB
+  background: Extend a VMFS datastore by growing the volume and LUN on the array, rescanning, and extending it in
+    vCenter.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Grow the volume, then the LUN, then rescan and extend datastore-ssd-01 in vCenter.
+- id: task_3
+  title: datastore-ssd-01 is 900 GB in vCenter
+  description: Rescan the hosts and extend datastore-ssd-01 onto the larger LUN
+  background: Extend a VMFS datastore by growing the volume and LUN on the array, rescanning, and extending it in
+    vCenter.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Grow the volume, then the LUN, then rescan and extend datastore-ssd-01 in vCenter.
+solution:
+  summary: 'NetApp: resize vol_vmware_san to 1000 GB, resize /vol/vol_vmware_san/ds01 to 900 GB. VMware: rescan
+    storage adapters, then Increase Datastore Capacity on datastore-ssd-01.'
+  files_changed: []
+  commands_run:
+  - 'NetApp: resize vol_vmware_san to 1000 GB, resize /vol/vol_vmware_san/ds01 to 900 GB. VMware: rescan storage
+    adapters, then Increase Datastore Capacity on datastore-ssd-01.'
+  reference_docs: netapp-fundamentals
+consoles:
+- netapp
+- vmware
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: storage
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+- id: esxi-01
+  role: hypervisor
+  hostname: esxi-01.fixitlab.local
+  persona: vmware
+  appears_in:
+  - vmware
+  - netapp
+- id: esxi-02
+  role: hypervisor
+  hostname: esxi-02.fixitlab.local
+  persona: vmware
+  appears_in:
+  - vmware
+  - netapp
+limitations:
+- Simulation of an ONTAP cluster, System Manager and a vCenter, not NetApp or VMware software. Datastore state is
+  derived live from the simulated array; multipathing, VAAI, vVols, NFS 4.1 trunking and routing between the ESXi
+  and storage subnets are not modelled.
+- ESXi VMkernel addresses (192.168.10.11 and .12) and iSCSI names (iqn.1998-01.com.vmware:esxi-01 and :esxi-02)
+  are the identities the array evaluates; real hosts may use several of each.
+- Growing the datastore uses the whole new LUN space; extents and partial extension are not modelled.
+guided_mode:
+  enabled: true
+  authored: true
+  steps:
+  - step: 1
+    title: Grow vol_vmware_san so it can hold a 900 GB LUN
+    instruction: Grow vol_vmware_san so it can hold a 900 GB LUN. Press Check this task when you are done; the check
+      reads the live cluster state.
+    command: '# task:volume'
+    task: volume
+    expected_output: vol_vmware_san can hold a 900 GB LUN
+    next_on: task_check
+  - step: 2
+    title: Grow the LUN behind datastore-ssd-01 to 900 GB
+    instruction: Grow the LUN behind datastore-ssd-01 to 900 GB. Press Check this task when you are done; the check
+      reads the live cluster state.
+    command: '# task:lun'
+    task: lun
+    expected_output: The LUN behind datastore-ssd-01 is 900 GB
+    next_on: task_check
+  - step: 3
+    title: Rescan the hosts and extend datastore-ssd-01 onto the larger LUN
+    instruction: Rescan the hosts and extend datastore-ssd-01 onto the larger LUN. Press Check this task when you
+      are done; the check reads the live cluster state.
+    command: '# task:extend'
+    task: extend
+    expected_output: datastore-ssd-01 is 900 GB in vCenter
+    next_on: task_check
+hosted_as: vmware

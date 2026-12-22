@@ -1,0 +1,172 @@
+title: 'The Canary Rule Never Matches: Route Order and Weights'
+slug: mesh-virtualservice-misroute
+technology: service-mesh
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: 'CONTEXT: QA sends `x-canary: true` but always lands on v1, and nobody gets the planned 10% canary.
+  Fix the VirtualService: canary header to v2, everything else 90/10. (Istio rejects weights that do not add up
+  to 100.)
+
+
+  ENVIRONMENT: FixitLab''s service-mesh console: Istio-style manifests you edit and apply, kubectl/istioctl/curl
+  equivalents and a deterministic model of sidecar and gateway routing, mTLS and authorization over a small shop
+  cluster.
+
+
+  SYMPTOM: x-canary: true still lands on v1 and there is no 10% canary.
+
+
+  OBJECTIVE: A catch-all rule listed first shadows the canary rule; add a valid 90/10 split (weights must add up
+  to 100).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl
+  analyze` codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.
+  Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature). Requests are sequences of synthetic probes with a reproducible weighted-choice
+  sequence; latencies are scripted numbers; load balancing is round-robin. Whether an undefined subset shows as
+  `NR` or `NC` in the access log depends on the Istio version; the lab uses `NR`.'
+objectives:
+- Understand first-match-wins
+- Reorder the rules
+- Add a valid weighted route
+- Verify with analyze
+initial_state: 'x-canary: true still lands on v1 and there is no 10% canary.'
+hints:
+- order: 1
+  cost: 0
+  content: HTTP rules of a VirtualService are evaluated top to bottom.
+- order: 2
+  cost: 10
+  content: A rule without `match` matches everything.
+- order: 3
+  cost: 25
+  content: '`istioctl analyze` flags the rule that can never match.'
+- order: 4
+  cost: 40
+  content: Weights on one route must add up to 100; Istio rejects anything else when you apply.
+- order: 5
+  cost: 60
+  content: Most specific rule first, catch-all last.
+summary: A catch-all rule listed first shadows the canary rule; add a valid 90/10 split (weights must add up to
+  100).
+estimated_minutes: 20
+xp_reward: 130
+prerequisites:
+- Basic Kubernetes networking literacy
+tags:
+- fix
+- hands-on
+- service-mesh
+- istio
+- kubernetes
+- virtualservice
+- canary
+- weights
+linked_tutorial: kubernetes-deep-zero-hero
+what_you_will_learn:
+- Rule order
+- Weighted routing
+- Admission validation of weights
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab service-mesh lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - kubectl
+  - istioctl
+  - linkerd
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'The Canary Rule Never Matches: Route Order and Weights'
+  description: A catch-all rule listed first shadows the canary rule; add a valid 90/10 split (weights must add
+    up to 100).
+  background: 'x-canary: true still lands on v1 and there is no 10% canary.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The header does not reach v2, the split is wrong or analyze still reports an unreachable rule.
+solution:
+  summary: Move the header rule above the catch-all and give the catch-all route 90 to v1 and 10 to v2.
+  files_changed: []
+  commands_run:
+  - Move the header rule above the catch-all and give the catch-all route 90 to v1 and 10 to v2.
+  reference_docs: istio-traffic-management
+consoles:
+- mesh
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: header
+    command: '# task:header'
+    next_on: task_check
+    title: 'Requests with x-canary: true reach v2'
+    instruction: HTTP rules are evaluated top to bottom and the first match wins. Press Check this task when you
+      are done; the check reads the live state of the environment.
+    expected_output: 'Requests with x-canary: true reach v2'
+  - step: 2
+    task: split
+    command: '# task:split'
+    next_on: task_check
+    title: 'Other traffic: v2 answers 5-15% of 100 requests'
+    instruction: A route with several destinations needs weights that sum to 100. Press Check this task when you
+      are done; the check reads the live state of the environment.
+    expected_output: 'Other traffic: v2 answers 5-15% of 100 requests'
+  - step: 3
+    task: analyze
+    command: '# task:analyze'
+    next_on: task_check
+    title: istioctl analyze reports no unreachable rule
+    instruction: Run `istioctl analyze -n shop` (IST0130). Press Check this task when you are done; the check reads
+      the live state of the environment.
+    expected_output: istioctl analyze reports no unreachable rule
+  - step: 4
+    task: all
+    command: '# task:all'
+    next_on: task_check
+    title: Header rule, 90/10 split and a clean analysis all hold
+    instruction: Re-test all three after your change. Press Check this task when you are done; the check reads the
+      live state of the environment.
+    expected_output: Header rule, 90/10 split and a clean analysis all hold
+limitations:
+- 'This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl analyze`
+  codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.'
+- 'Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature).'
+- Requests are sequences of synthetic probes with a reproducible weighted-choice sequence; latencies are scripted
+  numbers; load balancing is round-robin. Whether an undefined subset shows as `NR` or `NC` in the access log depends
+  on the Istio version; the lab uses `NR`.
+scenario_type: fix

@@ -1,0 +1,233 @@
+title: Fix the Stale-Closure Counter Updater
+slug: react-fix-stale-closure-updater
+technology: react
+category: Fix
+description: 'CONTEXT: A team operating React frontends has raised a ticket for `Fix the Stale-Closure
+  Counter Updater`. A customer-facing workflow is degraded and the on-call engineer (you) must diagnose
+  and resolve it. Business impact: reduced service reliability and blocked users until the underlying
+  state is repaired.
+
+  ENVIRONMENT: You are working in FixitLab''s offline React application. The architecture is a single
+  lab-primary node exposing components, hooks, router, and build output; treat it as the production host
+  for this incident. All tools run locally — no paid APIs or external cloud calls are required.
+
+  SYMPTOM / STARTING STATE: A custom hook batches setState calls in one tick via applyUpdates(state, updates).
+  The buggy version computes every update from the same captured starting value (a stale closure), so
+  three "+1" updates only add 1. Fix it to thread the running value through the queue.
+
+  OBJECTIVE: See why several updates in one tick collapse into one when each reads the captured value;
+  Thread the accumulator so each update sees the result of the previous one; Support both plain-value
+  updates and functional (prev => next) updates. Acceptance criteria: the change is minimal and reversible,
+  and success means all hidden tests pass.
+
+  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
+  already on the host. Make the smallest configuration change that moves the system toward the objective
+  (edit the relevant components, hooks, router, and build output), changing one thing at a time. Check
+  your work continuously against the objective — success means all hidden tests pass.
+
+  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
+  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
+  once.
+
+  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
+  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
+  Never stack unverified changes.
+
+  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
+  marker files — the checker validates real system state.'
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+jira_priority: Medium
+time_limit: 1500
+max_score: 100
+is_free: true
+dual_terminal: false
+objectives:
+- See why several updates in one tick collapse into one when each reads the captured value
+- Thread the accumulator so each update sees the result of the previous one
+- Support both plain-value updates and functional (prev => next) updates
+initial_state: A custom hook batches setState calls in one tick via applyUpdates(state, updates). The
+  buggy version computes every update from the same captured starting value (a stale closure), so three
+  "+1" updates only add 1. Fix it to thread the running value through the queue.
+solution_explanation: 'This is the classic React stale-closure trap. When you call setCount(count + 1)
+  three times in one
+
+  event handler, all three close over the SAME `count` from that render, so they all compute the same
+
+  value and the last one wins — you get +1, not +3. The fix React gives you is the functional updater:
+
+  setCount(c => c + 1), where each update receives the latest pending value. applyUpdates models the
+
+  queue: it must reduce over the updates, feeding the result of each step into the next. The buggy code
+
+  resolves every update against the original `state` (the captured value). The fix is a reduce where the
+
+  accumulator (`acc`) is the running value: a function update calls update(acc); a plain-value update
+
+  replaces acc. That way [+1, +1, +1] correctly threads 0 -> 1 -> 2 -> 3.
+
+  '
+coding_spec:
+  language: javascript
+  entrypoint: solution.js
+  kind: fix
+  instructions: "Fix applyUpdates(state, updates) so it resolves a queue of setState-style updates in\
+    \ order,\neach one seeing the result of the previous (no stale closure):\n  - updates is an array;\
+    \ each entry is either a plain value (replace) or a function\n    (prev) => next (functional updater).\n\
+    \  - Process them left to right, threading the running value through. The result of the\n    last\
+    \ update is the final state. An empty updates array returns `state` unchanged.\nExample: applyUpdates(0,\
+    \ [c => c + 1, c => c + 1, c => c + 1]) must be 3, not 1.\nClick Run to try it, then Check Solution\
+    \ to grade against all tests.\n"
+  files:
+  - path: solution.js
+    content: "function applyUpdates(state, updates) {\n  // BUG: every update is resolved against the\
+      \ SAME captured `state`,\n  // so batched functional updates all see the stale starting value.\n\
+      \  let result = state;\n  for (const update of updates) {\n    if (typeof update === 'function')\
+      \ {\n      result = update(state);   // <-- always reads the original state\n    } else {\n    \
+      \  result = update;\n    }\n  }\n  return result;\n}\n"
+    readonly: false
+  visible_tests:
+  - name: three increments add up to three
+    code: 'const inc = (c) => c + 1;
+
+      assert(applyUpdates(0, [inc, inc, inc]) === 3, applyUpdates(0, [inc, inc, inc]));
+
+      '
+  - name: single functional update works
+    code: 'assert(applyUpdates(5, [(c) => c * 2]) === 10, applyUpdates(5, [(c) => c * 2]));
+
+      '
+  hidden_tests:
+  - name: empty queue returns the original state
+    code: 'assert(applyUpdates(7, []) === 7, applyUpdates(7, []));
+
+      '
+  - name: plain value replaces the running value
+    code: 'assert(applyUpdates(0, [10, (c) => c + 5]) === 15, applyUpdates(0, [10, (c) => c + 5]));
+
+      '
+  - name: a later plain value overrides earlier updates
+    code: 'const inc = (c) => c + 1;
+
+      assert(applyUpdates(0, [inc, inc, 100, inc]) === 101, applyUpdates(0, [inc, inc, 100, inc]));
+
+      '
+  - name: functional updaters thread through plain values
+    code: 'assert(applyUpdates(1, [(c) => c + 1, 5, (c) => c * 3]) === 15, applyUpdates(1, [(c) => c +
+      1, 5, (c) => c * 3]));
+
+      '
+  - name: works on non-numeric state too
+    code: 'const out = applyUpdates({ n: 0 }, [(s) => ({ n: s.n + 1 }), (s) => ({ n: s.n + 1 })]);
+
+      assert(out.n === 2, JSON.stringify(out));
+
+      '
+  - name: does not call functional updaters with the stale state
+    code: 'const seen = [];
+
+      const tap = (c) => { seen.push(c); return c + 1; };
+
+      const final = applyUpdates(0, [tap, tap, tap]);
+
+      assert(seen.join('','') === ''0,1,2'', ''updaters saw stale values: '' + seen.join('',''));
+
+      assert(final === 3, final);
+
+      '
+  timeout: 8
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT — what to observe and why:
+
+    Do not touch anything yet. First observe the symptom: fix the Stale-Closure counter updater is not
+    behaving as the scenario objectives require. This lab is about fix the Stale-Closure counter updater
+    — how fix the Stale-Closure counter updater behaves in a React frontends environment. Read the objectives
+    and the current state, and note precisely what looks wrong versus healthy before you form any theory.'
+- order: 2
+  cost: 10
+  content: 'APPROACH — the troubleshooting method:
+
+    Work from evidence, not guesses. For fix the Stale-Closure counter updater problems the reliable method
+    is: (1) reproduce/observe the failure, (2) narrow from the whole system down to the one component
+    that owns the symptom, (3) change exactly one thing, (4) re-check. Fix the underlying misconfiguration
+    you identified (not just the noisy log line), changing one thing at a time.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — the diagnostic command(s):
+
+    Open `solution.js`, read the instructions, and run the visible tests to see which assertion fails
+    first.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — isolate the subsystem:
+
+    1. From the evidence above, decide which single part of fix the Stale-Closure counter updater is at
+    fault.
+
+    2. Re-run the most relevant of components, hooks, router, and build output focused on just that part
+    to confirm it.
+
+    3. State a one-line hypothesis: the smallest change that would move the state from ''fix the Stale-Closure
+    counter updater is not behaving as the scenario objectives require'' toward ''all hidden tests pass''.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
+
+    1. Edit `solution.js` with the smallest correct change.
+
+    2. Re-run visible tests, then Check Solution (includes hidden tests).
+
+    3. Confirm every test passes.
+
+    WHY: coding labs grade against hidden test cases, not marker files.'
+summary: Complete the fix the stale-closure counter updater react lab and verify success with the checker
+estimated_minutes: 25
+xp_reward: 100
+prerequisites:
+- Basic react literacy
+tags:
+- fix
+- hands-on
+- react
+linked_tutorial: react-frontend-zero-hero
+what_you_will_learn:
+- See why several updates in one tick collapse into one when each reads the captured value
+- Thread the accumulator so each update sees the result of the previous one
+- Support both plain-value updates and functional (prev => next) updates
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab React application
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - react
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Fix the Stale-Closure Counter Updater
+  description: Restore healthy behavior for Fix the Stale-Closure Counter Updater by investigating the
+    failure, applying the smallest safe fix, and validating the outcome.
+  background: 'This react lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
+      submit again.
+solution:
+  summary: The solution passes all hidden tests by implementing the required behavior in code.
+  files_changed: []
+  commands_run: []
+  reference_docs: react-fundamentals

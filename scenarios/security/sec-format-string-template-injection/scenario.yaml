@@ -1,0 +1,169 @@
+title: 'Mail templates: str.format lets staff read the server''s secrets'
+slug: sec-format-string-template-injection
+technology: security
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Mail templates: str.format lets staff read the server''s secrets.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: Support staff can edit order e-mail templates, which are rendered with str.format(user=user, order=order).
+  A template such as {user.__init__.__globals__[SECRET_KEY]} prints the application''s signing key. Keep the documented
+  placeholders ({user.name}, {user.email}, {order[id]}, {order[total]} with format specs) and literal {{braces}}
+  working, and make anything else inert: no attribute walking, no private fields, no nested format specs, and substituted
+  values are never re-interpreted.
+
+
+  OBJECTIVE: Stop str.format on staff-edited templates from walking attributes to secrets while keeping the four
+  documented placeholders and format specs.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: The classic exploit class (server-side template injection) is demonstrated with Python''s own str.format,
+  whose attribute and index lookup is the real hazard; Jinja2 and other engines have their own sandboxes. Your files
+  run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded subprocess
+  in development); if it is unavailable the check fails closed instead of passing. Like every coding lab, the hidden
+  cases live in the harness file inside that sandbox, so code that reads its own sandbox could see them: that is
+  cheating, and the grading here is not designed to stop it.'
+objectives:
+- Understand how {user.__init__.__globals__[...]} reaches module globals
+- Resolve only the documented placeholders
+- Never re-expand substituted values
+- Keep escaped braces, text and format specs working
+initial_state: 'Support staff can edit order e-mail templates, which are rendered with str.format(user=user, order=order).
+  A template such as {user.__init__.__globals__[SECRET_KEY]} prints the application''s signing key. Keep the documented
+  placeholders ({user.name}, {user.email}, {order[id]}, {order[total]} with format specs) and literal {{braces}}
+  working, and make anything else inert: no attribute walking, no private fields, no nested format specs, and substituted
+  values are never re-interpreted.'
+hints:
+- order: 1
+  cost: 0
+  content: 'Try {user.__class__} in a template: str.format follows attributes and indexes on real objects.'
+- order: 2
+  cost: 10
+  content: Do not call template.format(user=user, order=order); build a plain mapping with only the four documented
+    values.
+- order: 3
+  cost: 25
+  content: 'string.Formatter().parse(template) yields (literal, field_name, spec, conversion): resolve field_name
+    only when it is in the allowed set.'
+- order: 4
+  cost: 40
+  content: Apply format(value, spec) for allowed fields and refuse a spec that contains '{' (nested specs are another
+    traversal route).
+- order: 5
+  cost: 60
+  content: For any other field copy the original text back (re-wrapping it in braces) so nothing is evaluated; '{{'
+    and '}}' arrive as literal text from the parser.
+summary: Stop str.format on staff-edited templates from walking attributes to secrets while keeping the four documented
+  placeholders and format specs.
+estimated_minutes: 30
+xp_reward: 260
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- secure-coding
+- ssti
+- format-string
+- owasp-a03
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- Server-side template injection through str.format
+- Allow-listing template fields
+- Why escaping the output does not help
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Mail templates: str.format lets staff read the server''s secrets'
+  description: Stop str.format on staff-edited templates from walking attributes to secrets while keeping the four
+    documented placeholders and format specs.
+  background: 'Support staff can edit order e-mail templates, which are rendered with str.format(user=user, order=order).
+    A template such as {user.__init__.__globals__[SECRET_KEY]} prints the application''s signing key. Keep the documented
+    placeholders ({user.name}, {user.email}, {order[id]}, {order[total]} with format specs) and literal {{braces}}
+    working, and make anything else inert: no attribute walking, no private fields, no nested format specs, and
+    substituted values are never re-interpreted.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A template can read private attributes or module globals, a substituted value is re-interpreted,
+      or a documented placeholder stops working.
+solution:
+  summary: string.Formatter().parse over the template, an allowed-field mapping {'user.name','user.email','order[id]','order[total]'},
+    format(value, spec) and literal pass-through for everything else.
+  files_changed: []
+  commands_run:
+  - string.Formatter().parse over the template, an allowed-field mapping {'user.name','user.email','order[id]','order[total]'},
+    format(value, spec) and literal pass-through for everything else.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Attribute traversal ({user.__class__...}, __init__.__globals__, _private) cannot reach an…
+    instruction: 'Do not call template.format on live objects. Build a plain dict {''user.name'': ..., ''user.email'':
+      ..., ''order.id'': ..., ''order.total'': ...} and resolve only those names. Press Check this task when you
+      are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: Attribute traversal ({user.__class__...}, __init__.__globals__, _private) cannot reach anything,
+      documented user fields still render
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Index tricks, conversions and nested format specs are inert; values are substituted liter…
+    instruction: Parse fields with string.Formatter().parse; allow only the four documented field names (and a plain
+      format spec without '{'); substitute with format(value, spec). Press Check this task when you are done; the
+      check runs your files against the lab's hidden cases.
+    expected_output: Index tricks, conversions and nested format specs are inert; values are substituted literally
+      and order[id]/order[total] with format specs still work
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Other template syntaxes stay literal, unknown fields neither crash nor leak, escaped brac…
+    instruction: 'Unknown or malformed fields: leave the original text in place (or raise ValueError) but never
+      evaluate; handle ''{{'' and ''}}'' as the formatter does. Press Check this task when you are done; the check
+      runs your files against the lab''s hidden cases.'
+    expected_output: Other template syntaxes stay literal, unknown fields neither crash nor leak, escaped braces
+      and unicode render correctly
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- The classic exploit class (server-side template injection) is demonstrated with Python's own str.format, whose
+  attribute and index lookup is the real hazard; Jinja2 and other engines have their own sandboxes.
+- 'Your files run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded
+  subprocess in development); if it is unavailable the check fails closed instead of passing. Like every coding
+  lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox could see
+  them: that is cheating, and the grading here is not designed to stop it.'

@@ -1,0 +1,130 @@
+title: 'Bad Schema Migration Corrupted vol-app-data: Restore the Last Good Snapshot'
+slug: os-cinder-snapshot-restore-corruption
+technology: openstack
+category: Build
+difficulty: hard
+lab_mode: simulation
+simulation_type: openstack
+infrastructure_type: docker
+time_limit: 1320
+max_score: 100
+is_free: true
+jira_priority: Critical
+dual_terminal: false
+description: 'CONTEXT: The cloud operations team has raised a ticket: Bad Schema Migration Corrupted vol-app-data:
+  Restore the Last Good Snapshot.
+
+
+  ENVIRONMENT: FixitLab''s OpenStack practice cloud (release 2024.1): Horizon with a cloud shell, three nova-compute
+  hosts (compute-01..03), Neutron networks and routers, Cinder volumes and snapshots, Glance images, Keystone projects
+  (fixitlab-prod, payments, analytics, platform) and a Heat stack service.
+
+
+  SYMPTOM: An upgrade at 14:00 on app-01 ran a migration that corrupted vol-app-data at 14:05. Snapshots exist from
+  06:00, 13:00 and 14:15. The corrupted volume must be kept, detached.
+
+
+  OBJECTIVE: Choose the right snapshot (last one before the 14:00 upgrade), restore it to a new volume, swap it
+  onto app-01 at /dev/vdb and preserve the corrupted volume for forensics.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live OpenStack state and every constraint
+  (no other resource deleted, re-quota''d or exposed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of OpenStack 2024.1 (Caracal) in memory: no hypervisor, message bus or real network
+  path, and it was never compared with a live deployment. Build and migration times are seconds.'
+initial_state: An upgrade at 14:00 on app-01 ran a migration that corrupted vol-app-data at 14:05. Snapshots exist
+  from 06:00, 13:00 and 14:15. The corrupted volume must be kept, detached.
+objectives:
+- Read the snapshot list and pick the newest snapshot taken before the upgrade
+- Create a new volume from it (not smaller than the snapshot)
+- Detach the corrupted volume without deleting it
+- Attach the restored volume to app-01 at /dev/vdb
+- Keep every snapshot and app-01 running
+hints:
+- order: 1
+  cost: 0
+  content: '`openstack volume snapshot list` shows creation times. Compare them with the 14:00 upgrade.'
+- order: 2
+  cost: 10
+  content: The 14:15 snapshot was taken after the corruption started, so restoring it just restores the damage.
+- order: 3
+  cost: 25
+  content: Restoring is creating a volume from the snapshot; it cannot be smaller than the snapshot.
+- order: 4
+  cost: 40
+  content: Two volumes cannot share a device name on one server, and the bad volume must be kept for the investigation.
+- order: 5
+  cost: 60
+  content: '`volume create --snapshot snap-app-1300 --size 30 <name>`, `server remove volume app-01 vol-app-data`,
+    `server add volume app-01 <name> --device /dev/vdb`.'
+tags:
+- openstack
+- hands-on
+- fix
+- graded
+- cinder
+- snapshots
+- restore
+estimated_minutes: 22
+xp_reward: 190
+summary: Choose the right snapshot (last one before the 14:00 upgrade), restore it to a new volume, swap it onto
+  app-01 at /dev/vdb and preserve the corrupted volume for forensics.
+what_you_will_learn:
+- Selecting a recovery point against an incident timeline
+- Restoring a Cinder snapshot into a new volume
+- Preserving evidence while restoring service
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: restore
+    command: '# task:restore'
+    next_on: task_check
+    title: A new volume exists, created from the last pre-upgrade snapshot (snap-app-1300)
+    instruction: Compare `openstack volume snapshot list` times with the 14:00 upgrade; create the volume with `openstack
+      volume create --snapshot <good> --size 30 <name>`. Press Check this task when you are done; the check reads
+      the live cloud state.
+    expected_output: A new volume exists, created from the last pre-upgrade snapshot (snap-app-1300)
+  - step: 2
+    task: detach
+    command: '# task:detach'
+    next_on: task_check
+    title: The corrupted vol-app-data is detached but still exists
+    instruction: 'A device name can only be used once on a server: `openstack server remove volume app-01 vol-app-data`.
+      Press Check this task when you are done; the check reads the live cloud state.'
+    expected_output: The corrupted vol-app-data is detached but still exists
+  - step: 3
+    task: attach
+    command: '# task:attach'
+    next_on: task_check
+    title: The restored volume is attached to app-01 at /dev/vdb
+    instruction: '`openstack server add volume app-01 <restored> --device /dev/vdb`. Press Check this task when
+      you are done; the check reads the live cloud state.'
+    expected_output: The restored volume is attached to app-01 at /dev/vdb
+tasks:
+- id: task_1
+  title: 'Bad Schema Migration Corrupted vol-app-data: Restore the Last Good Snapshot'
+  description: Choose the right snapshot (last one before the 14:00 upgrade), restore it to a new volume, swap it
+    onto app-01 at /dev/vdb and preserve the corrupted volume for forensics.
+  background: An upgrade at 14:00 on app-01 ran a migration that corrupted vol-app-data at 14:05. Snapshots exist
+    from 06:00, 13:00 and 14:15. The corrupted volume must be kept, detached.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The restored volume was not created from snap-app-1300, the corrupted volume is still attached
+      or was deleted, or a snapshot was removed.
+solution:
+  summary: openstack volume create --snapshot snap-app-1300 --size 30 vol-app-restored; openstack server remove
+    volume app-01 vol-app-data; openstack server add volume app-01 vol-app-restored --device /dev/vdb.
+  files_changed: []
+  commands_run:
+  - openstack volume create --snapshot snap-app-1300 --size 30 vol-app-restored; openstack server remove volume
+    app-01 vol-app-data; openstack server add volume app-01 vol-app-restored --device /dev/vdb.
+  reference_docs: https://docs.openstack.org/2024.1/
+limitations:
+- 'A training model of OpenStack 2024.1 (Caracal) in memory: no hypervisor, message bus or real network path, and
+  it was never compared with a live deployment. Build and migration times are seconds.'

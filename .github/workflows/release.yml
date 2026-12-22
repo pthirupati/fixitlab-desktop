@@ -1,0 +1,111 @@
+name: Release
+
+# Tag vX.Y.Z to build installers for every platform and attach them to a GitHub
+# Release. GitHub Releases also gives per-asset download counts for free.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  catalog:
+    name: Build catalog database
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-desktop.txt
+      - run: pip install -r backend/requirements-desktop.txt
+      - name: Build catalog
+        run: python tools/build_catalog_db.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catalog
+          path: build/catalog/
+          if-no-files-found: error
+
+  build:
+    name: Build ${{ matrix.label }}
+    needs: catalog
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: mac-arm64, os: macos-14,       script: dist:mac, glob: "desktop-app/dist/*mac-arm64.*" }
+          - { label: mac-x64,   os: macos-15-intel, script: dist:mac, glob: "desktop-app/dist/*mac-x64.*" }
+          - { label: win-x64,   os: windows-latest, script: dist:win, glob: "desktop-app/dist/*win-x64.exe" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: catalog
+          path: build/catalog
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-desktop.txt
+      - uses: ./.github/actions/setup-node-frontend
+        with:
+          node-version: "22"
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build:desktop
+      - name: Build backend bundle
+        shell: bash
+        run: |
+          pip install -r backend/requirements-desktop.txt pyinstaller
+          cd backend
+          pyinstaller ../packaging/backend.spec --noconfirm \
+            --distpath ../build/backend-dist --workpath ../build/pyi-work
+      - name: Backend bundle starts and answers
+        shell: bash
+        run: |
+          set -e
+          export FIXITLAB_DATA_DIR="$RUNNER_TEMP/fxl-data"
+          exe=build/backend-dist/fixitlab-backend/fixitlab-backend
+          [ -f "$exe" ] || exe="$exe.exe"
+          "$exe" > "$RUNNER_TEMP/backend.log" 2>&1 &
+          pid=$!
+          for i in $(seq 1 90); do
+            port=$(sed -n 's/.*FIXITLAB_READY port=\([0-9]*\).*/\1/p' "$RUNNER_TEMP/backend.log" | head -1)
+            [ -n "$port" ] && break; sleep 2
+          done
+          [ -n "$port" ] || { cat "$RUNNER_TEMP/backend.log"; exit 1; }
+          curl -fsS "http://127.0.0.1:$port/api/desktop/status/" | tee /dev/stderr
+          kill $pid || true
+      - name: Build installer
+        working-directory: desktop-app
+        run: |
+          npm ci
+          npm run ${{ matrix.script }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.label }}
+          path: ${{ matrix.glob }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          path: out
+          merge-multiple: true
+      - name: Checksums
+        run: cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+          generate_release_notes: true

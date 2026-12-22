@@ -1,0 +1,278 @@
+title: CREATE EXTENSION pg_stat_statements 'works' but the view says it must be preloaded
+slug: pg-stat-statements-preload-restart-index
+technology: postgresql
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: CREATE EXTENSION pg_stat_statements 'works' but the view says it must be preloaded. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
+
+  SYMPTOM / STARTING STATE: The team was told to 'look at pg_stat_statements'. SELECT * FROM pg_stat_statements fails: the relation does not exist; after CREATE EXTENSION it fails again with 'pg_stat_statements must be loaded via shared_preload_libraries'.
+
+  OBJECTIVE: Preload pg_stat_statements through shared_preload_libraries (restart), create the extension, find the statement that costs the most, and index it.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: know that pg_stat_statements needs shared_preload_libraries and a restart, then CREATE EXTENSION'
+initial_state: 'The team was told to ''look at pg_stat_statements''. SELECT * FROM pg_stat_statements fails: the
+  relation does not exist; after CREATE EXTENSION it fails again with ''pg_stat_statements must be loaded via shared_preload_libraries''.
+  solution.sql contains the starting point; the tests fail until you finish it.'
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - SELECT * FROM pg_stat_statements; first fails with ''relation does not exist'': the extension
+    is not created in this database. CREATE EXTENSION pg_stat_statements; creates it, but the next SELECT says it
+    must be loaded via shared_preload_libraries.'
+- order: 2
+  cost: 10
+  content: 'APPROACH - shared_preload_libraries is a postmaster setting: SHOW shared_preload_libraries; is empty.
+    Set shared_preload_libraries = ''pg_stat_statements'' in postgresql.conf (open in the editor) and restart: \!
+    systemctl restart postgresql'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - After the restart: CREATE EXTENSION IF NOT EXISTS pg_stat_statements; then SELECT queryid,
+    calls, total_exec_time, query FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 5; The top entry is
+    the customer_id ... ORDER BY created_at DESC LIMIT query: 48,210 calls.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - Index the filter and the sort together: CREATE INDEX idx_orders_customer_created ON orders
+    (customer_id, created_at); then EXPLAIN the statement: Index Scan, no Sort.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION - Do not index status (3 values) or every column. Keep shared_buffers as it is: a typo
+    in postgresql.conf stops the server from starting (check \! tail -n 5 /var/log/postgresql/postgresql-16-main.log).
+    Write the statements in solution.sql and use Run to check each one.'
+summary: Preload pg_stat_statements through shared_preload_libraries (restart), create the extension, find the statement
+  that costs the most, and index it.
+estimated_minutes: 30
+xp_reward: 210
+prerequisites:
+- Basic PostgreSQL SQL literacy
+tags:
+- fix
+- hands-on
+- postgresql
+- pg_stat_statements
+- shared_preload_libraries
+- extension
+- index
+linked_tutorial: postgresql-dba-zero-hero
+what_you_will_learn:
+- Know that pg_stat_statements needs shared_preload_libraries and a restart, then CREATE EXTENSION
+- Rank statements by total_exec_time to pick what to optimise
+- Index for a filter plus ORDER BY and verify the plan
+limitations:
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
+environment:
+  nodes:
+  - role: primary
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: CREATE EXTENSION pg_stat_statements 'works' but the view says it must be preloaded
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - postgresql.conf
+  - solution.sql
+  commands_run:
+  - max_connections = 100
+  - shared_buffers = 256MB
+  - shared_preload_libraries = 'pg_stat_statements'
+  - \! systemctl restart postgresql
+  - CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+  - SELECT queryid, calls, total_exec_time, query FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 5;
+  - CREATE INDEX idx_orders_customer_created ON orders (customer_id, created_at);
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  instructions: |
+    After your script:
+      - shared_preload_libraries includes pg_stat_statements in the RUNNING server (it is a postmaster setting: edit postgresql.conf and restart with \! systemctl restart postgresql);
+      - the extension is created in the database and you used it to find the statement with the highest total_exec_time;
+      - that statement `SELECT * FROM orders WHERE customer_id = 25 ORDER BY created_at DESC LIMIT 20` now uses an index and no sort;
+      - orders has at most 2 secondary indexes, and shared_buffers is unchanged (256MB).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. postgresql.conf is a configuration file the modelled server reads when it restarts or reloads.
+  files:
+  - path: schema.sql
+    content: |
+      UPDATE pg_catalog.pg_settings SET setting = '32768' WHERE name = 'shared_buffers';
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, total_cents INTEGER NOT NULL);
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 4000)
+        SELECT n, 1 + (n * 7919) % 500, CASE WHEN n % 7 = 0 THEN 'cancelled' WHEN n % 3 = 0 THEN 'open' ELSE 'paid' END,
+               CONCAT('2026-', LPAD(1 + n % 12, 2, '0'), '-', LPAD(1 + n % 28, 2, '0'), ' ', LPAD(n % 24, 2, '0'), ':', LPAD(n % 60, 2, '0'), ':00'), 500 + (n * 31) % 9000 FROM seq;
+      INSERT INTO pg_catalog.pg_stat_statements (queryid, query, calls, total_exec_time, mean_exec_time, rows, shared_blks_hit, shared_blks_read, temp_blks_written) VALUES
+       (1001, 'SELECT * FROM orders WHERE customer_id = $1 ORDER BY created_at DESC LIMIT $2', 48210, 20260000.0, 420.2, 964200, 1200000, 880000, 0),
+       (1002, 'SELECT count(*) FROM orders WHERE status = $1', 912, 310000.0, 340.0, 912, 90000, 40000, 0),
+       (1003, 'UPDATE orders SET status = $1 WHERE id = $2', 120554, 90000.0, 0.75, 120554, 360000, 12, 0);
+    readonly: true
+  - path: postgresql.conf
+    content: |
+      # PostgreSQL configuration (FixitLab lab copy)
+      max_connections = 100
+      shared_buffers = 256MB
+      shared_preload_libraries = ''
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- SELECT * FROM pg_stat_statements;   -- fails until the library is preloaded
+    readonly: false
+  visible_tests:
+  - name: the library is preloaded
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'pg_stat_statements' in sql('SHOW shared_preload_libraries')[0][0], sql('SHOW shared_preload_libraries')
+  - name: the extension exists
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM pg_extension WHERE extname = 'pg_stat_statements'")[0][0] == 1
+  hidden_tests:
+  - name: the view answers
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql('SELECT queryid FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 1')[0][0] == 1001
+  - name: the top statement uses an index
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      plan = ' '.join(r[0] for r in sql('EXPLAIN SELECT * FROM orders WHERE customer_id = 25 ORDER BY created_at DESC LIMIT 20'))
+      assert 'Index Scan' in plan or 'Index Only Scan' in plan, plan
+  - name: no sort is needed
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      plan = ' '.join(r[0] for r in sql('EXPLAIN SELECT * FROM orders WHERE customer_id = 25 ORDER BY created_at DESC LIMIT 20'))
+      assert 'Sort' not in plan, plan
+  - name: at most two secondary indexes
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len([i for i in indexes('orders') if 'autoindex' not in i]) <= 2, indexes('orders')
+  - name: shared_buffers was kept
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql('SHOW shared_buffers')[0][0] == '256MB'
+  - name: the preload survived into the file
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'pg_stat_statements' in FILES['postgresql.conf']
+  - name: the server is running
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert engine.down is None, engine.log[-3:]
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  -- postgresql.conf
+  # PostgreSQL configuration (FixitLab lab copy)
+  max_connections = 100
+  shared_buffers = 256MB
+  shared_preload_libraries = 'pg_stat_statements'
+
+
+  -- solution.sql
+  \! systemctl restart postgresql
+  CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+  SELECT queryid, calls, total_exec_time, query FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 5;
+  CREATE INDEX idx_orders_customer_created ON orders (customer_id, created_at);

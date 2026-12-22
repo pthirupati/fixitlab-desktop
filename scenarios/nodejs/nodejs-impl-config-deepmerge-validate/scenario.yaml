@@ -1,0 +1,294 @@
+title: Implement a Layered Config Loader (Deep-Merge + Validate)
+slug: nodejs-impl-config-deepmerge-validate
+technology: nodejs
+category: Build
+description: 'CONTEXT: A team operating Node.js backends has raised a ticket for `Implement a Layered
+  Config Loader (Deep-Merge + Validate)`. A customer-facing workflow is degraded and the on-call engineer
+  (you) must diagnose and resolve it. Business impact: reduced service reliability and blocked users until
+  the underlying state is repaired.
+
+  ENVIRONMENT: You are working in FixitLab''s offline Node.js application. The architecture is a single
+  lab-primary node exposing Express routes, middleware, and package.json; treat it as the production host
+  for this incident. All tools run locally — no paid APIs or external cloud calls are required.
+
+  SYMPTOM / STARTING STATE: Implement loadConfig(layers, schema): deep-merge an array of plain config
+  objects (last wins; nested objects merge recursively, scalars/arrays replace) then validate against
+  a schema — apply defaults, fail on missing required keys, fail on type mismatches. Return {ok:true,
+  config} or {ok:false, errors:[...]} sorted by key. The stub returns undefined so tests fail.
+
+  OBJECTIVE: Deep-merge layered objects so nested objects combine but scalars/arrays replace; Apply schema
+  defaults and detect missing required keys; Type-check each value and report sorted, structured errors.
+  Acceptance criteria: the change is minimal and reversible, and success means all hidden tests pass.
+
+  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
+  already on the host. Make the smallest configuration change that moves the system toward the objective
+  (edit the relevant Express routes, middleware, and package.json), changing one thing at a time. Check
+  your work continuously against the objective — success means all hidden tests pass.
+
+  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
+  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
+  once.
+
+  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
+  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
+  Never stack unverified changes.
+
+  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
+  marker files — the checker validates real system state.'
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+jira_priority: High
+time_limit: 2400
+max_score: 100
+is_free: true
+dual_terminal: false
+objectives:
+- Deep-merge layered objects so nested objects combine but scalars/arrays replace
+- Apply schema defaults and detect missing required keys
+- Type-check each value and report sorted, structured errors
+initial_state: 'Implement loadConfig(layers, schema): deep-merge an array of plain config objects (last
+  wins; nested objects merge recursively, scalars/arrays replace) then validate against a schema — apply
+  defaults, fail on missing required keys, fail on type mismatches. Return {ok:true, config} or {ok:false,
+  errors:[...]} sorted by key. The stub returns undefined so tests fail.'
+solution_explanation: 'Real apps build config from layers — built-in defaults, a config file, then environment
+  overrides — where later layers win. A correct deep-merge recurses only into *plain objects*: when both
+  sides have a plain object at a key, merge their keys; otherwise the later value replaces the earlier
+  one (so arrays and scalars are not concatenated or merged element-wise). After merging, validation walks
+  the schema: a missing key falls back to its `default` if one is given, is an error if `required`, and
+  is otherwise simply absent. Present values are type-checked with a small helper (note `typeof [] ===
+  ''object''`, so arrays need an explicit Array.isArray check). Collecting errors (rather than throwing
+  on the first) and sorting them by key gives callers a stable, complete report.
+
+  '
+coding_spec:
+  language: javascript
+  entrypoint: solution.js
+  kind: impl
+  instructions: "Implement loadConfig(layers, schema):\n  1. Deep-merge layers left-to-right (later wins).\
+    \ Merge recursively ONLY when both values are\n     plain objects; otherwise the later value replaces\
+    \ the earlier (arrays + scalars replace).\n  2. Validate the merged object against schema. Each schema\
+    \ entry is\n     { type: 'string'|'number'|'boolean'|'object'|'array', required?: bool, default?:\
+    \ any }.\n       - key absent + has default  -> use the default\n       - key absent + required  \
+    \   -> error \"missing required key: <key>\"\n       - key present, wrong type   -> error \"invalid\
+    \ type for <key>: expected <type>\"\n  3. Return { ok: true, config } if no errors, else { ok: false,\
+    \ errors } with errors sorted by key.\nDo not mutate the input layers. Click Run, then Check Solution\
+    \ to grade against all tests.\n"
+  files:
+  - path: solution.js
+    content: "function loadConfig(layers, schema) {\n  // TODO:\n  // 1. Deep-merge `layers` (array of\
+      \ plain objects), later layers winning.\n  //    Recurse only into plain objects; arrays and scalars\
+      \ are replaced, not merged.\n  // 2. For each key in `schema`, apply default / check required /\
+      \ check type.\n  // 3. Return { ok: true, config } or { ok: false, errors } (errors sorted by key).\n\
+      }\n"
+    readonly: false
+  visible_tests:
+  - name: deep-merges nested objects, later layer wins
+    code: "const schema = {\n  server: { type: 'object', required: true },\n  debug:  { type: 'boolean',\
+      \ default: false }\n};\nconst r = loadConfig(\n  [{ server: { host: 'localhost', port: 80 } }, {\
+      \ server: { port: 443 } }],\n  schema\n);\nassert(r.ok === true, JSON.stringify(r));\nassert(r.config.server.host\
+      \ === 'localhost' && r.config.server.port === 443, JSON.stringify(r.config));\nassert(r.config.debug\
+      \ === false, 'default not applied: ' + JSON.stringify(r.config));\n"
+  - name: reports missing required key
+    code: 'const schema = { apiKey: { type: ''string'', required: true } };
+
+      const r = loadConfig([{}], schema);
+
+      assert(r.ok === false, JSON.stringify(r));
+
+      assert(JSON.stringify(r.errors) === JSON.stringify([''missing required key: apiKey'']), JSON.stringify(r.errors));
+
+      '
+  hidden_tests:
+  - name: arrays replace, they do not concat
+    code: 'const schema = { tags: { type: ''array'', required: true } };
+
+      const r = loadConfig([{ tags: [''a'', ''b''] }, { tags: [''c''] }], schema);
+
+      assert(r.ok === true, JSON.stringify(r));
+
+      assert(JSON.stringify(r.config.tags) === JSON.stringify([''c'']), ''arrays must replace: '' + JSON.stringify(r.config.tags));
+
+      '
+  - name: type mismatch is reported
+    code: 'const schema = { port: { type: ''number'', required: true } };
+
+      const r = loadConfig([{ port: ''443'' }], schema);
+
+      assert(r.ok === false, JSON.stringify(r));
+
+      assert(JSON.stringify(r.errors) === JSON.stringify([''invalid type for port: expected number'']),
+      JSON.stringify(r.errors));
+
+      '
+  - name: errors are sorted by key
+    code: "const schema = {\n  zeta:  { type: 'string', required: true },\n  alpha: { type: 'number',\
+      \ required: true }\n};\nconst r = loadConfig([{}], schema);\nassert(r.ok === false, JSON.stringify(r));\n\
+      assert(JSON.stringify(r.errors) === JSON.stringify(['missing required key: alpha', 'missing required\
+      \ key: zeta']), JSON.stringify(r.errors));\n"
+  - name: array type is distinguished from object
+    code: 'const schema = { items: { type: ''object'', required: true } };
+
+      const r = loadConfig([{ items: [1, 2, 3] }], schema);
+
+      assert(r.ok === false, ''an array is not an object: '' + JSON.stringify(r));
+
+      assert(r.errors[0] === ''invalid type for items: expected object'', JSON.stringify(r.errors));
+
+      '
+  - name: does not mutate input layers
+    code: 'const base = { db: { host: ''a'' } };
+
+      const over = { db: { host: ''b'', port: 5432 } };
+
+      const schema = { db: { type: ''object'', required: true } };
+
+      const r = loadConfig([base, over], schema);
+
+      assert(r.config.db.host === ''b'' && r.config.db.port === 5432, JSON.stringify(r.config));
+
+      assert(JSON.stringify(base) === JSON.stringify({ db: { host: ''a'' } }), ''base layer was mutated:
+      '' + JSON.stringify(base));
+
+      assert(JSON.stringify(over) === JSON.stringify({ db: { host: ''b'', port: 5432 } }), ''override
+      layer was mutated: '' + JSON.stringify(over));
+
+      '
+  - name: passes a fully valid multi-layer config
+    code: "const schema = {\n  name:    { type: 'string', required: true },\n  retries: { type: 'number',\
+      \ default: 3 },\n  flags:   { type: 'object', default: {} }\n};\nconst r = loadConfig(\n  [{ name:\
+      \ 'svc', flags: { a: true } }, { retries: 5, flags: { b: false } }],\n  schema\n);\nassert(r.ok\
+      \ === true, JSON.stringify(r));\nassert(r.config.name === 'svc' && r.config.retries === 5, JSON.stringify(r.config));\n\
+      assert(r.config.flags.a === true && r.config.flags.b === false, JSON.stringify(r.config.flags));\n"
+  - name: empty layers with all defaults succeeds
+    code: 'const schema = { level: { type: ''string'', default: ''info'' } };
+
+      const r = loadConfig([], schema);
+
+      assert(r.ok === true, JSON.stringify(r));
+
+      assert(r.config.level === ''info'', JSON.stringify(r.config));
+
+      '
+  timeout: 8
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT — what to observe and why:
+
+    Do not touch anything yet. First observe the symptom: implement a layered config loader (Deep-Merge
+    + validate) is not behaving as the scenario objectives require. This lab is about implement a layered
+    config loader (Deep-Merge + validate) — how implement a layered config loader (Deep-Merge + validate)
+    behaves in a Node.js backends environment. Read the objectives and the current state, and note precisely
+    what looks wrong versus healthy before you form any theory.'
+- order: 2
+  cost: 10
+  content: 'APPROACH — the troubleshooting method:
+
+    Work from evidence, not guesses. For implement a layered config loader (Deep-Merge + validate) problems
+    the reliable method is: (1) reproduce/observe the failure, (2) narrow from the whole system down to
+    the one component that owns the symptom, (3) change exactly one thing, (4) re-check. Execute the maintenance
+    in small, reversible steps, taking a snapshot or backup first if the change is risky.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — the diagnostic command(s):
+
+    Open `solution.js`, read the instructions, and run the visible tests to see which assertion fails
+    first.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — isolate the subsystem:
+
+    1. From the evidence above, decide which single part of implement a layered config loader (Deep-Merge
+    + validate) is at fault.
+
+    2. Re-run the most relevant of Express routes, middleware, and package.json focused on just that part
+    to confirm it.
+
+    3. State a one-line hypothesis: the smallest change that would move the state from ''implement a layered
+    config loader (Deep-Merge + validate) is not behaving as the scenario objectives require'' toward
+    ''all hidden tests pass''.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
+
+    1. Edit `solution.js` with the smallest correct change.
+
+    2. Re-run visible tests, then Check Solution (includes hidden tests).
+
+    3. Confirm every test passes.
+
+    WHY: coding labs grade against hidden test cases, not marker files.'
+summary: Complete the implement a layered config loader (deep-merge + validate) nodejs lab and verify
+  success with the checker
+estimated_minutes: 40
+xp_reward: 100
+prerequisites:
+- Basic nodejs literacy
+tags:
+- do
+- hands-on
+- nodejs
+linked_tutorial: nodejs-zero-hero
+what_you_will_learn:
+- Deep-merge layered objects so nested objects combine but scalars/arrays replace
+- Apply schema defaults and detect missing required keys
+- Type-check each value and report sorted, structured errors
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Node.js application
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - nodejs
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Implement a Layered Config Loader (Deep-Merge + Validate)
+  description: Restore healthy behavior for Implement a Layered Config Loader (Deep-Merge + Validate)
+    by investigating the failure, applying the smallest safe fix, and validating the outcome.
+  background: 'This nodejs lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
+      submit again.
+solution:
+  summary: The solution passes all hidden tests by implementing the required behavior in code.
+  files_changed: []
+  commands_run: []
+  reference_docs: nodejs-fundamentals
+guided_mode:
+  enabled: true
+  steps:
+  - step: 1
+    title: Inspect current state
+    instruction: Run a read-only diagnostic before changing anything.
+    command: check.sh
+    expected_output: Output shows the current failure mode
+    explanation: Evidence-first troubleshooting avoids guessing.
+    next_on: command_success
+  - step: 2
+    title: Apply the minimal fix
+    instruction: Make one reversible change aligned with the objectives.
+    command: '# your fix command here'
+    expected_output: State moves toward the objective
+    explanation: Small changes make rollback easy if the hypothesis was wrong.
+    next_on: command_success
+  - step: 3
+    title: Verify with the grader
+    instruction: Run the same verification the checker uses.
+    command: check.sh
+    expected_output: all hidden tests pass
+    explanation: The lab passes only when real state is healthy.
+    next_on: command_success

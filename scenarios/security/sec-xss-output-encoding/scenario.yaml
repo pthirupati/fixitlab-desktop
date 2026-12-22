@@ -1,0 +1,164 @@
+title: 'Comment widget: output-encode for the right context'
+slug: sec-xss-output-encoding
+technology: security
+category: Fix
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Comment widget: output-encode for the right context.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: A stored-XSS report shows attacker markup running in the comment widget, the profile card and the inline
+  bootstrap script. Encode each value for the context it lands in (HTML text, quoted attribute, URL, script data).
+  Stripping tags is not a fix: the grader parses the output as HTML and compares what the browser would build, and
+  legitimate punctuation such as ''<'', ''&'' and quotes must still display.
+
+
+  OBJECTIVE: Encode each value for the HTML context it lands in: element text, a quoted attribute, a URL and a JSON
+  block inside a script tag.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: The checker is a Python html.parser, not a browser: it models how a browser tokenises the markup,
+  so it catches injected elements, event handlers and dangerous URL schemes but not every browser-specific mutation-XSS
+  quirk. A Content-Security-Policy is a second layer and is practised in the CSP lab; this lab is about not producing
+  the injection in the first place. Your files run in the same sandbox as the coding labs (a container with no network
+  in production, an rlimit-bounded subprocess in development); if it is unavailable the check fails closed instead
+  of passing. Like every coding lab, the hidden cases live in the harness file inside that sandbox, so code that
+  reads its own sandbox could see them: that is cheating, and the grading here is not designed to stop it.'
+objectives:
+- HTML-encode element text and attribute values
+- Allow only safe URL schemes in links
+- Embed JSON in a script block without letting it close the element
+- Keep legitimate punctuation displaying correctly
+initial_state: 'A stored-XSS report shows attacker markup running in the comment widget, the profile card and the
+  inline bootstrap script. Encode each value for the context it lands in (HTML text, quoted attribute, URL, script
+  data). Stripping tags is not a fix: the grader parses the output as HTML and compares what the browser would build,
+  and legitimate punctuation such as ''<'', ''&'' and quotes must still display.'
+hints:
+- order: 1
+  cost: 0
+  content: The checks parse your output as HTML. Run the public tests and read which structure changed.
+- order: 2
+  cost: 10
+  content: Element text and attribute values both need html.escape(value, quote=True); a quote is what breaks out
+    of an attribute.
+- order: 3
+  cost: 25
+  content: 'Encoding does not neutralise javascript: in an href. Parse the scheme and allow only http, https, mailto
+    or none.'
+- order: 4
+  cost: 40
+  content: Browsers ignore tabs, newlines and control characters inside a scheme, so test the value after stripping
+    them.
+- order: 5
+  cost: 60
+  content: 'Inside <script>, json.dumps is not enough: replace < > & and U+2028/U+2029 with their \uXXXX escapes
+    after serialising.'
+summary: 'Encode each value for the HTML context it lands in: element text, a quoted attribute, a URL and a JSON
+  block inside a script tag.'
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- secure-coding
+- xss
+- output-encoding
+- owasp-a03
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- Context-specific output encoding
+- Why stripping tags is not a fix
+- URL scheme allow-listing and JSON in script blocks
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Comment widget: output-encode for the right context'
+  description: 'Encode each value for the HTML context it lands in: element text, a quoted attribute, a URL and
+    a JSON block inside a script tag.'
+  background: 'A stored-XSS report shows attacker markup running in the comment widget, the profile card and the
+    inline bootstrap script. Encode each value for the context it lands in (HTML text, quoted attribute, URL, script
+    data). Stripping tags is not a fix: the grader parses the output as HTML and compares what the browser would
+    build, and legitimate punctuation such as ''<'', ''&'' and quotes must still display.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Attacker input becomes markup, an event handler or a javascript: URL, or legitimate text no
+      longer displays as written.'
+solution:
+  summary: html.escape everything; allow-list URL schemes; escape <, >, & in embedded JSON.
+  files_changed: []
+  commands_run:
+  - html.escape everything; allow-list URL schemes; escape <, >, & in embedded JSON.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: 'Text and attribute values are HTML-encoded: markup in a comment or card is displayed, nev…'
+    instruction: html.escape(value, quote=True) for both element text and attribute values. Press Check this task
+      when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: 'Text and attribute values are HTML-encoded: markup in a comment or card is displayed, never
+      built'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Profile links only use safe URL schemes; normal http(s), mailto and relative links still …
+    instruction: 'Encoding does not stop javascript: URLs. Parse the scheme (urllib.parse) and allow http, https,
+      mailto or no scheme. Press Check this task when you are done; the check runs your files against the lab''s
+      hidden cases.'
+    expected_output: Profile links only use safe URL schemes; normal http(s), mailto and relative links still work
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The bootstrap JSON cannot close its script element and still round-trips exactly
+    instruction: 'json.dumps is not enough inside <script>: escape <, > and & as \u003c, \u003e, \u0026 (and U+2028/9)
+      in the JSON text. Press Check this task when you are done; the check runs your files against the lab''s hidden
+      cases.'
+    expected_output: The bootstrap JSON cannot close its script element and still round-trips exactly
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- 'The checker is a Python html.parser, not a browser: it models how a browser tokenises the markup, so it catches
+  injected elements, event handlers and dangerous URL schemes but not every browser-specific mutation-XSS quirk.'
+- A Content-Security-Policy is a second layer and is practised in the CSP lab; this lab is about not producing the
+  injection in the first place.
+- 'Your files run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded
+  subprocess in development); if it is unavailable the check fails closed instead of passing. Like every coding
+  lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox could see
+  them: that is cheating, and the grading here is not designed to stop it.'

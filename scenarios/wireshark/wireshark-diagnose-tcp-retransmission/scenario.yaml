@@ -1,0 +1,167 @@
+title: 'Failed TCP handshakes: dropped or refused?'
+slug: wireshark-diagnose-tcp-retransmission
+category: Fix
+description: 'CONTEXT: Users report two services on app-01 (10.0.0.80) are unreachable: the one on port 8080 hangs
+  and then times out, the one on port 9090 fails instantly. Both failures are in this capture. Surface them, MARK
+  the frame where a connection was refused, and work out what each failure mode means for the service.
+
+
+  ENVIRONMENT: FixitLab''s Wireshark console on a synthetic, deterministic capture: packet list, capture and display
+  filters, packet details, Follow TCP Stream, Statistics (Conversations, I/O Graph, Expert Information) and a Findings
+  panel.
+
+
+  SYMPTOM: Two services on app-01 are unreachable: one hangs, one fails instantly. Both attempts are in the capture.
+
+
+  OBJECTIVE: Distinguish a connection that is silently dropped from one that is actively refused, and mark the RST
+  that proves it.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live session state AND every finding you record
+  must match what the capture shows. A filter alone does not pass a task; a wrong conclusion fails it. The checklist
+  updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+difficulty: medium
+lab_mode: simulation
+simulation_type: wireshark
+technology: wireshark
+jira_priority: High
+time_limit: 1200
+max_score: 100
+is_free: true
+dual_terminal: false
+objectives:
+- Filter the reset and the retransmitted SYNs separately
+- Mark the RST frame
+- Count the SYN retransmissions
+- Say what silence and a RST each mean
+initial_state: 'Two services on app-01 are unreachable: one hangs, one fails instantly. Both attempts are in the
+  capture.'
+hints:
+- order: 1
+  cost: 0
+  content: A TCP connection attempt starts with a SYN; what happens next tells you who is where.
+- order: 2
+  cost: 10
+  content: TCP flags are fields (tcp.flags.reset and friends). Retransmitted SYNs carry the retransmission analysis
+    flag.
+- order: 3
+  cost: 25
+  content: Marking a packet uses the flag button beside it in the list; only evidence frames should be marked.
+- order: 4
+  cost: 40
+  content: 'Note the gaps between the SYN retransmissions: 1 s, 2 s, 4 s is the client''s back-off, and nothing
+    came back.'
+- order: 5
+  cost: 60
+  content: A host that is up and has nothing on a port answers; a firewall rule that drops, or a host that is down,
+    does not.
+summary: Distinguish a connection that is silently dropped from one that is actively refused, and mark the RST that
+  proves it.
+estimated_minutes: 20
+xp_reward: 110
+prerequisites:
+- Basic wireshark literacy
+tags:
+- fix
+- hands-on
+- wireshark
+- packet-analysis
+- tcp
+- handshake
+- rst
+linked_tutorial: wireshark-zero-hero
+what_you_will_learn:
+- Failed TCP handshakes
+- SYN retransmission back-off
+- Timeout versus reset
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab capture lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - systemctl
+  - wireshark
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Failed TCP handshakes: dropped or refused?'
+  description: Distinguish a connection that is silently dropped from one that is actively refused, and mark the
+    RST that proves it.
+  background: 'Two services on app-01 are unreachable: one hangs, one fails instantly. Both attempts are in the
+    capture.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'A task above is not complete: a filter showed unrelated frames, the RST is not marked (or unrelated
+      frames are), or a finding does not match the capture.'
+solution:
+  summary: Filter tcp.flags.reset == 1 and tcp.analysis.retransmission; mark the RST; record both streams, the RST
+    sender, the SYN retransmission count and the two causes.
+  files_changed: []
+  commands_run:
+  - Filter tcp.flags.reset == 1 and tcp.analysis.retransmission; mark the RST; record both streams, the RST sender,
+    the SYN retransmission count and the two causes.
+  reference_docs: wireshark-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: rst
+    command: '# task:rst'
+    next_on: task_check
+    title: Show the connection reset with a display filter that excludes the healthy traff…
+    instruction: TCP flags are filterable (tcp.flags.reset). Keep other streams out of the view. Press Check this
+      task when you are done; the check reads the live capture-analysis state.
+    expected_output: Show the connection reset with a display filter that excludes the healthy traffic
+  - step: 2
+    task: syn
+    command: '# task:syn'
+    next_on: task_check
+    title: Show the retransmitted SYNs of the unanswered connection, nothing else
+    instruction: tcp.analysis.retransmission is true for a retransmitted SYN; add the port or stream to keep it
+      narrow. Press Check this task when you are done; the check reads the live capture-analysis state.
+    expected_output: Show the retransmitted SYNs of the unanswered connection, nothing else
+  - step: 3
+    task: mark
+    command: '# task:mark'
+    next_on: task_check
+    title: Mark the RST frame (and only evidence frames)
+    instruction: Click the flag beside a packet, or use Mark/Unmark. Marking unrelated frames does not count. Press
+      Check this task when you are done; the check reads the live capture-analysis state.
+    expected_output: Mark the RST frame (and only evidence frames)
+  - step: 4
+    task: conclude
+    command: '# task:conclude'
+    next_on: task_check
+    title: Record both streams, the RST frame and sender, the SYN retransmission count and…
+    instruction: 'No reply at all points to the packet being dropped or the host being down. A RST is an answer:
+      someone refused. Press Check this task when you are done; the check reads the live capture-analysis state.'
+    expected_output: Record both streams, the RST frame and sender, the SYN retransmission count and what each failure
+      mode means
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+scenario_type: fix
