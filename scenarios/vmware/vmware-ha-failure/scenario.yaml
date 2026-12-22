@@ -1,0 +1,151 @@
+title: esxi-02 Failed and db-prod-01 Did Not Come Back
+slug: vmware-ha-failure
+category: Fix
+description: 'CONTEXT: The platform team runs a vSphere cluster and has raised a ticket: esxi-02 Failed and db-prod-01
+  Did Not Come Back.
+
+
+  ENVIRONMENT: FixitLab''s vCenter console (DC-Prod, Cluster-01, hosts esxi-01 and esxi-02, datastores datastore-ssd-01,
+  datastore-nfs-01 and datastore-local-esxi01; VMs web-prod-01, api-prod-01, db-prod-01, monitor-prod-01).
+
+
+  SYMPTOM: esxi-02 crashed. vSphere HA restarted monitor-prod-01 on esxi-01 but db-prod-01 stayed down. The crashed
+  host cannot be reconnected until hardware is repaired.
+
+
+  OBJECTIVE: A host crashed. HA restarted the monitor but not the database. Find why, get it running on a healthy
+  host and keep HA protecting the cluster.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live inventory and every constraint (production
+  VMs intact and running, nothing deleted or reverted that is still in use) must hold. The checklist updates as
+  you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of vCenter and ESXi, not VMware software: it was never compared with a real vCenter
+  or host, and timings are seconds, not minutes. HA admission control is modelled with memory-only arithmetic (reserve
+  the largest host or a percentage, then compare VM memory reservations); real HA also uses CPU and slot sizes.
+  DRS balance is judged on host CPU only, with a fixed 20-point tolerance; real DRS also weighs memory, affinity
+  rules and the migration threshold. HA restarts a VM when its override is fixed here; a real cluster restarts the
+  VMs it protected at the moment of the failure.'
+difficulty: hard
+lab_mode: simulation
+simulation_type: vmware
+jira_priority: Highest
+time_limit: 2100
+max_score: 100
+objectives:
+- Confirm which host failed and which VMs HA restarted
+- Find why db-prod-01 was not restarted
+- Fix the cause so HA restarts it on a healthy host
+- Confirm every production VM runs on a connected host and HA is still on
+initial_state: esxi-02 crashed. vSphere HA restarted monitor-prod-01 on esxi-01 but db-prod-01 stayed down. The
+  crashed host cannot be reconnected until hardware is repaired.
+hints:
+- order: 1
+  cost: 0
+  content: 'Open the VM list: monitor-prod-01 now runs on esxi-01, but db-prod-01 is powered off on the dead host.'
+- order: 2
+  cost: 10
+  content: HA restarts a VM only if its restart priority allows it. Powering it on by hand fails because its host
+    is dead.
+- order: 3
+  cost: 25
+  content: Open the cluster's Configure tab > vSphere Availability > VM Overrides and read each VM's restart priority.
+- order: 4
+  cost: 40
+  content: db-prod-01 is set to Disabled. Change it to Medium or High and HA restarts it on a healthy host.
+- order: 5
+  cost: 60
+  content: Do not turn HA or host monitoring off to 'fix' it. Check that all four VMs run on connected hosts.
+technology: vmware
+summary: A host crashed. HA restarted the monitor but not the database. Find why, get it running on a healthy host
+  and keep HA protecting the cluster.
+estimated_minutes: 35
+xp_reward: 300
+prerequisites:
+- Basic vmware literacy
+tags:
+- fix
+- vmware
+- ha
+- restart-priority
+- failure
+linked_tutorial: vmware-vsphere-zero-hero
+what_you_will_learn:
+- HA VM restart priority
+- Why a dead host blocks manual recovery
+- Reading what HA did after a failure
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab vSphere lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - systemctl
+  - vmware
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: esxi-02 Failed and db-prod-01 Did Not Come Back
+  description: A host crashed. HA restarted the monitor but not the database. Find why, get it running on a healthy
+    host and keep HA protecting the cluster.
+  background: esxi-02 crashed. vSphere HA restarted monitor-prod-01 on esxi-01 but db-prod-01 stayed down. The crashed
+    host cannot be reconnected until hardware is repaired.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Make HA restart db-prod-01 on a healthy host without disabling HA.
+solution:
+  summary: 'Cluster > Configure > vSphere Availability > VM Overrides: db-prod-01 restart priority Medium/High;
+    HA restarts it on esxi-01.'
+  files_changed: []
+  commands_run:
+  - 'Cluster > Configure > vSphere Availability > VM Overrides: db-prod-01 restart priority Medium/High; HA restarts
+    it on esxi-01.'
+  reference_docs: vmware-vsphere-zero-hero
+is_free: false
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: override
+    command: '# task:override'
+    next_on: task_check
+    title: db-prod-01 is allowed to be restarted by HA
+    instruction: Open the cluster's vSphere Availability settings and look at the VM overrides. Press Check this
+      task when you are done; the check reads the live inventory.
+    expected_output: db-prod-01 is allowed to be restarted by HA
+  - step: 2
+    task: db
+    command: '# task:db'
+    next_on: task_check
+    title: db-prod-01 is running on a healthy host
+    instruction: After the override is fixed, check where the VM runs. Press Check this task when you are done;
+      the check reads the live inventory.
+    expected_output: db-prod-01 is running on a healthy host
+  - step: 3
+    task: serving
+    command: '# task:serving'
+    next_on: task_check
+    title: Every production VM runs on a connected host
+    instruction: Check the whole cluster, not just the database. Press Check this task when you are done; the check
+      reads the live inventory.
+    expected_output: Every production VM runs on a connected host
+limitations:
+- 'A training model of vCenter and ESXi, not VMware software: it was never compared with a real vCenter or host,
+  and timings are seconds, not minutes.'
+- HA admission control is modelled with memory-only arithmetic (reserve the largest host or a percentage, then compare
+  VM memory reservations); real HA also uses CPU and slot sizes.
+- DRS balance is judged on host CPU only, with a fixed 20-point tolerance; real DRS also weighs memory, affinity
+  rules and the migration threshold.
+- HA restarts a VM when its override is fixed here; a real cluster restarts the VMs it protected at the moment of
+  the failure.

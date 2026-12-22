@@ -1,0 +1,196 @@
+title: datastore-nfs-01 Is Inaccessible on Both ESXi Hosts
+slug: na-vmware-nfs-datastore-denied
+technology: netapp
+category: VMware Integration
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: netapp
+infrastructure_type: docker
+time_limit: 1500
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+cross_technology: false
+vmware_link: true
+summary: Restore an NFS datastore that went inaccessible after an export-policy cleanup on the array.
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- cross-technology
+- datastore
+- export-policy
+- netapp
+- nfs
+- vmware
+- vmware-integration
+what_you_will_learn:
+- Why ESXi needs superuser access on NFS exports
+- Reading datastore health in vCenter and tracing it to the array
+- Scoping a rule to hosts instead of opening an export
+description: 'CONTEXT: Ticket VIR-3310: at 08:05 vCenter marked datastore-nfs-01 inaccessible on esxi-01 and esxi-02.
+  The datastore is an NFS export from the NetApp cluster. The storage team ran an export-policy cleanup the evening
+  before.
+
+
+  IMPACT: db-prod-01 and monitor-prod-01 live on this datastore; the database and the monitoring VMs cannot be written
+  to or restarted until it is back.
+
+
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA
+  pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data,
+  vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP
+  System Manager or the clustershell terminal (type ''help''). Nothing here touches real storage. The VMware console
+  is part of the same lab: vCenter with ESXi hosts esxi-01 and esxi-02, datastore-nfs-01 (NFS, volume vol_vmware_nfs
+  on svm-prod, reached at 10.0.10.50) and datastore-ssd-01 (VMFS on the iSCSI LUN /vol/vol_vmware_san/ds01, initiator
+  group ig_esxi). Changes on the array show in vCenter the next time it refreshes, and the other way round.
+
+
+  SYMPTOM: vCenter shows datastore-nfs-01 as inaccessible on esxi-01 and esxi-02, and db-prod-01 and monitor-prod-01
+  are flagged inaccessible. Nothing was changed in vCenter; the storage team cleaned up export policies yesterday.
+
+
+  OBJECTIVE: datastore-nfs-01 is accessible and writable on both ESXi hosts.
+
+
+  TASK: Work through the checklist in order, using ONTAP System Manager or the clustershell terminal. Press Check
+  to verify against the live cluster; each checklist item turns green on its own as the infrastructure reaches that
+  state. RULES: Change only the export policy of vol_vmware_nfs. Do not open the volume to every client and do not
+  remount the datastore from scratch. LIMITATIONS: A training model of an ONTAP cluster, System Manager and a vCenter,
+  not NetApp or VMware software. Datastore state is derived live from the training array; multipathing, VAAI, vVols,
+  NFS 4.1 trunking and routing between the ESXi and storage subnets are not modelled. ESXi VMkernel addresses (192.168.10.11
+  and .12) and iSCSI names (iqn.1998-01.com.vmware:esxi-01 and :esxi-02) are the identities the array evaluates;
+  real hosts may use several of each.'
+initial_state: vCenter shows datastore-nfs-01 as inaccessible on esxi-01 and esxi-02, and db-prod-01 and monitor-prod-01
+  are flagged inaccessible. Nothing was changed in vCenter; the storage team cleaned up export policies yesterday.
+objectives:
+- Both ESXi hosts are allowed read-write by a scoped export rule
+- ESXi can use the export as root, so the datastore is writable
+- datastore-nfs-01 is accessible on both hosts in vCenter
+hints:
+- order: 1
+  cost: 10
+  content: 'Where to look: Open the VMware console and look at datastore-nfs-01: vCenter reports the reason it is
+    inaccessible. That reason names the export policy. On the NetApp open the policy of vol_vmware_nfs and compare
+    each rule''s client match with the ESXi VMkernel addresses 192.168.10.11 and 192.168.10.12.'
+- order: 2
+  cost: 20
+  content: 'Step by step: A rule for the right clients still fails if its superuser setting is none: ESXi mounts
+    NFS as root. The rule that matches the hosts needs superuser sys as well as read-write access. Add a rule (or
+    edit the existing one) so its client match is the two ESXi addresses, with ro sys, rw sys and superuser sys.
+    Do not use 0.0.0.0/0.'
+- order: 3
+  cost: 40
+  content: 'Full solution: NetApp: export policy pol_vmware -> add a rule for 192.168.10.11 and 192.168.10.12 with
+    rw sys and superuser sys. VMware: confirm datastore-nfs-01 is accessible on both hosts. CLI: vserver export-policy
+    rule create -vserver svm-prod -policyname pol_vmware -clientmatch 192.168.10.11,192.168.10.12 -rorule sys -rwrule
+    sys -superuser sys. Then refresh vCenter.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: Both ESXi hosts are allowed read-write by a scoped export rule
+  description: Make the export policy of vol_vmware_nfs allow both ESXi VMkernel addresses read-write, without opening
+    it to everyone
+  background: Restore an NFS datastore that went inaccessible after an export-policy cleanup on the array.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Allow both ESXi hosts read-write with superuser access on vol_vmware_nfs's export policy without
+      opening it to everyone, then confirm in vCenter.
+- id: task_2
+  title: ESXi can use the export as root, so the datastore is writable
+  description: Let ESXi access the export as root (superuser) in the rule that matches it
+  background: Restore an NFS datastore that went inaccessible after an export-policy cleanup on the array.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Allow both ESXi hosts read-write with superuser access on vol_vmware_nfs's export policy without
+      opening it to everyone, then confirm in vCenter.
+- id: task_3
+  title: datastore-nfs-01 is accessible on both hosts in vCenter
+  description: Confirm in vCenter that datastore-nfs-01 is accessible on both hosts
+  background: Restore an NFS datastore that went inaccessible after an export-policy cleanup on the array.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Allow both ESXi hosts read-write with superuser access on vol_vmware_nfs's export policy without
+      opening it to everyone, then confirm in vCenter.
+solution:
+  summary: 'NetApp: export policy pol_vmware -> add a rule for 192.168.10.11 and 192.168.10.12 with rw sys and superuser
+    sys. VMware: confirm datastore-nfs-01 is accessible on both hosts.'
+  files_changed: []
+  commands_run:
+  - 'NetApp: export policy pol_vmware -> add a rule for 192.168.10.11 and 192.168.10.12 with rw sys and superuser
+    sys. VMware: confirm datastore-nfs-01 is accessible on both hosts.'
+  reference_docs: netapp-fundamentals
+consoles:
+- netapp
+- vmware
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: storage
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+- id: esxi-01
+  role: hypervisor
+  hostname: esxi-01.fixitlab.local
+  persona: vmware
+  appears_in:
+  - vmware
+  - netapp
+- id: esxi-02
+  role: hypervisor
+  hostname: esxi-02.fixitlab.local
+  persona: vmware
+  appears_in:
+  - vmware
+  - netapp
+limitations:
+- Simulation of an ONTAP cluster, System Manager and a vCenter, not NetApp or VMware software. Datastore state is
+  derived live from the simulated array; multipathing, VAAI, vVols, NFS 4.1 trunking and routing between the ESXi
+  and storage subnets are not modelled.
+- ESXi VMkernel addresses (192.168.10.11 and .12) and iSCSI names (iqn.1998-01.com.vmware:esxi-01 and :esxi-02)
+  are the identities the array evaluates; real hosts may use several of each.
+guided_mode:
+  enabled: true
+  authored: true
+  steps:
+  - step: 1
+    title: Make the export policy of vol_vmware_nfs allow both ESXi VMkernel addresses…
+    instruction: Make the export policy of vol_vmware_nfs allow both ESXi VMkernel addresses read-write, without
+      opening it to everyone. Press Check this task when you are done; the check reads the live cluster state.
+    command: '# task:grant'
+    task: grant
+    expected_output: Both ESXi hosts are allowed read-write by a scoped export rule
+    next_on: task_check
+  - step: 2
+    title: Let ESXi access the export as root (superuser) in the rule that matches it
+    instruction: Let ESXi access the export as root (superuser) in the rule that matches it. Press Check this task
+      when you are done; the check reads the live cluster state.
+    command: '# task:root'
+    task: root
+    expected_output: ESXi can use the export as root, so the datastore is writable
+    next_on: task_check
+  - step: 3
+    title: Confirm in vCenter that datastore-nfs-01 is accessible on both hosts
+    instruction: Confirm in vCenter that datastore-nfs-01 is accessible on both hosts. Press Check this task when
+      you are done; the check reads the live cluster state.
+    command: '# task:online'
+    task: online
+    expected_output: datastore-nfs-01 is accessible on both hosts in vCenter
+    next_on: task_check
+hosted_as: vmware

@@ -1,0 +1,167 @@
+title: Kubernetes Node Does Not Advertise nvidia.com/gpu
+slug: gn-k8s-gpu-not-advertised
+technology: gpu
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+time_limit: 1500
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: Kubernetes Node Does Not Advertise nvidia.com/gpu.
+
+
+  ENVIRONMENT: A GPU server you reach through the lab terminal (typed commands, real command grammar) and a Files
+  tab for its configuration files: gpu-node-07, Ubuntu 22.04, NVIDIA data-centre GPUs, Docker, containerd and a
+  single-node Kubernetes. A live checklist shows each task as the node reaches that state.
+
+
+  SYMPTOM: The cuda-test pod requests one nvidia.com/gpu and stays Pending: `kubectl describe node` shows no GPU
+  resource. The device-plugin pod in kube-system is crash-looping.
+
+
+  OBJECTIVE: Find why the NVIDIA device plugin cannot register the GPUs with the kubelet, fix containerd''s runtime,
+  and get the pending GPU pod scheduled.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live state of the node and every constraint
+  (production workloads untouched, existing settings kept, nothing hidden) must hold. The checklist updates as you
+  work and each task can be checked on its own; nothing is checked by a marker file, and one-command shortcuts that
+  skip the diagnosis fail a constraint.
+
+
+  LIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure
+  is computed by a small deterministic model from the node state, never measured; do not use these numbers to size
+  or tune real hardware. The device plugin''s container logs and the node description are modelled; pod back-off
+  is a fixed 300 s timer on the lab clock (use `sleep 300` or delete the pod). Only one node and one device-plugin
+  DaemonSet pod exist.'
+initial_state: 'The cuda-test pod requests one nvidia.com/gpu and stays Pending: `kubectl describe node` shows no
+  GPU resource. The device-plugin pod in kube-system is crash-looping.'
+objectives:
+- Compare the node's resources with the device-plugin pod's logs
+- Configure containerd to use the nvidia runtime by default and reload it
+- Restart the device plugin so the node advertises all eight GPUs
+- Confirm the pending pod is scheduled
+hints:
+- order: 1
+  cost: 0
+  content: 'Describe the node first: is nvidia.com/gpu under Capacity? Then read what the device-plugin pod says
+    before it dies.'
+- order: 2
+  cost: 10
+  content: The plugin cannot load NVML because its container was started with the plain runc runtime, which injects
+    no GPU libraries. The runtime that containerd uses by default decides this.
+- order: 3
+  cost: 25
+  content: The toolkit's helper can write the nvidia runtime into containerd's configuration and make it the default
+    for the CRI. Keep the existing runc runtime.
+- order: 4
+  cost: 40
+  content: 'containerd reads its config at start: restart it. A crash-looping pod waits out its back-off before
+    retrying; you can force the retry.'
+- order: 5
+  cost: 60
+  content: nvidia-ctk runtime configure --runtime=containerd --set-as-default; systemctl restart containerd; delete
+    the plugin pod in kube-system; then list pods again.
+summary: Find why the NVIDIA device plugin cannot register the GPUs with the kubelet, fix containerd's runtime,
+  and get the pending GPU pod scheduled.
+estimated_minutes: 25
+xp_reward: 190
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- gpu
+- nvidia
+- kubernetes
+- device-plugin
+- containerd
+linked_tutorial: gpu-nvidia-zero-hero
+what_you_will_learn:
+- How the device plugin advertises GPUs
+- Why the default runtime matters for the plugin
+- Reading Pending reasons and plugin logs
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Kubernetes Node Does Not Advertise nvidia.com/gpu
+  description: Find why the NVIDIA device plugin cannot register the GPUs with the kubelet, fix containerd's runtime,
+    and get the pending GPU pod scheduled.
+  background: 'The cuda-test pod requests one nvidia.com/gpu and stays Pending: `kubectl describe node` shows no
+    GPU resource. The device-plugin pod in kube-system is crash-looping.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: containerd still defaults to runc, the plugin is not Running, or the pod is still Pending.
+solution:
+  summary: nvidia-ctk runtime configure --runtime=containerd --set-as-default; systemctl restart containerd; kubectl
+    -n kube-system delete pod <nvidia-device-plugin pod>.
+  files_changed: []
+  commands_run:
+  - nvidia-ctk runtime configure --runtime=containerd --set-as-default; systemctl restart containerd; kubectl -n
+    kube-system delete pod <nvidia-device-plugin pod>.
+  reference_docs: gpu-fundamentals
+consoles:
+- gpu
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Compare the node's resources with the device-plugin pod's logs
+    instruction: kubectl describe node; kubectl -n kube-system get pods; kubectl -n kube-system logs <plugin pod>.
+      Press Check this task when you are done; the check reads the live state of the node.
+    expected_output: Compare the node's resources with the device-plugin pod's logs
+  - step: 2
+    task: runtime
+    command: '# task:runtime'
+    next_on: task_check
+    title: Make containerd use the nvidia runtime by default and reload it
+    instruction: nvidia-ctk runtime configure --runtime=containerd --set-as-default; systemctl restart containerd.
+      Press Check this task when you are done; the check reads the live state of the node.
+    expected_output: Make containerd use the nvidia runtime by default and reload it
+  - step: 3
+    task: advertise
+    command: '# task:advertise'
+    next_on: task_check
+    title: Get the device plugin Running so the node advertises all 8 GPUs
+    instruction: Delete the crash-looping plugin pod (or wait out its back-off). Press Check this task when you
+      are done; the check reads the live state of the node.
+    expected_output: Get the device plugin Running so the node advertises all 8 GPUs
+  - step: 4
+    task: schedule
+    command: '# task:schedule'
+    next_on: task_check
+    title: Confirm the cuda-test pod is scheduled
+    instruction: kubectl get pods; the pod starts once capacity appears. Press Check this task when you are done;
+      the check reads the live state of the node.
+    expected_output: Confirm the cuda-test pod is scheduled
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- The device plugin's container logs and the node description are modelled; pod back-off is a fixed 300 s timer
+  on the lab clock (use `sleep 300` or delete the pod).
+- Only one node and one device-plugin DaemonSet pod exist.

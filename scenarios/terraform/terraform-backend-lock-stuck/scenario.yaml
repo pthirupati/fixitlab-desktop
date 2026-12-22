@@ -1,0 +1,146 @@
+title: 'Every Plan Fails: the State Lock Is Held by a Dead CI Job'
+slug: terraform-backend-lock-stuck
+difficulty: medium
+category: Fix
+description: 'CONTEXT: The platform team has raised a ticket: Every Plan Fails: the State Lock Is Held by a Dead
+  CI Job.
+
+
+  ENVIRONMENT: FixitLab''s Terraform workspace: the HCL files of the stack in the editor, a Terraform CLI console
+  (init, validate, plan, apply, destroy, import, state, workspace, force-unlock, output), a read-only aws CLI, a
+  Runbook tab with the ticket and CI status, and a modelled AWS account.
+
+
+  SYMPTOM: Every plan fails with ''Error acquiring the state lock''. The lock was taken six hours ago by terraform-ci
+  #4412; the pipeline view shows that run failed when its runner was killed.
+
+
+  OBJECTIVE: Confirm the lock holder is dead, release exactly that lock with force-unlock, then ship the pending
+  retention change.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the real workspace (files, state, backend,
+  locks and the account) and every constraint (nothing else changed or destroyed, guard rails kept) must hold. The
+  checklist updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: a subset of the language,
+  resource types and CLI flags, and the AWS account is an in-session model.'
+initial_state: 'Every plan fails with ''Error acquiring the state lock''. The lock was taken six hours ago by terraform-ci
+  #4412; the pipeline view shows that run failed when its runner was killed.'
+objectives:
+- Read the lock ID, holder and age from the error and the lock table
+- Check the holder in the runbook before touching the lock
+- Release the stale lock with terraform force-unlock
+- Apply the pending 30-day retention change and finish with a clean plan
+lab_mode: simulation
+simulation_type: terraform
+time_limit: 1200
+max_score: 100
+is_free: false
+hints:
+- order: 1
+  cost: 0
+  content: Run terraform init, then terraform plan. The error prints a Lock Info block with an ID, the holder and
+    a timestamp.
+- order: 2
+  cost: 10
+  content: The Runbook tab shows the CI jobs; aws dynamodb scan --table-name tf-locks shows the raw lock record.
+- order: 3
+  cost: 25
+  content: force-unlock removes a lock without any check. It is only safe when you have proof the holder is gone.
+- order: 4
+  cost: 40
+  content: The command needs the exact lock ID and, because this console cannot answer a prompt, the -force flag.
+- order: 5
+  cost: 60
+  content: terraform force-unlock -force <ID from the error>, then terraform apply -auto-approve normally (do not
+    use -lock=false), then plan.
+requires_companion_hosts: false
+dual_terminal: false
+jira_priority: High
+technology: terraform
+summary: Confirm the lock holder is dead, release exactly that lock with force-unlock, then ship the pending retention
+  change.
+estimated_minutes: 20
+xp_reward: 150
+prerequisites:
+- Basic terraform literacy
+tags:
+- fix
+- hands-on
+- terraform
+- iac
+- lock
+- backend
+- s3
+linked_tutorial: terraform-iac-zero-hero
+what_you_will_learn:
+- How S3/DynamoDB locking works
+- Verifying a holder is dead before force-unlock
+- Why -lock=false is not a fix
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Terraform workspace
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - terraform
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Every Plan Fails: the State Lock Is Held by a Dead CI Job'
+  description: Confirm the lock holder is dead, release exactly that lock with force-unlock, then ship the pending
+    retention change.
+  background: 'Every plan fails with ''Error acquiring the state lock''. The lock was taken six hours ago by terraform-ci
+    #4412; the pipeline view shows that run failed when its runner was killed.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The state is still locked, the retention change is not applied, or plan is not clean.
+solution:
+  summary: terraform force-unlock -force 8f3c2a1e-5b7d-4c9a-a6e2-1d4b7f90c3aa; terraform apply -auto-approve; terraform
+    plan.
+  files_changed: []
+  commands_run:
+  - terraform force-unlock -force 8f3c2a1e-5b7d-4c9a-a6e2-1d4b7f90c3aa; terraform apply -auto-approve; terraform
+    plan.
+  reference_docs: terraform-iac-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: unlocked
+    command: '# task:unlocked'
+    next_on: task_check
+    title: The stale state lock is released (the state is not locked)
+    instruction: 'The error prints a Lock ID, who holds it and when. The runbook shows the CI job state. Only when
+      the holder is gone: terraform force-unlock -force <ID>. Press Check this task when you are done; the check
+      reads the real workspace state.'
+    expected_output: The stale state lock is released (the state is not locked)
+  - step: 2
+    task: applied
+    command: '# task:applied'
+    next_on: task_check
+    title: The pending 30-day retention change is applied through a normal locked apply
+    instruction: -lock=false would skip the lock rather than clear it; once the lock is released, plan and apply
+      as usual. Press Check this task when you are done; the check reads the real workspace state.
+    expected_output: The pending 30-day retention change is applied through a normal locked apply
+  - step: 3
+    task: converged
+    command: '# task:converged'
+    next_on: task_check
+    title: Plan is clean and the state is unlocked
+    instruction: Finish with a plan; the state must not be left locked. Press Check this task when you are done;
+      the check reads the real workspace state.
+    expected_output: Plan is clean and the state is unlocked
+limitations:
+- 'A training model of Terraform 1.7 and the AWS provider, not the real binaries: a subset of the language, resource
+  types and CLI flags, and the AWS account is an in-session model.'

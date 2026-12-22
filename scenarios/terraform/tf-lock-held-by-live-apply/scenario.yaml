@@ -1,0 +1,141 @@
+title: Plan Blocked by a Lock Held by a Running Apply
+slug: tf-lock-held-by-live-apply
+difficulty: medium
+category: Fix
+description: 'CONTEXT: The platform team has raised a ticket: Plan Blocked by a Lock Held by a Running Apply.
+
+
+  ENVIRONMENT: FixitLab''s Terraform workspace: the HCL files of the stack in the editor, a Terraform CLI console
+  (init, validate, plan, apply, destroy, import, state, workspace, force-unlock, output), a read-only aws CLI, a
+  Runbook tab with the ticket and CI status, and a modelled AWS account.
+
+
+  SYMPTOM: terraform plan fails with ''Error acquiring the state lock''. The lock is ninety seconds old and the
+  release pipeline''s apply (terraform-ci #4421) is still running.
+
+
+  OBJECTIVE: A running pipeline apply holds the lock. Wait for it instead of breaking it, then apply your own tag
+  change.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the real workspace (files, state, backend,
+  locks and the account) and every constraint (nothing else changed or destroyed, guard rails kept) must hold. The
+  checklist updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: a subset of the language,
+  resource types and CLI flags, and the AWS account is an in-session model.'
+initial_state: 'terraform plan fails with ''Error acquiring the state lock''. The lock is ninety seconds old and
+  the release pipeline''s apply (terraform-ci #4421) is still running.'
+objectives:
+- Read the lock holder and compare it with the CI pipeline status
+- Recognise that the holder is alive and must not be force-unlocked
+- Wait for the lock with -lock-timeout (or retry) until the pipeline finishes
+- Apply your Team tag and confirm both changes are in state
+lab_mode: simulation
+simulation_type: terraform
+time_limit: 1200
+max_score: 100
+is_free: false
+hints:
+- order: 1
+  cost: 0
+  content: 'Read the Lock Info and then the Runbook tab: is the holder''s job running, finished or dead?'
+- order: 2
+  cost: 10
+  content: A lock held by a live apply protects the state while it is being written. Removing it lets two writers
+    collide.
+- order: 3
+  cost: 25
+  content: 'Terraform can wait for a lock: plan and apply accept a -lock-timeout duration.'
+- order: 4
+  cost: 40
+  content: Use -lock-timeout=5m on the next plan; it waits until the pipeline releases the lock.
+- order: 5
+  cost: 60
+  content: After the lock frees up, run terraform apply -auto-approve; the CI's retention change is already in state
+    and only your tag remains.
+requires_companion_hosts: false
+dual_terminal: false
+jira_priority: High
+technology: terraform
+summary: A running pipeline apply holds the lock. Wait for it instead of breaking it, then apply your own tag change.
+estimated_minutes: 20
+xp_reward: 150
+prerequisites:
+- Basic terraform literacy
+tags:
+- fix
+- hands-on
+- terraform
+- iac
+- lock
+- backend
+- ci
+linked_tutorial: terraform-iac-zero-hero
+what_you_will_learn:
+- Telling a live lock from a stale one
+- Waiting for a lock with -lock-timeout
+- Why force-unlock and -lock=false risk state corruption
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Terraform workspace
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - terraform
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Plan Blocked by a Lock Held by a Running Apply
+  description: A running pipeline apply holds the lock. Wait for it instead of breaking it, then apply your own
+    tag change.
+  background: 'terraform plan fails with ''Error acquiring the state lock''. The lock is ninety seconds old and
+    the release pipeline''s apply (terraform-ci #4421) is still running.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The CI apply was interrupted, the lock was bypassed, the tag is not applied or plan is not clean.
+solution:
+  summary: terraform plan -lock-timeout=5m; terraform apply -auto-approve; terraform plan.
+  files_changed: []
+  commands_run:
+  - terraform plan -lock-timeout=5m; terraform apply -auto-approve; terraform plan.
+  reference_docs: terraform-iac-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: holder-finished
+    command: '# task:holder-finished'
+    next_on: task_check
+    title: 'The release pipeline''s apply (terraform-ci #4421) finishes by itself and releas…'
+    instruction: The runbook shows the job is RUNNING with a heartbeat. -lock-timeout makes Terraform wait for the
+      lock instead of failing. Press Check this task when you are done; the check reads the real workspace state.
+    expected_output: 'The release pipeline''s apply (terraform-ci #4421) finishes by itself and releases the lock'
+  - step: 2
+    task: tag-applied
+    command: '# task:tag-applied'
+    next_on: task_check
+    title: Your Team=platform tag is applied to the log group
+    instruction: After the lock is free, plan and apply your change in the normal way. Press Check this task when
+      you are done; the check reads the real workspace state.
+    expected_output: Your Team=platform tag is applied to the log group
+  - step: 3
+    task: converged
+    command: '# task:converged'
+    next_on: task_check
+    title: The CI's retention change is in state alongside your tag and plan is clean
+    instruction: Re-plan after applying; both changes should now be in state. Press Check this task when you are
+      done; the check reads the real workspace state.
+    expected_output: The CI's retention change is in state alongside your tag and plan is clean
+limitations:
+- 'A training model of Terraform 1.7 and the AWS provider, not the real binaries: a subset of the language, resource
+  types and CLI flags, and the AWS account is an in-session model.'

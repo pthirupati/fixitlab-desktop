@@ -1,0 +1,156 @@
+title: 'C: on WIN-SRV-APP01 Is Almost Full and the Security Log Stopped Logging'
+slug: win-eventlog-disk-full
+technology: windows
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: windows
+time_limit: 1500
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The data-centre operations team has raised a ticket: C: on WIN-SRV-APP01 Is Almost Full and
+  the Security Log Stopped Logging.
+
+
+  ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS) and DC02, the
+  file server FS01, the application server WIN-SRV-APP01, DHCP01, the engineering workstation WS-ENG-04 and the
+  admin workstation ADMIN-WS01.
+
+
+  SYMPTOM: C: is at 4% free. The Security log is full (event 1104) so auditing has stopped. Policy: 30 days of IIS
+  logs stay, the Security log is audit evidence and must be archived before it is trimmed, and it must not fill
+  up again.
+
+
+  OBJECTIVE: Find what fills C:, apply the 30-day IIS log retention, archive the Security log to D: before touching
+  it, and stop it from filling up again.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live server state and every constraint
+  (no collateral damage, no weakened security setting) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented
+  subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware. File sizes and free space are modelled
+  in gigabytes from the file tree; compression, VSS shadow copies and NTFS metadata are not. Event content is not
+  stored in the log file; only its size, configuration and the events you query are modelled.'
+initial_state: 'C: is at 4% free. The Security log is full (event 1104) so auditing has stopped. Policy: 30 days
+  of IIS logs stay, the Security log is audit evidence and must be archived before it is trimmed, and it must not
+  fill up again.'
+objectives:
+- 'Find what uses C: and read the event log configuration'
+- Remove IIS logs older than 30 days and keep the rest
+- 'Archive the Security log to D: and set it to overwrite or auto-backup'
+- 'Confirm at least 15% of C: is free, auditing works and IIS is running'
+hints:
+- order: 1
+  cost: 0
+  content: Check which volume is full and which files are the biggest before deleting anything.
+- order: 2
+  cost: 10
+  content: 'Two things are large: a folder of daily logs and one event log file. They have different rules.'
+- order: 3
+  cost: 25
+  content: Get-Volume, Get-ChildItem -Recurse | Sort-Object Length -Descending, and Get-WinEvent -ListLog Security
+    (or wevtutil gl Security) show it.
+- order: 4
+  cost: 40
+  content: 'Filter the IIS logs by LastWriteTime older than 30 days and remove only those. The Security log is retained
+    evidence: export it first with wevtutil epl.'
+- order: 5
+  cost: 60
+  content: wevtutil epl Security D:\Archive\Security.evtx, then wevtutil sl Security /rt:false so it overwrites
+    as needed. Clearing is only needed if it is still full.
+summary: 'Find what fills C:, apply the 30-day IIS log retention, archive the Security log to D: before touching
+  it, and stop it from filling up again.'
+estimated_minutes: 25
+xp_reward: 190
+prerequisites:
+- Basic windows literacy
+tags:
+- fix
+- hands-on
+- windows
+- powershell
+- event-log
+- disk
+- iis
+- retention
+linked_tutorial: windows-server-zero-hero
+what_you_will_learn:
+- Finding what fills a volume
+- Applying a log retention policy safely
+- Archiving then reconfiguring the Security event log
+environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS) and DC02, the
+  file server FS01, the application server WIN-SRV-APP01, DHCP01, the engineering workstation WS-ENG-04 and the
+  admin workstation ADMIN-WS01.'
+tasks:
+- id: task_1
+  title: 'C: on WIN-SRV-APP01 Is Almost Full and the Security Log Stopped Logging'
+  description: 'Find what fills C:, apply the 30-day IIS log retention, archive the Security log to D: before touching
+    it, and stop it from filling up again.'
+  background: 'C: is at 4% free. The Security log is full (event 1104) so auditing has stopped. Policy: 30 days
+    of IIS logs stay, the Security log is audit evidence and must be archived before it is trimmed, and it must
+    not fill up again.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Old IIS logs remain, recent logs were deleted, the Security log was not archived or still fills
+      up, C: is under 15% free, or audit data was discarded.'
+solution:
+  summary: Get-ChildItem the W3SVC1 folder | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-30) } | Remove-Item;
+    wevtutil epl Security D:\Archive\Security.evtx; wevtutil sl Security /rt:false.
+  files_changed: []
+  commands_run:
+  - Get-ChildItem the W3SVC1 folder | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-30) } | Remove-Item;
+    wevtutil epl Security D:\Archive\Security.evtx; wevtutil sl Security /rt:false.
+  reference_docs: windows-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: find_usage
+    command: '# task:find_usage'
+    next_on: task_check
+    title: 'Find what is using C: and check the event-log configuration'
+    instruction: Get-Volume, Get-ChildItem -Recurse | Sort-Object Length -Descending, and Get-WinEvent -ListLog
+      Security (or wevtutil gl Security). Press Check this task when you are done; the check reads the live server
+      state.
+    expected_output: 'Find what is using C: and check the event-log configuration'
+  - step: 2
+    task: iis_retention
+    command: '# task:iis_retention'
+    next_on: task_check
+    title: IIS logs older than 30 days are removed; the last 30 days are kept
+    instruction: Get-ChildItem the W3SVC1 folder, filter by LastWriteTime older than 30 days and Remove-Item only
+      those. Press Check this task when you are done; the check reads the live server state.
+    expected_output: IIS logs older than 30 days are removed; the last 30 days are kept
+  - step: 3
+    task: archive_and_fix_log
+    command: '# task:archive_and_fix_log'
+    next_on: task_check
+    title: 'The Security log is archived to D: and reconfigured so it cannot fill up again'
+    instruction: wevtutil epl Security D:\Archive\Security.evtx first, then change retention (wevtutil sl Security
+      /rt:false) and clear the log if it is still full. Press Check this task when you are done; the check reads
+      the live server state.
+    expected_output: 'The Security log is archived to D: and reconfigured so it cannot fill up again'
+  - step: 4
+    task: healthy
+    command: '# task:healthy'
+    next_on: task_check
+    title: 'C: has at least 15% free, auditing is working again and IIS is running'
+    instruction: Check Get-Volume and the log mode again. Press Check this task when you are done; the check reads
+      the live server state.
+    expected_output: 'C: has at least 15% free, auditing is working again and IIS is running'
+limitations:
+- 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
+  of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+- File sizes and free space are modelled in gigabytes from the file tree; compression, VSS shadow copies and NTFS
+  metadata are not.
+- Event content is not stored in the log file; only its size, configuration and the events you query are modelled.

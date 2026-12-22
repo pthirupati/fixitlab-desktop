@@ -1,0 +1,157 @@
+title: api Container Exits Immediately After docker run
+slug: dock-entrypoint-not-executable
+technology: docker
+category: Build
+difficulty: easy
+lab_mode: simulation
+simulation_type: docker
+time_limit: 720
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: api Container Exits Immediately After docker run.
+
+
+  ENVIRONMENT: FixitLab''s Docker host console: a single lab host with a Docker CLI terminal, the project folder
+  (Dockerfile, compose file, env files) in a file editor, and container, image, network and volume inventories.
+  All commands run in the lab environment; no real containers are started.
+
+
+  SYMPTOM: docker run -d --name api -p 8080:8080 acme/api:1.0 prints an id, but docker ps shows nothing running
+  and the API never answers. docker ps -a lists api as Created.
+
+
+  OBJECTIVE: Find out why the api container never starts, ship a fixed image and bring api up on host port 8080
+  without touching the cache container.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated container, volume or secret disturbed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours, time is a logical
+  clock and nothing was compared with a real Docker Engine.'
+initial_state: docker run -d --name api -p 8080:8080 acme/api:1.0 prints an id, but docker ps shows nothing running
+  and the API never answers. docker ps -a lists api as Created.
+objectives:
+- Read the start-up error of a container that never ran
+- Find the file-mode problem behind a shell-script ENTRYPOINT
+- Rebuild the image under a new tag and recreate the container from it
+- Verify the published port answers from the host
+hints:
+- order: 1
+  cost: 0
+  content: A container stuck in Created never launched its main process. The daemon recorded why.
+- order: 2
+  cost: 10
+  content: docker inspect prints State.Error for the container; read the last words of that message.
+- order: 3
+  cost: 25
+  content: The ENTRYPOINT is a script. Whether a script can be run depends on its permission bits, which you can
+    list in the Terminal.
+- order: 4
+  cost: 40
+  content: The file in the project folder has no execute bit, and the COPY keeps the mode it finds. Fix the mode
+    on the host or add a RUN step, then build a new tag.
+- order: 5
+  cost: 60
+  content: chmod +x start.sh, docker build -t acme/api:1.0.1 ., docker rm api, docker run -d --name api -p 8080:8080
+    acme/api:1.0.1, then curl localhost:8080/health.
+summary: Find out why the api container never starts, ship a fixed image and bring api up on host port 8080 without
+  touching the cache container.
+estimated_minutes: 12
+xp_reward: 100
+prerequisites:
+- Basic docker literacy
+tags:
+- fix
+- hands-on
+- docker
+- containers
+- entrypoint
+- permissions
+- exit-126
+linked_tutorial: docker-containers-zero-hero
+what_you_will_learn:
+- Reading State.Error and exit code 126/127 of a container
+- How COPY preserves file modes and why scripts need an exec bit
+- Recreating a container from a rebuilt image
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Docker host
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - docker
+  - docker-compose
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: api Container Exits Immediately After docker run
+  description: Find out why the api container never starts, ship a fixed image and bring api up on host port 8080
+    without touching the cache container.
+  background: docker run -d --name api -p 8080:8080 acme/api:1.0 prints an id, but docker ps shows nothing running
+    and the API never answers. docker ps -a lists api as Created.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The image still cannot start its entrypoint, api is not running from a fixed image, the port
+      does not answer, or the cache container was disturbed.
+solution:
+  summary: chmod +x start.sh; docker build -t acme/api:1.0.1 .; docker rm api; docker run -d --name api -p 8080:8080
+    acme/api:1.0.1; curl localhost:8080/health
+  files_changed: []
+  commands_run:
+  - chmod +x start.sh; docker build -t acme/api:1.0.1 .; docker rm api; docker run -d --name api -p 8080:8080 acme/api:1.0.1;
+    curl localhost:8080/health
+  reference_docs: docker-containers-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Find out why `api` never started
+    instruction: docker ps -a shows `api` in Created, not Up. docker inspect api (State.Error) or docker logs api
+      names the problem. Press Check this task when you are done; the check reads the live engine state.
+    expected_output: Find out why `api` never started
+  - step: 2
+    task: image
+    command: '# task:image'
+    next_on: task_check
+    title: Build a fixed image whose entrypoint can run
+    instruction: The ENTRYPOINT is a shell script. Check its mode with ls -l in the Terminal. Make it executable
+      (chmod +x start.sh, or RUN chmod +x in the Dockerfile) and docker build -t acme/api:1.0.1 . Press Check this
+      task when you are done; the check reads the live engine state.
+    expected_output: Build a fixed image whose entrypoint can run
+  - step: 3
+    task: container
+    command: '# task:container'
+    next_on: task_check
+    title: Run `api` from the fixed image
+    instruction: docker rm api, then docker run -d --name api -p 8080:8080 acme/api:1.0.1 Press Check this task
+      when you are done; the check reads the live engine state.
+    expected_output: Run `api` from the fixed image
+  - step: 4
+    task: serving
+    command: '# task:serving'
+    next_on: task_check
+    title: http://localhost:8080/health answers 200
+    instruction: curl http://localhost:8080/health in the Terminal. Press Check this task when you are done; the
+      check reads the live engine state.
+    expected_output: http://localhost:8080/health answers 200
+consoles:
+- docker
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours, time is a logical clock and
+  nothing was compared with a real Docker Engine.'

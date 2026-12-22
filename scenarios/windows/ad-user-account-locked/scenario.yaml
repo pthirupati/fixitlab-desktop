@@ -1,0 +1,145 @@
+title: jsmith Keeps Getting Locked Out
+slug: ad-user-account-locked
+technology: windows
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: windows
+time_limit: 1200
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The data-centre operations team has raised a ticket: jsmith Keeps Getting Locked Out.
+
+
+  ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS) and DC02, the
+  file server FS01, the application server WIN-SRV-APP01, DHCP01, the engineering workstation WS-ENG-04 and the
+  admin workstation ADMIN-WS01.
+
+
+  SYMPTOM: John Smith is locked out again; the helpdesk has unlocked him three times this morning and within minutes
+  it happens again. His password was changed two weeks ago. The domain lockout policy is 5 bad attempts.
+
+
+  OBJECTIVE: Find which computer keeps sending jsmith''s old password, stop that one source, and leave his account
+  unlocked and working.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live server state and every constraint
+  (no collateral damage, no weakened security setting) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented
+  subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware. The lockout loop is modelled as
+  one stale saved credential; replication delay between domain controllers is not modelled. Remote management of
+  WS-ENG-04 is through Invoke-Command with a script block; other remote tools are not available.'
+initial_state: John Smith is locked out again; the helpdesk has unlocked him three times this morning and within
+  minutes it happens again. His password was changed two weeks ago. The domain lockout policy is 5 bad attempts.
+objectives:
+- Find which computer is causing the lockouts using the Security log on the PDC emulator
+- Identify what on that computer still presents the old password
+- Stop only that item and unlock jsmith
+- Confirm the account stays unlocked and no policy or other account was changed
+hints:
+- order: 1
+  cost: 0
+  content: Unlocking only treats the symptom. Something keeps sending the old password; the domain controllers record
+    who asked.
+- order: 2
+  cost: 10
+  content: The PDC emulator logs every lockout. The event names the account and, importantly, the caller computer.
+- order: 3
+  cost: 25
+  content: Event 4740 in the Security log of DC01 carries 'Caller Computer Name'. Get-WinEvent with a hashtable
+    filter on LogName and Id reads it.
+- order: 4
+  cost: 40
+  content: On that workstation, scheduled tasks, services and mapped drives can hold a saved password. Run commands
+    there with Invoke-Command and a script block.
+- order: 5
+  cost: 60
+  content: Look at who each scheduled task runs as, disable or unregister the one using CORP\jsmith's saved password,
+    and only then Unlock-ADAccount. Do not lower the lockout threshold.
+summary: Find which computer keeps sending jsmith's old password, stop that one source, and leave his account unlocked
+  and working.
+estimated_minutes: 20
+xp_reward: 150
+prerequisites:
+- Basic windows literacy
+tags:
+- fix
+- hands-on
+- windows
+- powershell
+- active-directory
+- lockout
+- event-log
+linked_tutorial: windows-server-zero-hero
+what_you_will_learn:
+- Using event 4740 on the PDC emulator to find the lockout source
+- Why unlocking without removing the stale credential fails
+- Finding saved credentials in scheduled tasks and services
+environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS) and DC02, the
+  file server FS01, the application server WIN-SRV-APP01, DHCP01, the engineering workstation WS-ENG-04 and the
+  admin workstation ADMIN-WS01.'
+tasks:
+- id: task_1
+  title: jsmith Keeps Getting Locked Out
+  description: Find which computer keeps sending jsmith's old password, stop that one source, and leave his account
+    unlocked and working.
+  background: John Smith is locked out again; the helpdesk has unlocked him three times this morning and within
+    minutes it happens again. His password was changed two weeks ago. The domain lockout policy is 5 bad attempts.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The stale credential is still active, jsmith is locked out or will lock out again, or a policy
+      or another account was changed.
+solution:
+  summary: Get-WinEvent -FilterHashtable @{LogName='Security';Id=4740} shows Caller Computer Name WS-ENG-04; Invoke-Command
+    -ComputerName WS-ENG-04 -ScriptBlock { Disable-ScheduledTask -TaskName SyncReports }; Unlock-ADAccount -Identity
+    jsmith.
+  files_changed: []
+  commands_run:
+  - Get-WinEvent -FilterHashtable @{LogName='Security';Id=4740} shows Caller Computer Name WS-ENG-04; Invoke-Command
+    -ComputerName WS-ENG-04 -ScriptBlock { Disable-ScheduledTask -TaskName SyncReports }; Unlock-ADAccount -Identity
+    jsmith.
+  reference_docs: windows-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: find_source
+    command: '# task:find_source'
+    next_on: task_check
+    title: Find which computer is locking jsmith out, from the Security log on the PDC emu…
+    instruction: Query the Security log on DC01 for event 4740 (user account locked out) and read the Caller Computer
+      Name. Press Check this task when you are done; the check reads the live server state.
+    expected_output: Find which computer is locking jsmith out, from the Security log on the PDC emulator
+  - step: 2
+    task: stop_source
+    command: '# task:stop_source'
+    next_on: task_check
+    title: Stop whatever on that computer is still using jsmith's old password
+    instruction: On the caller computer, look for scheduled tasks, services or mapped drives that run as CORP\jsmith
+      with a saved password, and disable or remove that one item. Press Check this task when you are done; the check
+      reads the live server state.
+    expected_output: Stop whatever on that computer is still using jsmith's old password
+  - step: 3
+    task: account_works
+    command: '# task:account_works'
+    next_on: task_check
+    title: jsmith can sign in and the account stays unlocked
+    instruction: Unlock the account only after the source is gone, then confirm it is not locked and not disabled.
+      Press Check this task when you are done; the check reads the live server state.
+    expected_output: jsmith can sign in and the account stays unlocked
+limitations:
+- 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
+  of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+- The lockout loop is modelled as one stale saved credential; replication delay between domain controllers is not
+  modelled.
+- Remote management of WS-ENG-04 is through Invoke-Command with a script block; other remote tools are not available.

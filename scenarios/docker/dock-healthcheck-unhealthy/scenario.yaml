@@ -1,0 +1,158 @@
+title: shop Container Shows (unhealthy) Although the App Is Fine
+slug: dock-healthcheck-unhealthy
+technology: docker
+category: Build
+difficulty: hard
+lab_mode: simulation
+simulation_type: docker
+time_limit: 1320
+max_score: 100
+is_free: true
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: shop Container Shows (unhealthy) Although the App
+  Is Fine.
+
+
+  ENVIRONMENT: FixitLab''s Docker host console: a single lab host with a Docker CLI terminal, the project folder
+  (Dockerfile, compose file, env files) in a file editor, and container, image, network and volume inventories.
+  All commands run in the lab environment; no real containers are started.
+
+
+  SYMPTOM: shop is up but reported unhealthy; the image''s HEALTHCHECK runs curl -f http://localhost:8080/health.
+  Disabling the health check is not allowed.
+
+
+  OBJECTIVE: Repair a health check that fails for two independent reasons (missing tool, wrong port), ship a fixed
+  image and confirm the container turns healthy.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated container, volume or secret disturbed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours, time is a logical
+  clock and nothing was compared with a real Docker Engine.'
+initial_state: shop is up but reported unhealthy; the image's HEALTHCHECK runs curl -f http://localhost:8080/health.
+  Disabling the health check is not allowed.
+objectives:
+- Read the health-check log of a running container
+- Install the missing probe tool the right way in the image
+- Correct the probe target to the port the app listens on
+- Recreate the container and wait for healthy
+hints:
+- order: 1
+  cost: 0
+  content: docker ps only says unhealthy. The reason lives in the container's health log.
+- order: 2
+  cost: 10
+  content: docker inspect shop includes State.Health.Log with an exit code and the probe's output.
+- order: 3
+  cost: 25
+  content: Exit 127 from a probe means the program is not in the image. The slim base image has no curl, and apt
+    cannot install anything before package lists are fetched.
+- order: 4
+  cost: 40
+  content: 'After curl exists, the probe still fails: compare the port in the HEALTHCHECK with the port the application
+    listens on (EXPOSE and -p show it).'
+- order: 5
+  cost: 60
+  content: Add RUN apt-get update && apt-get install -y curl, change 8080 to 3000 in the HEALTHCHECK, docker build
+    -t acme/shop:1.4.1 ., docker rm -f shop, docker run -d --name shop -p 3000:3000 acme/shop:1.4.1, sleep 12.
+summary: Repair a health check that fails for two independent reasons (missing tool, wrong port), ship a fixed image
+  and confirm the container turns healthy.
+estimated_minutes: 22
+xp_reward: 190
+prerequisites:
+- Basic docker literacy
+tags:
+- fix
+- hands-on
+- docker
+- containers
+- healthcheck
+- dockerfile
+- apt
+- diagnosis
+linked_tutorial: docker-containers-zero-hero
+what_you_will_learn:
+- Reading health logs and exit codes 0/1/127
+- Why apt-get update must precede install in a layer
+- Health intervals and what 'starting' means
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Docker host
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - docker
+  - docker-compose
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: shop Container Shows (unhealthy) Although the App Is Fine
+  description: Repair a health check that fails for two independent reasons (missing tool, wrong port), ship a fixed
+    image and confirm the container turns healthy.
+  background: shop is up but reported unhealthy; the image's HEALTHCHECK runs curl -f http://localhost:8080/health.
+    Disabling the health check is not allowed.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: No new image has the probe tool, the check still fails on the running container, the status is
+      not healthy yet, or the check was disabled.
+solution:
+  summary: Install curl (apt-get update first), point HEALTHCHECK at :3000, rebuild acme/shop:1.4.1, recreate shop
+  files_changed: []
+  commands_run:
+  - Install curl (apt-get update first), point HEALTHCHECK at :3000, rebuild acme/shop:1.4.1, recreate shop
+  reference_docs: docker-containers-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Read the health-check log
+    instruction: 'docker inspect shop: State.Health.Log shows the exit code and output of the last probes. Press
+      Check this task when you are done; the check reads the live engine state.'
+    expected_output: Read the health-check log
+  - step: 2
+    task: tool
+    command: '# task:tool'
+    next_on: task_check
+    title: A new image has the health-check program installed
+    instruction: The log says curl is not found. Add RUN apt-get update && apt-get install -y curl to the Dockerfile
+      (apt-get update first, or the install cannot find the package), then docker build -t acme/shop:1.4.1 . Press
+      Check this task when you are done; the check reads the live engine state.
+    expected_output: A new image has the health-check program installed
+  - step: 3
+    task: probe
+    command: '# task:probe'
+    next_on: task_check
+    title: The check command succeeds against the running container
+    instruction: 'After installing curl the check still fails: the app listens on 3000, not 8080. Fix the URL in
+      the Dockerfile, rebuild, docker rm -f shop and docker run -d --name shop -p 3000:3000 acme/shop:1.4.1. Press
+      Check this task when you are done; the check reads the live engine state.'
+    expected_output: The check command succeeds against the running container
+  - step: 4
+    task: healthy
+    command: '# task:healthy'
+    next_on: task_check
+    title: '`docker ps` reports (healthy)'
+    instruction: Health is evaluated every 10 s. sleep 12, then docker ps. Press Check this task when you are done;
+      the check reads the live engine state.
+    expected_output: '`docker ps` reports (healthy)'
+consoles:
+- docker
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours, time is a logical clock and
+  nothing was compared with a real Docker Engine.'

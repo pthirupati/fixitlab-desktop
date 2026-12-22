@@ -1,0 +1,179 @@
+is_active: true
+title: Configure busy timeout
+slug: sqlite-busy-timeout
+technology: sqlite
+category: Fix
+description: 'CONTEXT: A team operating SQLite has raised a ticket for `Configure busy timeout`. A customer-facing
+  workflow is degraded and the on-call engineer (you) must diagnose and resolve it. Business impact: reduced
+  service reliability and blocked users until the underlying state is repaired.
+
+  ENVIRONMENT: You are working in FixitLab''s offline SQLite database file. The architecture is a single
+  lab-primary node exposing sqlite3 CLI, schema, WAL mode, and pragmas; treat it as the production host
+  for this incident. All tools run locally — no paid APIs or external cloud calls are required.
+
+  SYMPTOM / STARTING STATE: App crashes on database is locked.
+
+  OBJECTIVE: Understand the current failure mode affecting Configure busy timeout; Restore expected service
+  behavior with a minimal, documented change; Verify the fix holds under a realistic smoke test. Acceptance
+  criteria: the change is minimal and reversible, and success means all hidden tests pass.
+
+  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
+  already on the host. Make the smallest configuration change that moves the system toward the objective
+  (edit the relevant sqlite3 CLI, schema, WAL mode, and pragmas), changing one thing at a time. Check
+  your work continuously against the objective — success means all hidden tests pass.
+
+  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
+  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
+  once.
+
+  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
+  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
+  Never stack unverified changes.
+
+  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
+  marker files — the checker validates real system state.'
+difficulty: easy
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+jira_priority: Medium
+time_limit: 1200
+max_score: 100
+is_free: false
+dual_terminal: false
+objectives:
+- Understand the current failure mode affecting Configure busy timeout
+- Restore expected service behavior with a minimal, documented change
+- Verify the fix holds under a realistic smoke test
+initial_state: App crashes on database is locked.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT — what to observe and why:
+
+    Do not touch anything yet. First observe the symptom: configure busy timeout is not behaving as the
+    scenario objectives require. This lab is about configure busy timeout — how configure busy timeout
+    behaves in a SQLite environment. Read the objectives and the current state, and note precisely what
+    looks wrong versus healthy before you form any theory.'
+- order: 2
+  cost: 10
+  content: 'APPROACH — the troubleshooting method:
+
+    Work from evidence, not guesses. For configure busy timeout problems the reliable method is: (1) reproduce/observe
+    the failure, (2) narrow from the whole system down to the one component that owns the symptom, (3)
+    change exactly one thing, (4) re-check. Fix the underlying misconfiguration you identified (not just
+    the noisy log line), changing one thing at a time.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — the diagnostic command(s):
+
+    Open `solution.py`, read the instructions, and run the visible tests to see which assertion fails
+    first.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — isolate the subsystem:
+
+    1. From the evidence above, decide which single part of configure busy timeout is at fault.
+
+    2. Re-run the most relevant of sqlite3 CLI, schema, WAL mode, and pragmas focused on just that part
+    to confirm it.
+
+    3. State a one-line hypothesis: the smallest change that would move the state from ''configure busy
+    timeout is not behaving as the scenario objectives require'' toward ''all hidden tests pass''.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
+
+    1. Edit `solution.py` with the smallest correct change.
+
+    2. Re-run visible tests, then Check Solution (includes hidden tests).
+
+    3. Confirm every test passes.
+
+    WHY: coding labs grade against hidden test cases, not marker files.'
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'The app crashes with ''database is locked'' the instant it contends. Fix solution(conn)
+    so it returns the retry wait times in milliseconds that a busy handler should use, as a list. Start
+    at the base_ms argument and double each time (exponential backoff) for attempts entries, but never
+    exceed the cap_ms argument - once capped, stay at the cap.
+
+    Click Run to try it, then Check Solution to grade against all tests.
+
+    '
+  files:
+  - path: solution.py
+    content: "def solution(conn, base_ms, cap_ms, attempts):\n    # BUG: retries at a flat interval and\
+      \ ignores the cap entirely, which is\n    # what turns contention into a crash loop.\n    return\
+      \ [base_ms] * attempts\n"
+    readonly: false
+  visible_tests:
+  - name: backoff doubles
+    code: "import sqlite3\ndef _c():\n    return sqlite3.connect(':memory:')\nconn = _c()\nassert solution(conn,\
+      \ 10, 10000, 4) == [10,20,40,80], solution(conn, 10, 10000, 4)\n"
+  - name: cap is respected
+    code: "import sqlite3\ndef _c():\n    return sqlite3.connect(':memory:')\nconn = _c()\nassert solution(conn,\
+      \ 100, 250, 4) == [100,200,250,250], solution(conn, 100, 250, 4)\n"
+  hidden_tests:
+  - name: zero attempts returns empty
+    code: "import sqlite3\ndef _c():\n    return sqlite3.connect(':memory:')\nconn = _c()\nassert solution(conn,\
+      \ 10, 100, 0) == [], solution(conn, 10, 100, 0)\n"
+  - name: single attempt returns the base
+    code: "import sqlite3\ndef _c():\n    return sqlite3.connect(':memory:')\nconn = _c()\nassert solution(conn,\
+      \ 25, 1000, 1) == [25], solution(conn, 25, 1000, 1)\n"
+  - name: base above the cap is capped immediately
+    code: "import sqlite3\ndef _c():\n    return sqlite3.connect(':memory:')\nconn = _c()\nassert solution(conn,\
+      \ 500, 100, 3) == [100,100,100], solution(conn, 500, 100, 3)\n"
+  - name: waits never decrease
+    code: "import sqlite3\ndef _c():\n    return sqlite3.connect(':memory:')\nconn = _c()\nw = solution(conn,\
+      \ 5, 60, 6)\nassert all(b >= a for a, b in zip(w, w[1:])), w\n"
+  timeout: 8
+summary: Complete the configure busy timeout sqlite lab and verify success with the checker
+estimated_minutes: 20
+xp_reward: 100
+prerequisites:
+- Basic sqlite literacy
+tags:
+- fix
+- hands-on
+- sqlite
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Understand the current failure mode affecting Configure busy timeout
+- Restore expected service behavior with a minimal, documented change
+- Verify the fix holds under a realistic smoke test
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQLite database file
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - sqlite
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Configure busy timeout
+  description: Restore healthy behavior for Configure busy timeout by investigating the failure, applying
+    the smallest safe fix, and validating the outcome.
+  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
+      submit again.
+solution:
+  summary: The solution passes all hidden tests by implementing the required behavior in code.
+  files_changed: []
+  commands_run: []
+  reference_docs: sqlite-fundamentals

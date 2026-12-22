@@ -1,0 +1,154 @@
+title: The App Cannot Read Its Database Password From Secret Manager
+slug: gcp-secret-accessor-missing
+technology: gcp
+category: Build
+difficulty: easy
+lab_mode: simulation
+simulation_type: gcp
+infrastructure_type: docker
+time_limit: 720
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The cloud operations team has raised a ticket: The App Cannot Read Its Database Password
+  From Secret Manager.
+
+
+  ENVIRONMENT: FixitLab''s Google Cloud Console and Cloud Shell for project fixitlab-prod-247319: VPC vpc-prod with
+  subnet-us-central1, firewall rules, Compute Engine instance web01 (Debian 12, tag web), persistent disks, Cloud
+  Storage, IAM and Cloud Monitoring. Everything runs locally; no real Google Cloud account is used.
+
+
+  SYMPTOM: app-runner gets PERMISSION_DENIED reading db-password. The latest version (v2) is enabled. A second secret,
+  payments-api-key, exists and must stay unreadable to the app.
+
+
+  OBJECTIVE: Grant app-runner access to db-password only, never project-wide, and keep payments-api-key out of its
+  reach.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live project state and every constraint
+  (least privilege kept, nothing else disturbed, no resource deleted and re-created) must hold. The checklist updates
+  as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of a Google Cloud project, not the real platform: it was never compared with a live
+  project, settings apply instantly, and quotas, billing and propagation delays are not modelled.'
+initial_state: app-runner gets PERMISSION_DENIED reading db-password. The latest version (v2) is enabled. A second
+  secret, payments-api-key, exists and must stay unreadable to the app.
+objectives:
+- Reproduce the denial by accessing the secret as app-runner
+- Grant roles/secretmanager.secretAccessor on db-password only
+- Verify access works and the other secret stays closed
+hints:
+- order: 1
+  cost: 0
+  content: Use Access version in Secret Manager as app-runner and read the exact error.
+- order: 2
+  cost: 10
+  content: The secret exists and its latest version is enabled, so this is IAM.
+- order: 3
+  cost: 25
+  content: Permissions can be set on the secret itself, not only on the project.
+- order: 4
+  cost: 40
+  content: Grant roles/secretmanager.secretAccessor on db-password to the service account; a project-level grant
+    would also expose payments-api-key.
+- order: 5
+  cost: 60
+  content: gcloud secrets add-iam-policy-binding db-password --member=serviceAccount:app-runner@fixitlab-prod-247319.iam.gserviceaccount.com
+    --role=roles/secretmanager.secretAccessor, then access latest again as app-runner (--impersonate-service-account=app-runner@fixitlab-prod-247319.iam.gserviceaccount.com).
+summary: Grant app-runner access to db-password only, never project-wide, and keep payments-api-key out of its reach.
+estimated_minutes: 12
+xp_reward: 110
+prerequisites:
+- Basic Google Cloud console and gcloud familiarity
+tags:
+- fix
+- hands-on
+- gcp
+- google-cloud
+- secret-manager
+- iam
+- least-privilege
+linked_tutorial: gcp-cloud-zero-hero
+what_you_will_learn:
+- Secret-level IAM bindings
+- Least privilege versus project-wide roles
+- Verifying access as the workload identity
+environment:
+  nodes:
+  - role: primary
+    os: Debian GNU/Linux 12
+    hostname: web01
+    ip: 10.128.0.4
+    specs: e2-medium (2 vCPU / 4 GiB)
+  pre_installed:
+  - gcp-console
+  credentials:
+  - user: admin@fixitlab.io
+    password: lab123
+tasks:
+- id: task_1
+  title: The App Cannot Read Its Database Password From Secret Manager
+  description: Grant app-runner access to db-password only, never project-wide, and keep payments-api-key out of
+    its reach.
+  background: app-runner gets PERMISSION_DENIED reading db-password. The latest version (v2) is enabled. A second
+    secret, payments-api-key, exists and must stay unreadable to the app.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: app-runner still cannot read db-password, was given a project-level role, or can also read payments-api-key.
+solution:
+  summary: gcloud secrets add-iam-policy-binding db-password --member=serviceAccount:app-runner@fixitlab-prod-247319.iam.gserviceaccount.com
+    --role=roles/secretmanager.secretAccessor; gcloud secrets versions access latest --secret=db-password --impersonate-service-account=app-runner@fixitlab-prod-247319.iam.gserviceaccount.com.
+  files_changed: []
+  commands_run:
+  - gcloud secrets add-iam-policy-binding db-password --member=serviceAccount:app-runner@fixitlab-prod-247319.iam.gserviceaccount.com
+    --role=roles/secretmanager.secretAccessor; gcloud secrets versions access latest --secret=db-password --impersonate-service-account=app-runner@fixitlab-prod-247319.iam.gserviceaccount.com.
+  reference_docs: gcp-fundamentals
+consoles:
+- gcp
+- terminal
+lab_servers:
+- id: web01
+  role: primary
+  hostname: web01
+  persona: gcp
+  appears_in:
+  - gcp
+  - terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: reproduce
+    command: '# task:reproduce'
+    next_on: task_check
+    title: Access the latest version of db-password as app-runner and read the error
+    instruction: Secret Manager > db-password > Access version as (gcloud secrets versions access latest --secret=db-password
+      --impersonate-service-account=app-runner@...). Press Check this task when you are done; the check reads the
+      live project state.
+    expected_output: Access the latest version of db-password as app-runner and read the error
+  - step: 2
+    task: grant
+    command: '# task:grant'
+    next_on: task_check
+    title: Grant app-runner roles/secretmanager.secretAccessor on db-password
+    instruction: Secret Manager > db-password > Permissions > Grant access (gcloud secrets add-iam-policy-binding
+      db-password --member=... --role=roles/secretmanager.secretAccessor). Press Check this task when you are done;
+      the check reads the live project state.
+    expected_output: Grant app-runner roles/secretmanager.secretAccessor on db-password
+  - step: 3
+    task: verify
+    command: '# task:verify'
+    next_on: task_check
+    title: app-runner can now read db-password, and still cannot read payments-api-key
+    instruction: Access the secret as app-runner again. Press Check this task when you are done; the check reads
+      the live project state.
+    expected_output: app-runner can now read db-password, and still cannot read payments-api-key
+limitations:
+- 'A training model of a Google Cloud project, not the real platform: it was never compared with a live project,
+  settings apply instantly, and quotas, billing and propagation delays are not modelled.'

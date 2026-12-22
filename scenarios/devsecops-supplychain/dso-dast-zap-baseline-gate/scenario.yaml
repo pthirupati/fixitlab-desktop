@@ -1,0 +1,167 @@
+title: 'DAST gate: a ZAP baseline that blocks, and the nginx fixes behind it'
+slug: dso-dast-zap-baseline-gate
+technology: devsecops-supplychain
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: 'CONTEXT: DAST gate: a ZAP baseline that blocks, and the nginx fixes behind it.
+
+
+  ENVIRONMENT: FixitLab''s DevSecOps workbench: a small repository with a GitHub-Actions-style workflow, scanner
+  configuration and supply-chain policy files in an editor, and a console that runs the pipeline model with deterministic
+  stub scanners. Offline and synthetic: real YAML grammar, real flag semantics, nothing executed for real.
+
+
+  TICKET: The ZAP baseline job passes because it runs with -I and every alert is IGNOREd in .zap/rules.tsv, while
+  staging sends no CSP, no clickjacking protection, no nosniff, no HSTS, a version banner and a session cookie without
+  flags. Make the scan a real gate, fix staging''s nginx configuration (including the /api/ location that drops
+  inherited headers), and prove a regression added later is caught.
+
+
+  OBJECTIVE: Make the ZAP baseline scan a real gate and fix staging''s nginx headers, banner and cookie flags, including
+  the location that drops inherited headers.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: The ZAP model checks eight passive-scan alerts (CSP, anti-clickjacking, nosniff, HSTS, Server banner,
+  cookie HttpOnly/Secure/SameSite) against responses computed from your nginx configuration (add_header inheritance,
+  `always`, server_tokens, proxy_cookie_flags) for the pages listed in the lab; it does not spider or attack anything.
+  Alert ids and names are ZAP''s; the baseline exit codes (1 fail, 2 warn) and the `-c` rules file and `-I` flag
+  behave as documented. The pipeline, the scanners, the registries and every package or image are a deterministic
+  synthetic model (real YAML grammar, real flag semantics, no network, nothing executed for real); versions, CVE
+  ids and digests are invented for the lab.'
+objectives:
+- Remove -I and the IGNORE rules
+- Add CSP, nosniff and HSTS with always
+- Hide the server version and set cookie flags
+- Repeat headers in /api/ because add_header does not inherit there
+initial_state: The ZAP baseline job passes because it runs with -I and every alert is IGNOREd in .zap/rules.tsv,
+  while staging sends no CSP, no clickjacking protection, no nosniff, no HSTS, a version banner and a session cookie
+  without flags. Make the scan a real gate, fix staging's nginx configuration (including the /api/ location that
+  drops inherited headers), and prove a regression added later is caught.
+hints:
+- order: 1
+  cost: 0
+  content: Run `zap-baseline.py -t https://staging.acme.test` (without -c) to see every alert.
+- order: 2
+  cost: 10
+  content: 'The pipeline passes because of the -I flag and `IGNORE` rows in .zap/rules.tsv: set the eight ids to
+    FAIL.'
+- order: 3
+  cost: 25
+  content: 'In nginx.conf: server_tokens off; add_header Content-Security-Policy "default-src ''self''; frame-ancestors
+    ''none''" always; add_header X-Content-Type-Options "nosniff" always;'
+- order: 4
+  cost: 40
+  content: add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always; and proxy_cookie_flags
+    ~ Secure HttpOnly SameSite=Lax;
+- order: 5
+  cost: 60
+  content: 'location /api/ has its own add_header, so it drops the server-level headers: repeat the CSP, nosniff
+    and HSTS lines inside it and keep Cache-Control no-store.'
+estimated_minutes: 35
+xp_reward: 280
+summary: Make the ZAP baseline scan a real gate and fix staging's nginx headers, banner and cookie flags, including
+  the location that drops inherited headers.
+tags:
+- devsecops
+- hands-on
+- supply-chain
+- ci-cd
+- dast
+- zap
+- nginx
+what_you_will_learn:
+- DAST baseline exit codes
+- add_header inheritance
+- Rule files that silently ignore findings
+consoles:
+- secops
+dual_terminal: false
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The DAST job fails on the current nginx.conf, promote does not run, there is no -I or esc…
+    instruction: zap-baseline.py -t https://staging.acme.test -c .zap/rules.tsv; set the eight rule ids to FAIL.
+      Press Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: The DAST job fails on the current nginx.conf, promote does not run, there is no -I or escape
+      hatch, and none of the eight alerts is IGNORE or INFO
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: With no rules file at all the scan reports nothing on /, /login and /api/ (headers, banne…
+    instruction: add_header ... always at server level AND inside location /api/; server_tokens off; proxy_cookie_flags
+      ~ Secure HttpOnly SameSite=Lax; CSP with frame-ancestors 'none'. Press Check this task when you are done;
+      the check runs your files against the lab's hidden cases.
+    expected_output: With no rules file at all the scan reports nothing on /, /login and /api/ (headers, banner
+      and cookie flags fixed)
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The pipeline is green and promotes, and a new location that drops the inherited headers s…
+    instruction: 'Keep `needs: dast` on promote and keep the scan''s rules at FAIL. Press Check this task when you
+      are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: The pipeline is green and promotes, and a new location that drops the inherited headers stops
+      it
+tasks:
+- id: task_1
+  title: 'DAST gate: a ZAP baseline that blocks, and the nginx fixes behind it'
+  description: Make the ZAP baseline scan a real gate and fix staging's nginx headers, banner and cookie flags,
+    including the location that drops inherited headers.
+  background: The ZAP baseline job passes because it runs with -I and every alert is IGNOREd in .zap/rules.tsv,
+    while staging sends no CSP, no clickjacking protection, no nosniff, no HSTS, a version banner and a session
+    cookie without flags. Make the scan a real gate, fix staging's nginx configuration (including the /api/ location
+    that drops inherited headers), and prove a regression added later is caught.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The DAST job is green on an insecure site, an alert remains, or a new location that drops headers
+      is not caught.
+solution:
+  summary: zap-baseline.py -t https://staging.acme.test -c .zap/rules.tsv without -I and with FAIL rules; nginx
+    server_tokens off, CSP with frame-ancestors, X-Content-Type-Options, HSTS, proxy_cookie_flags ~ Secure HttpOnly
+    SameSite=Lax, headers repeated in location /api/.
+  files_changed: []
+  commands_run:
+  - zap-baseline.py -t https://staging.acme.test -c .zap/rules.tsv without -I and with FAIL rules; nginx server_tokens
+    off, CSP with frame-ancestors, X-Content-Type-Options, HSTS, proxy_cookie_flags ~ Secure HttpOnly SameSite=Lax,
+    headers repeated in location /api/.
+  reference_docs: devsecops-supplychain
+limitations:
+- The ZAP model checks eight passive-scan alerts (CSP, anti-clickjacking, nosniff, HSTS, Server banner, cookie HttpOnly/Secure/SameSite)
+  against responses computed from your nginx configuration (add_header inheritance, `always`, server_tokens, proxy_cookie_flags)
+  for the pages listed in the lab; it does not spider or attack anything.
+- Alert ids and names are ZAP's; the baseline exit codes (1 fail, 2 warn) and the `-c` rules file and `-I` flag
+  behave as documented.
+- The pipeline, the scanners, the registries and every package or image are a deterministic synthetic model (real
+  YAML grammar, real flag semantics, no network, nothing executed for real); versions, CVE ids and digests are invented
+  for the lab.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []

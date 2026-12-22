@@ -1,0 +1,72 @@
+# PyInstaller spec for the FixItLab local backend.
+#   cd <repo> && backend/.venv/bin/pyinstaller packaging/backend.spec --noconfirm \
+#       --distpath build/backend-dist --workpath build/pyi-work
+# Inputs expected to exist (see tools/build_all.sh):
+#   frontend/dist-desktop/        npm run build:desktop
+#   build/catalog/                tools/build_catalog_db.py   (catalog.sqlite3.gz + catalog.version)
+import os
+from PyInstaller.utils.hooks import collect_all, collect_submodules, collect_data_files
+
+ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
+BACKEND = os.path.join(ROOT, "backend")
+CATALOG = os.environ.get("FIXITLAB_CATALOG_DIR", os.path.join(ROOT, "build", "catalog"))
+
+datas, binaries, hiddenimports = [], [], []
+
+def fs_modules(pkg):
+    """Dotted names of every module under backend/<pkg>, found by walking the filesystem.
+    (collect_submodules() would IMPORT each one, which needs Django configured.)"""
+    base = os.path.join(BACKEND, pkg)
+    names = [pkg]
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = [d for d in dirnames if d not in ("__pycache__", ".venv", "tests", "node_modules")]
+        rel = os.path.relpath(dirpath, BACKEND).replace(os.sep, ".")
+        if "__init__.py" in filenames:
+            names.append(rel)
+        for f in filenames:
+            if f.endswith(".py") and f != "__init__.py" and not f.startswith("test_"):
+                names.append(rel + "." + f[:-3])
+    return names
+
+
+# Our own packages are imported dynamically (INSTALLED_APPS, urlconfs, migrations, management commands).
+for pkg in ("apps", "config", "common", "celery_app", "desktop"):
+    hiddenimports += fs_modules(pkg)
+# Non-code files that live beside our modules (seed YAML, fixtures, templates...).
+for sub in ("apps", "config", "common", "celery_app", "desktop"):
+    for dirpath, dirnames, filenames in os.walk(os.path.join(BACKEND, sub)):
+        dirnames[:] = [d for d in dirnames if d not in ("__pycache__", "tests")]
+        for f in filenames:
+            if not f.endswith((".py", ".pyc")):
+                src = os.path.join(dirpath, f)
+                datas.append((src, os.path.relpath(dirpath, BACKEND)))
+
+# Third-party packages with dynamic discovery / bundled data / templates.
+for pkg in ("rest_framework", "rest_framework_simplejwt", "drf_spectacular", "django_filters", "corsheaders",
+            "channels", "daphne", "django_celery_beat", "django_celery_results", "whitenoise", "celery",
+            "kombu", "argon2", "twisted", "django"):
+    d, b, h = collect_all(pkg)
+    datas += d; binaries += b; hiddenimports += h
+hiddenimports += ["django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
+                  "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
+                  "django.contrib.sitemaps", "rest_framework.authtoken", "rest_framework_simplejwt.token_blacklist",
+                  "django.core.cache.backends.locmem", "channels.layers", "kombu.transport.memory",
+                  "celery.fixups.django", "celery.backends.cache", "sqlite3"]
+
+datas += [
+    (os.path.join(BACKEND, "templates"), "templates"),
+    (os.path.join(ROOT, "frontend", "dist-desktop"), "dist-desktop"),
+    (os.path.join(ROOT, "scenarios"), "scenarios"),
+    (os.path.join(CATALOG, "catalog.sqlite3.gz"), "."),
+    (os.path.join(CATALOG, "catalog.version"), "."),
+]
+
+# Not needed at runtime on a laptop (optional, guarded imports) -> keeps the install small.
+excludes = ["spacy", "thinc", "sklearn", "scipy", "numpy", "pandas", "matplotlib", "googleapiclient",
+            "google", "psycopg2", "uvloop", "gunicorn", "tkinter", "IPython", "pytest", "setuptools._vendor"]
+
+a = Analysis([os.path.join(BACKEND, "desktop_entry.py")], pathex=[BACKEND], binaries=binaries, datas=datas,
+             hiddenimports=hiddenimports, excludes=excludes, noarchive=False)
+pyz = PYZ(a.pure)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="fixitlab-backend", console=True, upx=False)
+coll = COLLECT(exe, a.binaries, a.datas, name="fixitlab-backend", upx=False)

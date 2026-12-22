@@ -1,0 +1,168 @@
+title: 'web Cannot Reach api: NetworkPolicy Blocks the Traffic'
+slug: k8s-netpol-block-egress
+technology: kubernetes
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1500
+max_score: 100
+is_free: true
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: web Cannot Reach api: NetworkPolicy Blocks the Traffic.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
+  CoreDNS, an NGINX ingress controller, and the shop namespace with a toolbox pod (curl, wget, nslookup) for testing
+  from inside the cluster. kubectl and ssh <node> work in the lab terminal; YAML can be edited in the Manifest editor.
+
+
+  SYMPTOM: Since the security team added NetworkPolicies to shop, web pods cannot call api: first ''could not resolve
+  host'', then timeouts. web may talk only to cache, api and DNS; api accepts only web; db accepts only api.
+
+
+  OBJECTIVE: Repair egress and ingress policies so web can resolve DNS and call api while the default-deny design
+  stays in place.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime,
+  so what a container does when it starts is decided from a small per-image contract (listening port, health paths,
+  required environment and files, memory working set). Timings are instant; `kubectl top` and port-forward are not
+  available.'
+initial_state: 'Since the security team added NetworkPolicies to shop, web pods cannot call api: first ''could not
+  resolve host'', then timeouts. web may talk only to cache, api and DNS; api accepts only web; db accepts only
+  api.'
+objectives:
+- Find why name resolution fails from web
+- Allow DNS egress to kube-dns
+- Allow web to api on both sides (egress rule and api's ingress rule)
+- Keep db and api isolated from everything else
+hints:
+- order: 1
+  cost: 0
+  content: 'Test from the web pod, not from your terminal: kubectl exec deploy/web -- nslookup api.shop.'
+- order: 2
+  cost: 10
+  content: A timeout (not 'refused') is typical of a NetworkPolicy drop. List the policies and describe the ones
+    selecting web and api.
+- order: 3
+  cost: 25
+  content: An egress default-deny also blocks DNS. CoreDNS runs in kube-system with label k8s-app=kube-dns, port
+    53 UDP and TCP.
+- order: 4
+  cost: 40
+  content: api's ingress policy allows pods labelled app=frontend, but the web pods are labelled app=web. Both directions
+    must allow the traffic.
+- order: 5
+  cost: 60
+  content: Extend web-egress-default-deny with rules for api:8080 and kube-dns:53 (namespaceSelector on kubernetes.io/metadata.name
+    plus podSelector), keep the cache rule, and change api-allow-frontend to allow app=web. Do not add an allow-all.
+summary: Repair egress and ingress policies so web can resolve DNS and call api while the default-deny design stays
+  in place.
+estimated_minutes: 25
+xp_reward: 220
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- networkpolicy
+- dns
+- security
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- Why egress default-deny needs a DNS rule
+- Reading policy selectors from both ends of a connection
+- Testing connectivity from the right pod
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'web Cannot Reach api: NetworkPolicy Blocks the Traffic'
+  description: Repair egress and ingress policies so web can resolve DNS and call api while the default-deny design
+    stays in place.
+  background: 'Since the security team added NetworkPolicies to shop, web pods cannot call api: first ''could not
+    resolve host'', then timeouts. web may talk only to cache, api and DNS; api accepts only web; db accepts only
+    api.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: web cannot resolve DNS, cannot reach api or lost its path to cache, db became reachable from
+      web, api became reachable from any pod, a policy was deleted or an allow-all rule was added.
+solution:
+  summary: Add egress rules for kube-dns (53 UDP/TCP) and api (8080) to the web policy, keep the cache rule, allow
+    app=web in api's ingress policy; verify nslookup and curl from a web pod; confirm db and toolbox-to-api stay
+    blocked.
+  files_changed: []
+  commands_run:
+  - Add egress rules for kube-dns (53 UDP/TCP) and api (8080) to the web policy, keep the cache rule, allow app=web
+    in api's ingress policy; verify nslookup and curl from a web pod; confirm db and toolbox-to-api stay blocked.
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: dns
+    command: '# task:dns'
+    next_on: task_check
+    title: web pods can resolve cluster DNS names
+    instruction: 'kubectl exec -n shop deploy/web -- nslookup api.shop times out: the egress policy omits DNS. Add
+      an egress rule to the kube-dns pods in kube-system on port 53 (UDP and TCP). Press Check this task when you
+      are done; the check reads the live cluster state.'
+    expected_output: web pods can resolve cluster DNS names
+  - step: 2
+    task: api
+    command: '# task:api'
+    next_on: task_check
+    title: web can call http://api.shop:8080/healthz
+    instruction: 'Two policies are involved: web''s egress must allow api:8080, and api''s ingress allows pods labelled
+      app=frontend, but the web pods are labelled app=web. Press Check this task when you are done; the check reads
+      the live cluster state.'
+    expected_output: web can call http://api.shop:8080/healthz
+  - step: 3
+    task: cache
+    command: '# task:cache'
+    next_on: task_check
+    title: web still reaches cache and the whole path works together
+    instruction: 'Do not replace the existing cache rule: add to it. Press Check this task when you are done; the
+      check reads the live cluster state.'
+    expected_output: web still reaches cache and the whole path works together
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small per-image contract (listening port, health paths, required
+  environment and files, memory working set). Timings are instant; `kubectl top` and port-forward are not available.'

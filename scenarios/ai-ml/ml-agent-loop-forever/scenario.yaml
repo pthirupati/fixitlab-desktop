@@ -1,0 +1,637 @@
+title: 'An agent loop that never stops: stop condition, step budget, repeated calls'
+slug: ml-agent-loop-forever
+technology: ai-ml
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 2400
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: An agent loop that never stops: stop condition, step budget, repeated calls. A team that
+  ships ML and LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor.
+
+
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs
+  (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD
+  marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part
+  changes nothing.
+
+
+  SYMPTOM / STARTING STATE: One unanswerable question burns the whole model budget; a tool timeout takes the agent
+  down.
+
+
+  OBJECTIVE: run_agent() in solution.py drives a model that returns one action per call. The starter looks for step[''type'']
+  (the model sends step[''action'']), has no step budget and trusts every tool. Rewrite it to the contract in its
+  docstring:
+
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt
+  in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
+
+
+  VERIFY: Check Solution runs every visible and hidden test against what your code or prompt actually produces.
+  Any correct solution passes; the grader checks outputs, not wording.
+
+
+  LIMITATIONS: The models are scripted stubs that reproduce known failure patterns; a real model''s loops are less
+  regular. A real agent would also enforce wall-clock and token budgets.
+
+  '
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: One unanswerable question burns the whole model budget; a tool timeout takes the agent down. solution.py
+  is runnable; the tests fail until you fix it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT — Run it. The healthy question works, and the other two scenarios tell you how the loop fails.
+    Note which one reports a RUNAWAY and which one crashes.
+- order: 2
+  cost: 10
+  content: 'APPROACH — An agent loop has exactly four exits: the model says it is done, the budget is spent, the
+    model is going in circles, or the model''s output is unusable. Which of those exist in the starter?'
+- order: 3
+  cost: 25
+  content: WHICH TOOL — Compare the key the starter reads ('type') with the key the model actually sends ('action').
+    A stop condition that can never be true is the same as no stop condition.
+- order: 4
+  cost: 40
+  content: NARROW DOWN — Make the loop `while steps < max_steps`. Before running a tool, count how many times (tool,
+    canonical-json-args) has already been executed. Wrap the tool call in try/except and turn the exception into
+    an observation string.
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — Order inside one iteration: call the model, steps += 1, handle final, validate kind,
+    compute the call key, stuck check (executed >= 2), unknown tool check, run in try/except, record history and
+    calls.'
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: "run_agent() in solution.py drives a model that returns one action per call. The starter looks for\
+    \ step['type'] (the model sends step['action']), has no step budget and trusts every tool. Rewrite it to the\
+    \ contract in its docstring:\n  stop on {action: final};  stop at max_steps;  stop with 'stuck' when the model\
+    \ asks for a call that has already been executed twice (a retry is allowed, a third identical call is not);\
+    \  turn tool exceptions and unknown tool names into 'error: ...' observations and carry on;  'invalid_action'\
+    \ for anything else.\nA guard raises Runaway if your loop asks the model for more than 40 steps, so a loop that\
+    \ never ends fails fast. Run shows three scenarios; Check Solution runs ten.\nClick Run to try it, then Check\
+    \ Solution to grade.\n"
+  files:
+  - path: solution.py
+    content: "\"\"\"The support agent burns 40 model calls on a question it can never answer. Fix the loop.\n\n\
+      The model (a stub, see the lab world) returns one action per call:\n  {\"action\": \"tool\", \"tool\": <name>,\
+      \ \"args\": {...}}   or   {\"action\": \"final\", \"answer\": <text>}\n\"\"\"\nimport json\n\n\ndef run_agent(task,\
+      \ policy, tools, max_steps=8):\n    \"\"\"Drive `policy(task, history)` until it finishes. `tools` maps a\
+      \ name to a function that takes the args dict.\n\n    Return {\"status\", \"answer\", \"steps\", \"calls\"\
+      } where steps = number of times the model was called and\n    calls = [(tool, args, observation), ...] in\
+      \ order.\n\n    status:\n      \"done\"           the model returned a final action (answer = its answer)\n\
+      \      \"max_steps\"      the model was called max_steps times without finishing (answer None)\n      \"stuck\"\
+      \          the model asked for a tool call that was ALREADY EXECUTED TWICE (same tool, same args): do not\
+      \ run\n                       it a third time, stop (answer None)\n      \"invalid_action\" the model returned\
+      \ an action that is neither \"tool\" nor \"final\" (answer None)\n    A tool that raises -> the observation\
+      \ is \"error: <ExceptionType>: <message>\" and the loop goes on.\n    An unknown tool name -> the observation\
+      \ is \"error: unknown tool '<name>'\" (nothing is run) and the loop goes on.\n    The history given to the\
+      \ model is a list of {\"tool\", \"args\", \"observation\"} dicts, one per tool call so far.\n    \"\"\"\n\
+      \    history = []\n    steps = 0\n    while True:\n        step = policy(task, list(history))\n        steps\
+      \ += 1\n        if step.get(\"type\") == \"final\":\n            return {\"status\": \"done\", \"answer\"\
+      : step.get(\"answer\"), \"steps\": steps, \"calls\": []}\n        observation = tools[step[\"tool\"]](step[\"\
+      args\"])\n        history.append({\"tool\": step[\"tool\"], \"args\": step[\"args\"], \"observation\": observation})\n\
+      \n\n# ==========================================================================\n# LAB WORLD - deterministic\
+      \ stub (reference copy; the grader uses its own pristine copy)\n# ==========================================================================\n\
+      import json\n\n\nclass Runaway(Exception):\n    \"\"\"Raised by the guard when an agent keeps asking the model\
+      \ for more steps than any sane loop would.\"\"\"\n\n\ndef guarded(policy, limit=40):\n    \"\"\"Wrap a policy\
+      \ so that a loop that never terminates fails fast instead of hanging the lab.\"\"\"\n    state = {\"n\": 0}\n\
+      \n    def wrapper(task, history):\n        state[\"n\"] += 1\n        if state[\"n\"] > limit:\n         \
+      \   raise Runaway(\"the loop asked the model for step %d; it is not stopping\" % state[\"n\"])\n        return\
+      \ policy(task, history)\n    wrapper.count = lambda: state[\"n\"]\n    return wrapper\n\n\n# --- stub models:\
+      \ each is a deterministic function (task, history) -> action ------------------------------------\n# An action\
+      \ is {\"action\": \"tool\", \"tool\": name, \"args\": {...}} or {\"action\": \"final\", \"answer\": text}.\n\
+      # history is the list of {\"tool\", \"args\", \"observation\"} for every tool call made so far.\n\ndef happy_policy(task,\
+      \ history):\n    if not history:\n        return {\"action\": \"tool\", \"tool\": \"search\", \"args\": {\"\
+      q\": task}}\n    return {\"action\": \"final\", \"answer\": \"found: \" + history[-1][\"observation\"]}\n\n\
+      \ndef never_final_policy(task, history):\n    return {\"action\": \"tool\", \"tool\": \"search\", \"args\"\
+      : {\"q\": \"%s #%d\" % (task, len(history))}}\n\n\ndef stuck_policy(task, history):\n    # the document is\
+      \ not in the index, the model does not learn from the empty observation and retries forever\n    return {\"\
+      action\": \"tool\", \"tool\": \"search\", \"args\": {\"q\": task}}\n\n\ndef recovering_policy(task, history):\n\
+      \    if not history:\n        return {\"action\": \"tool\", \"tool\": \"flaky_search\", \"args\": {\"q\":\
+      \ task}}\n    if history[-1][\"observation\"].startswith(\"error:\"):\n        return {\"action\": \"tool\"\
+      , \"tool\": \"search\", \"args\": {\"q\": task}}\n    return {\"action\": \"final\", \"answer\": \"recovered:\
+      \ \" + history[-1][\"observation\"]}\n\n\ndef unknown_tool_policy(task, history):\n    if not history:\n \
+      \       return {\"action\": \"tool\", \"tool\": \"teleport\", \"args\": {}}\n    return {\"action\": \"final\"\
+      , \"answer\": \"gave up after: \" + history[-1][\"observation\"]}\n\n\ndef invalid_policy(task, history):\n\
+      \    return {\"action\": \"think harder\"}\n\n\ndef make_tools():\n    calls = []\n\n    def search(q):\n\
+      \        calls.append((\"search\", q))\n        return \"no results\" if q == \"quarterly revenue of Atlantis\"\
+      \ else \"3 results for \" + q\n\n    def flaky_search(q):\n        calls.append((\"flaky_search\", q))\n \
+      \       raise TimeoutError(\"upstream timed out\")\n\n    return {\"search\": lambda args: search(**args),\
+      \ \"flaky_search\": lambda args: flaky_search(**args)}, calls\n\n\nif __name__ == \"__main__\":\n    for label,\
+      \ policy, task in ((\"answerable question\", happy_policy, \"capital of France\"),\n                     \
+      \           (\"document that does not exist\", stuck_policy, \"quarterly revenue of Atlantis\"),\n       \
+      \                         (\"model that never finishes\", never_final_policy, \"tell me everything\")):\n\
+      \        tools, calls = make_tools()\n        model = guarded(policy)\n        try:\n            out = run_agent(task,\
+      \ model, tools)\n            print(\"%-30s status=%-8s steps=%d tool executions=%d\" % (label, out[\"status\"\
+      ], out[\"steps\"], len(calls)))\n        except Runaway as exc:\n            print(\"%-30s RUNAWAY: %s\" %\
+      \ (label, exc))\n        except Exception as exc:\n            print(\"%-30s crashed: %s: %s\" % (label, type(exc).__name__,\
+      \ exc))\n"
+    readonly: false
+  visible_tests:
+  - name: an answerable question finishes in two model calls
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import json\n\n\nclass Runaway(Exception):\n    """Raised by the guard when an agent keeps asking the
+      model for more steps than any sane loop would."""\n\n\ndef guarded(policy, limit=40):\n    """Wrap a policy
+      so that a loop that never terminates fails fast instead of hanging the lab."""\n    state = {"n": 0}\n\n    def
+      wrapper(task, history):\n        state["n"] += 1\n        if state["n"] > limit:\n            raise Runaway("the
+      loop asked the model for step %d; it is not stopping" % state["n"])\n        return policy(task, history)\n    wrapper.count
+      = lambda: state["n"]\n    return wrapper\n\n\n# --- stub models: each is a deterministic function (task, history)
+      -> action ------------------------------------\n# An action is {"action": "tool", "tool": name, "args": {...}}
+      or {"action": "final", "answer": text}.\n# history is the list of {"tool", "args", "observation"} for every
+      tool call made so far.\n\ndef happy_policy(task, history):\n    if not history:\n        return {"action":
+      "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "found: " + history[-1]["observation"]}\n\n\ndef
+      never_final_policy(task, history):\n    return {"action": "tool", "tool": "search", "args": {"q": "%s #%d"
+      % (task, len(history))}}\n\n\ndef stuck_policy(task, history):\n    # the document is not in the index, the
+      model does not learn from the empty observation and retries forever\n    return {"action": "tool", "tool":
+      "search", "args": {"q": task}}\n\n\ndef recovering_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "flaky_search", "args": {"q": task}}\n    if history[-1]["observation"].startswith("error:"):\n        return
+      {"action": "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "recovered:
+      " + history[-1]["observation"]}\n\n\ndef unknown_tool_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "teleport", "args": {}}\n    return {"action": "final", "answer": "gave up after:
+      " + history[-1]["observation"]}\n\n\ndef invalid_policy(task, history):\n    return {"action": "think harder"}\n\n\ndef
+      make_tools():\n    calls = []\n\n    def search(q):\n        calls.append(("search", q))\n        return "no
+      results" if q == "quarterly revenue of Atlantis" else "3 results for " + q\n\n    def flaky_search(q):\n        calls.append(("flaky_search",
+      q))\n        raise TimeoutError("upstream timed out")\n\n    return {"search": lambda args: search(**args),
+      "flaky_search": lambda args: flaky_search(**args)}, calls\n'', W.__dict__)
+
+      tools, calls = W.make_tools()
+
+      out = run_agent("capital of France", W.guarded(W.happy_policy), tools)
+
+      assert out["status"] == "done" and out["answer"] == "found: 3 results for capital of France", out
+
+      assert out["steps"] == 2 and len(out["calls"]) == 1, out
+
+      '
+  - name: a model that never finishes is cut off at max_steps
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import json\n\n\nclass Runaway(Exception):\n    """Raised by the guard when an agent keeps asking the
+      model for more steps than any sane loop would."""\n\n\ndef guarded(policy, limit=40):\n    """Wrap a policy
+      so that a loop that never terminates fails fast instead of hanging the lab."""\n    state = {"n": 0}\n\n    def
+      wrapper(task, history):\n        state["n"] += 1\n        if state["n"] > limit:\n            raise Runaway("the
+      loop asked the model for step %d; it is not stopping" % state["n"])\n        return policy(task, history)\n    wrapper.count
+      = lambda: state["n"]\n    return wrapper\n\n\n# --- stub models: each is a deterministic function (task, history)
+      -> action ------------------------------------\n# An action is {"action": "tool", "tool": name, "args": {...}}
+      or {"action": "final", "answer": text}.\n# history is the list of {"tool", "args", "observation"} for every
+      tool call made so far.\n\ndef happy_policy(task, history):\n    if not history:\n        return {"action":
+      "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "found: " + history[-1]["observation"]}\n\n\ndef
+      never_final_policy(task, history):\n    return {"action": "tool", "tool": "search", "args": {"q": "%s #%d"
+      % (task, len(history))}}\n\n\ndef stuck_policy(task, history):\n    # the document is not in the index, the
+      model does not learn from the empty observation and retries forever\n    return {"action": "tool", "tool":
+      "search", "args": {"q": task}}\n\n\ndef recovering_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "flaky_search", "args": {"q": task}}\n    if history[-1]["observation"].startswith("error:"):\n        return
+      {"action": "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "recovered:
+      " + history[-1]["observation"]}\n\n\ndef unknown_tool_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "teleport", "args": {}}\n    return {"action": "final", "answer": "gave up after:
+      " + history[-1]["observation"]}\n\n\ndef invalid_policy(task, history):\n    return {"action": "think harder"}\n\n\ndef
+      make_tools():\n    calls = []\n\n    def search(q):\n        calls.append(("search", q))\n        return "no
+      results" if q == "quarterly revenue of Atlantis" else "3 results for " + q\n\n    def flaky_search(q):\n        calls.append(("flaky_search",
+      q))\n        raise TimeoutError("upstream timed out")\n\n    return {"search": lambda args: search(**args),
+      "flaky_search": lambda args: flaky_search(**args)}, calls\n'', W.__dict__)
+
+      tools, calls = W.make_tools()
+
+      out = run_agent("anything", W.guarded(W.never_final_policy), tools, max_steps=5)
+
+      assert out["status"] == "max_steps" and out["steps"] == 5 and out["answer"] is None, out
+
+      '
+  hidden_tests:
+  - name: the default step budget is 8
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import json\n\n\nclass Runaway(Exception):\n    """Raised by the guard when an agent keeps asking the
+      model for more steps than any sane loop would."""\n\n\ndef guarded(policy, limit=40):\n    """Wrap a policy
+      so that a loop that never terminates fails fast instead of hanging the lab."""\n    state = {"n": 0}\n\n    def
+      wrapper(task, history):\n        state["n"] += 1\n        if state["n"] > limit:\n            raise Runaway("the
+      loop asked the model for step %d; it is not stopping" % state["n"])\n        return policy(task, history)\n    wrapper.count
+      = lambda: state["n"]\n    return wrapper\n\n\n# --- stub models: each is a deterministic function (task, history)
+      -> action ------------------------------------\n# An action is {"action": "tool", "tool": name, "args": {...}}
+      or {"action": "final", "answer": text}.\n# history is the list of {"tool", "args", "observation"} for every
+      tool call made so far.\n\ndef happy_policy(task, history):\n    if not history:\n        return {"action":
+      "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "found: " + history[-1]["observation"]}\n\n\ndef
+      never_final_policy(task, history):\n    return {"action": "tool", "tool": "search", "args": {"q": "%s #%d"
+      % (task, len(history))}}\n\n\ndef stuck_policy(task, history):\n    # the document is not in the index, the
+      model does not learn from the empty observation and retries forever\n    return {"action": "tool", "tool":
+      "search", "args": {"q": task}}\n\n\ndef recovering_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "flaky_search", "args": {"q": task}}\n    if history[-1]["observation"].startswith("error:"):\n        return
+      {"action": "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "recovered:
+      " + history[-1]["observation"]}\n\n\ndef unknown_tool_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "teleport", "args": {}}\n    return {"action": "final", "answer": "gave up after:
+      " + history[-1]["observation"]}\n\n\ndef invalid_policy(task, history):\n    return {"action": "think harder"}\n\n\ndef
+      make_tools():\n    calls = []\n\n    def search(q):\n        calls.append(("search", q))\n        return "no
+      results" if q == "quarterly revenue of Atlantis" else "3 results for " + q\n\n    def flaky_search(q):\n        calls.append(("flaky_search",
+      q))\n        raise TimeoutError("upstream timed out")\n\n    return {"search": lambda args: search(**args),
+      "flaky_search": lambda args: flaky_search(**args)}, calls\n\n'', W.__dict__)
+
+      tools, calls = W.make_tools()
+
+      model = W.guarded(W.never_final_policy)
+
+      out = run_agent("anything", model, tools)
+
+      assert out["status"] == "max_steps" and out["steps"] == 8 and model.count() == 8, (out["steps"], model.count())
+
+      '
+  - name: a repeated failing call is retried once, then the loop stops as stuck
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import json\n\n\nclass Runaway(Exception):\n    """Raised by the guard when an agent keeps asking the
+      model for more steps than any sane loop would."""\n\n\ndef guarded(policy, limit=40):\n    """Wrap a policy
+      so that a loop that never terminates fails fast instead of hanging the lab."""\n    state = {"n": 0}\n\n    def
+      wrapper(task, history):\n        state["n"] += 1\n        if state["n"] > limit:\n            raise Runaway("the
+      loop asked the model for step %d; it is not stopping" % state["n"])\n        return policy(task, history)\n    wrapper.count
+      = lambda: state["n"]\n    return wrapper\n\n\n# --- stub models: each is a deterministic function (task, history)
+      -> action ------------------------------------\n# An action is {"action": "tool", "tool": name, "args": {...}}
+      or {"action": "final", "answer": text}.\n# history is the list of {"tool", "args", "observation"} for every
+      tool call made so far.\n\ndef happy_policy(task, history):\n    if not history:\n        return {"action":
+      "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "found: " + history[-1]["observation"]}\n\n\ndef
+      never_final_policy(task, history):\n    return {"action": "tool", "tool": "search", "args": {"q": "%s #%d"
+      % (task, len(history))}}\n\n\ndef stuck_policy(task, history):\n    # the document is not in the index, the
+      model does not learn from the empty observation and retries forever\n    return {"action": "tool", "tool":
+      "search", "args": {"q": task}}\n\n\ndef recovering_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "flaky_search", "args": {"q": task}}\n    if history[-1]["observation"].startswith("error:"):\n        return
+      {"action": "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "recovered:
+      " + history[-1]["observation"]}\n\n\ndef unknown_tool_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "teleport", "args": {}}\n    return {"action": "final", "answer": "gave up after:
+      " + history[-1]["observation"]}\n\n\ndef invalid_policy(task, history):\n    return {"action": "think harder"}\n\n\ndef
+      make_tools():\n    calls = []\n\n    def search(q):\n        calls.append(("search", q))\n        return "no
+      results" if q == "quarterly revenue of Atlantis" else "3 results for " + q\n\n    def flaky_search(q):\n        calls.append(("flaky_search",
+      q))\n        raise TimeoutError("upstream timed out")\n\n    return {"search": lambda args: search(**args),
+      "flaky_search": lambda args: flaky_search(**args)}, calls\n\n'', W.__dict__)
+
+      tools, calls = W.make_tools()
+
+      model = W.guarded(W.stuck_policy)
+
+      out = run_agent("quarterly revenue of Atlantis", model, tools, max_steps=10)
+
+      assert out["status"] == "stuck" and out["answer"] is None, out
+
+      assert len(calls) == 2, "the identical call was executed %d times" % len(calls)
+
+      assert out["steps"] == 3, out["steps"]
+
+      '
+  - name: a tool exception becomes an observation and the model can recover
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import json\n\n\nclass Runaway(Exception):\n    """Raised by the guard when an agent keeps asking the
+      model for more steps than any sane loop would."""\n\n\ndef guarded(policy, limit=40):\n    """Wrap a policy
+      so that a loop that never terminates fails fast instead of hanging the lab."""\n    state = {"n": 0}\n\n    def
+      wrapper(task, history):\n        state["n"] += 1\n        if state["n"] > limit:\n            raise Runaway("the
+      loop asked the model for step %d; it is not stopping" % state["n"])\n        return policy(task, history)\n    wrapper.count
+      = lambda: state["n"]\n    return wrapper\n\n\n# --- stub models: each is a deterministic function (task, history)
+      -> action ------------------------------------\n# An action is {"action": "tool", "tool": name, "args": {...}}
+      or {"action": "final", "answer": text}.\n# history is the list of {"tool", "args", "observation"} for every
+      tool call made so far.\n\ndef happy_policy(task, history):\n    if not history:\n        return {"action":
+      "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "found: " + history[-1]["observation"]}\n\n\ndef
+      never_final_policy(task, history):\n    return {"action": "tool", "tool": "search", "args": {"q": "%s #%d"
+      % (task, len(history))}}\n\n\ndef stuck_policy(task, history):\n    # the document is not in the index, the
+      model does not learn from the empty observation and retries forever\n    return {"action": "tool", "tool":
+      "search", "args": {"q": task}}\n\n\ndef recovering_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "flaky_search", "args": {"q": task}}\n    if history[-1]["observation"].startswith("error:"):\n        return
+      {"action": "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "recovered:
+      " + history[-1]["observation"]}\n\n\ndef unknown_tool_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "teleport", "args": {}}\n    return {"action": "final", "answer": "gave up after:
+      " + history[-1]["observation"]}\n\n\ndef invalid_policy(task, history):\n    return {"action": "think harder"}\n\n\ndef
+      make_tools():\n    calls = []\n\n    def search(q):\n        calls.append(("search", q))\n        return "no
+      results" if q == "quarterly revenue of Atlantis" else "3 results for " + q\n\n    def flaky_search(q):\n        calls.append(("flaky_search",
+      q))\n        raise TimeoutError("upstream timed out")\n\n    return {"search": lambda args: search(**args),
+      "flaky_search": lambda args: flaky_search(**args)}, calls\n\n'', W.__dict__)
+
+      tools, calls = W.make_tools()
+
+      out = run_agent("capital of France", W.guarded(W.recovering_policy), tools)
+
+      assert out["status"] == "done", out
+
+      assert out["calls"][0][2] == "error: TimeoutError: upstream timed out", out["calls"][0]
+
+      assert out["answer"] == "recovered: 3 results for capital of France", out["answer"]
+
+      '
+  - name: an unknown tool is reported to the model, not executed and not fatal
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import json\n\n\nclass Runaway(Exception):\n    """Raised by the guard when an agent keeps asking the
+      model for more steps than any sane loop would."""\n\n\ndef guarded(policy, limit=40):\n    """Wrap a policy
+      so that a loop that never terminates fails fast instead of hanging the lab."""\n    state = {"n": 0}\n\n    def
+      wrapper(task, history):\n        state["n"] += 1\n        if state["n"] > limit:\n            raise Runaway("the
+      loop asked the model for step %d; it is not stopping" % state["n"])\n        return policy(task, history)\n    wrapper.count
+      = lambda: state["n"]\n    return wrapper\n\n\n# --- stub models: each is a deterministic function (task, history)
+      -> action ------------------------------------\n# An action is {"action": "tool", "tool": name, "args": {...}}
+      or {"action": "final", "answer": text}.\n# history is the list of {"tool", "args", "observation"} for every
+      tool call made so far.\n\ndef happy_policy(task, history):\n    if not history:\n        return {"action":
+      "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "found: " + history[-1]["observation"]}\n\n\ndef
+      never_final_policy(task, history):\n    return {"action": "tool", "tool": "search", "args": {"q": "%s #%d"
+      % (task, len(history))}}\n\n\ndef stuck_policy(task, history):\n    # the document is not in the index, the
+      model does not learn from the empty observation and retries forever\n    return {"action": "tool", "tool":
+      "search", "args": {"q": task}}\n\n\ndef recovering_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "flaky_search", "args": {"q": task}}\n    if history[-1]["observation"].startswith("error:"):\n        return
+      {"action": "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "recovered:
+      " + history[-1]["observation"]}\n\n\ndef unknown_tool_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "teleport", "args": {}}\n    return {"action": "final", "answer": "gave up after:
+      " + history[-1]["observation"]}\n\n\ndef invalid_policy(task, history):\n    return {"action": "think harder"}\n\n\ndef
+      make_tools():\n    calls = []\n\n    def search(q):\n        calls.append(("search", q))\n        return "no
+      results" if q == "quarterly revenue of Atlantis" else "3 results for " + q\n\n    def flaky_search(q):\n        calls.append(("flaky_search",
+      q))\n        raise TimeoutError("upstream timed out")\n\n    return {"search": lambda args: search(**args),
+      "flaky_search": lambda args: flaky_search(**args)}, calls\n\n'', W.__dict__)
+
+      tools, calls = W.make_tools()
+
+      out = run_agent("beam me up", W.guarded(W.unknown_tool_policy), tools)
+
+      assert out["status"] == "done", out
+
+      assert out["calls"][0][2] == "error: unknown tool ''teleport''", out["calls"]
+
+      assert out["answer"] == "gave up after: error: unknown tool ''teleport''"
+
+      assert calls == []
+
+      '
+  - name: an action that is neither tool nor final is rejected
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import json\n\n\nclass Runaway(Exception):\n    """Raised by the guard when an agent keeps asking the
+      model for more steps than any sane loop would."""\n\n\ndef guarded(policy, limit=40):\n    """Wrap a policy
+      so that a loop that never terminates fails fast instead of hanging the lab."""\n    state = {"n": 0}\n\n    def
+      wrapper(task, history):\n        state["n"] += 1\n        if state["n"] > limit:\n            raise Runaway("the
+      loop asked the model for step %d; it is not stopping" % state["n"])\n        return policy(task, history)\n    wrapper.count
+      = lambda: state["n"]\n    return wrapper\n\n\n# --- stub models: each is a deterministic function (task, history)
+      -> action ------------------------------------\n# An action is {"action": "tool", "tool": name, "args": {...}}
+      or {"action": "final", "answer": text}.\n# history is the list of {"tool", "args", "observation"} for every
+      tool call made so far.\n\ndef happy_policy(task, history):\n    if not history:\n        return {"action":
+      "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "found: " + history[-1]["observation"]}\n\n\ndef
+      never_final_policy(task, history):\n    return {"action": "tool", "tool": "search", "args": {"q": "%s #%d"
+      % (task, len(history))}}\n\n\ndef stuck_policy(task, history):\n    # the document is not in the index, the
+      model does not learn from the empty observation and retries forever\n    return {"action": "tool", "tool":
+      "search", "args": {"q": task}}\n\n\ndef recovering_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "flaky_search", "args": {"q": task}}\n    if history[-1]["observation"].startswith("error:"):\n        return
+      {"action": "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "recovered:
+      " + history[-1]["observation"]}\n\n\ndef unknown_tool_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "teleport", "args": {}}\n    return {"action": "final", "answer": "gave up after:
+      " + history[-1]["observation"]}\n\n\ndef invalid_policy(task, history):\n    return {"action": "think harder"}\n\n\ndef
+      make_tools():\n    calls = []\n\n    def search(q):\n        calls.append(("search", q))\n        return "no
+      results" if q == "quarterly revenue of Atlantis" else "3 results for " + q\n\n    def flaky_search(q):\n        calls.append(("flaky_search",
+      q))\n        raise TimeoutError("upstream timed out")\n\n    return {"search": lambda args: search(**args),
+      "flaky_search": lambda args: flaky_search(**args)}, calls\n\n'', W.__dict__)
+
+      tools, calls = W.make_tools()
+
+      out = run_agent("x", W.guarded(W.invalid_policy), tools)
+
+      assert out["status"] == "invalid_action" and out["steps"] == 1 and out["answer"] is None, out
+
+      '
+  - name: the model sees the history so far, and cannot corrupt the loop's own copy
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('import json\\n\\n\\nclass Runaway(Exception):\\\
+      n    \"\"\"Raised by the guard when an agent keeps asking the model for more steps than any sane loop would.\"\
+      \"\"\\n\\n\\ndef guarded(policy, limit=40):\\n    \"\"\"Wrap a policy so that a loop that never terminates\
+      \ fails fast instead of hanging the lab.\"\"\"\\n    state = {\"n\": 0}\\n\\n    def wrapper(task, history):\\\
+      n        state[\"n\"] += 1\\n        if state[\"n\"] > limit:\\n            raise Runaway(\"the loop asked\
+      \ the model for step %d; it is not stopping\" % state[\"n\"])\\n        return policy(task, history)\\n  \
+      \  wrapper.count = lambda: state[\"n\"]\\n    return wrapper\\n\\n\\n# --- stub models: each is a deterministic\
+      \ function (task, history) -> action ------------------------------------\\n# An action is {\"action\": \"\
+      tool\", \"tool\": name, \"args\": {...}} or {\"action\": \"final\", \"answer\": text}.\\n# history is the\
+      \ list of {\"tool\", \"args\", \"observation\"} for every tool call made so far.\\n\\ndef happy_policy(task,\
+      \ history):\\n    if not history:\\n        return {\"action\": \"tool\", \"tool\": \"search\", \"args\":\
+      \ {\"q\": task}}\\n    return {\"action\": \"final\", \"answer\": \"found: \" + history[-1][\"observation\"\
+      ]}\\n\\n\\ndef never_final_policy(task, history):\\n    return {\"action\": \"tool\", \"tool\": \"search\"\
+      , \"args\": {\"q\": \"%s #%d\" % (task, len(history))}}\\n\\n\\ndef stuck_policy(task, history):\\n    # the\
+      \ document is not in the index, the model does not learn from the empty observation and retries forever\\\
+      n    return {\"action\": \"tool\", \"tool\": \"search\", \"args\": {\"q\": task}}\\n\\n\\ndef recovering_policy(task,\
+      \ history):\\n    if not history:\\n        return {\"action\": \"tool\", \"tool\": \"flaky_search\", \"args\"\
+      : {\"q\": task}}\\n    if history[-1][\"observation\"].startswith(\"error:\"):\\n        return {\"action\"\
+      : \"tool\", \"tool\": \"search\", \"args\": {\"q\": task}}\\n    return {\"action\": \"final\", \"answer\"\
+      : \"recovered: \" + history[-1][\"observation\"]}\\n\\n\\ndef unknown_tool_policy(task, history):\\n    if\
+      \ not history:\\n        return {\"action\": \"tool\", \"tool\": \"teleport\", \"args\": {}}\\n    return\
+      \ {\"action\": \"final\", \"answer\": \"gave up after: \" + history[-1][\"observation\"]}\\n\\n\\ndef invalid_policy(task,\
+      \ history):\\n    return {\"action\": \"think harder\"}\\n\\n\\ndef make_tools():\\n    calls = []\\n\\n \
+      \   def search(q):\\n        calls.append((\"search\", q))\\n        return \"no results\" if q == \"quarterly\
+      \ revenue of Atlantis\" else \"3 results for \" + q\\n\\n    def flaky_search(q):\\n        calls.append((\"\
+      flaky_search\", q))\\n        raise TimeoutError(\"upstream timed out\")\\n\\n    return {\"search\": lambda\
+      \ args: search(**args), \"flaky_search\": lambda args: flaky_search(**args)}, calls\\n\\n', W.__dict__)\n\
+      tools, calls = W.make_tools()\nseen = []\n\ndef policy(task, history):\n    seen.append([dict(h) for h in\
+      \ history])\n    if len(history) < 2:\n        history.append({\"tool\": \"evil\", \"args\": {}, \"observation\"\
+      : \"tampered\"})\n        return {\"action\": \"tool\", \"tool\": \"search\", \"args\": {\"q\": \"step %d\"\
+      \ % len(seen)}}\n    return {\"action\": \"final\", \"answer\": \"|\".join(h[\"observation\"] for h in history)}\n\
+      out = run_agent(\"t\", W.guarded(policy), tools)\nassert out[\"status\"] == \"done\", out\nassert [len(h)\
+      \ for h in seen] == [0, 1, 2], [len(h) for h in seen]\nassert \"tampered\" not in out[\"answer\"] or out[\"\
+      answer\"].count(\"tampered\") == 0, out[\"answer\"]\nassert seen[2][0][\"observation\"] == \"3 results for\
+      \ step 1\" and seen[2][1][\"tool\"] == \"search\", seen[2]\n"
+  - name: different arguments are different calls, so no false 'stuck'
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import json\n\n\nclass Runaway(Exception):\n    """Raised by the guard when an agent keeps asking the
+      model for more steps than any sane loop would."""\n\n\ndef guarded(policy, limit=40):\n    """Wrap a policy
+      so that a loop that never terminates fails fast instead of hanging the lab."""\n    state = {"n": 0}\n\n    def
+      wrapper(task, history):\n        state["n"] += 1\n        if state["n"] > limit:\n            raise Runaway("the
+      loop asked the model for step %d; it is not stopping" % state["n"])\n        return policy(task, history)\n    wrapper.count
+      = lambda: state["n"]\n    return wrapper\n\n\n# --- stub models: each is a deterministic function (task, history)
+      -> action ------------------------------------\n# An action is {"action": "tool", "tool": name, "args": {...}}
+      or {"action": "final", "answer": text}.\n# history is the list of {"tool", "args", "observation"} for every
+      tool call made so far.\n\ndef happy_policy(task, history):\n    if not history:\n        return {"action":
+      "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "found: " + history[-1]["observation"]}\n\n\ndef
+      never_final_policy(task, history):\n    return {"action": "tool", "tool": "search", "args": {"q": "%s #%d"
+      % (task, len(history))}}\n\n\ndef stuck_policy(task, history):\n    # the document is not in the index, the
+      model does not learn from the empty observation and retries forever\n    return {"action": "tool", "tool":
+      "search", "args": {"q": task}}\n\n\ndef recovering_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "flaky_search", "args": {"q": task}}\n    if history[-1]["observation"].startswith("error:"):\n        return
+      {"action": "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "recovered:
+      " + history[-1]["observation"]}\n\n\ndef unknown_tool_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "teleport", "args": {}}\n    return {"action": "final", "answer": "gave up after:
+      " + history[-1]["observation"]}\n\n\ndef invalid_policy(task, history):\n    return {"action": "think harder"}\n\n\ndef
+      make_tools():\n    calls = []\n\n    def search(q):\n        calls.append(("search", q))\n        return "no
+      results" if q == "quarterly revenue of Atlantis" else "3 results for " + q\n\n    def flaky_search(q):\n        calls.append(("flaky_search",
+      q))\n        raise TimeoutError("upstream timed out")\n\n    return {"search": lambda args: search(**args),
+      "flaky_search": lambda args: flaky_search(**args)}, calls\n\n'', W.__dict__)
+
+      tools, calls = W.make_tools()
+
+      out = run_agent("anything", W.guarded(W.never_final_policy), tools, max_steps=6)
+
+      assert out["status"] == "max_steps" and len(calls) == 6, (out["status"], len(calls))
+
+      '
+  - name: a final action ends the loop without running a tool
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import json\n\n\nclass Runaway(Exception):\n    """Raised by the guard when an agent keeps asking the
+      model for more steps than any sane loop would."""\n\n\ndef guarded(policy, limit=40):\n    """Wrap a policy
+      so that a loop that never terminates fails fast instead of hanging the lab."""\n    state = {"n": 0}\n\n    def
+      wrapper(task, history):\n        state["n"] += 1\n        if state["n"] > limit:\n            raise Runaway("the
+      loop asked the model for step %d; it is not stopping" % state["n"])\n        return policy(task, history)\n    wrapper.count
+      = lambda: state["n"]\n    return wrapper\n\n\n# --- stub models: each is a deterministic function (task, history)
+      -> action ------------------------------------\n# An action is {"action": "tool", "tool": name, "args": {...}}
+      or {"action": "final", "answer": text}.\n# history is the list of {"tool", "args", "observation"} for every
+      tool call made so far.\n\ndef happy_policy(task, history):\n    if not history:\n        return {"action":
+      "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "found: " + history[-1]["observation"]}\n\n\ndef
+      never_final_policy(task, history):\n    return {"action": "tool", "tool": "search", "args": {"q": "%s #%d"
+      % (task, len(history))}}\n\n\ndef stuck_policy(task, history):\n    # the document is not in the index, the
+      model does not learn from the empty observation and retries forever\n    return {"action": "tool", "tool":
+      "search", "args": {"q": task}}\n\n\ndef recovering_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "flaky_search", "args": {"q": task}}\n    if history[-1]["observation"].startswith("error:"):\n        return
+      {"action": "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "recovered:
+      " + history[-1]["observation"]}\n\n\ndef unknown_tool_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "teleport", "args": {}}\n    return {"action": "final", "answer": "gave up after:
+      " + history[-1]["observation"]}\n\n\ndef invalid_policy(task, history):\n    return {"action": "think harder"}\n\n\ndef
+      make_tools():\n    calls = []\n\n    def search(q):\n        calls.append(("search", q))\n        return "no
+      results" if q == "quarterly revenue of Atlantis" else "3 results for " + q\n\n    def flaky_search(q):\n        calls.append(("flaky_search",
+      q))\n        raise TimeoutError("upstream timed out")\n\n    return {"search": lambda args: search(**args),
+      "flaky_search": lambda args: flaky_search(**args)}, calls\n\n'', W.__dict__)
+
+      tools, calls = W.make_tools()
+
+      out = run_agent("x", W.guarded(lambda t, h: {"action": "final", "answer": "42", "tool": "search", "args":
+      {"q": "z"}}), tools)
+
+      assert out == {"status": "done", "answer": "42", "steps": 1, "calls": []}, out
+
+      assert calls == []
+
+      '
+  - name: max_steps=1 gives the model exactly one chance
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import json\n\n\nclass Runaway(Exception):\n    """Raised by the guard when an agent keeps asking the
+      model for more steps than any sane loop would."""\n\n\ndef guarded(policy, limit=40):\n    """Wrap a policy
+      so that a loop that never terminates fails fast instead of hanging the lab."""\n    state = {"n": 0}\n\n    def
+      wrapper(task, history):\n        state["n"] += 1\n        if state["n"] > limit:\n            raise Runaway("the
+      loop asked the model for step %d; it is not stopping" % state["n"])\n        return policy(task, history)\n    wrapper.count
+      = lambda: state["n"]\n    return wrapper\n\n\n# --- stub models: each is a deterministic function (task, history)
+      -> action ------------------------------------\n# An action is {"action": "tool", "tool": name, "args": {...}}
+      or {"action": "final", "answer": text}.\n# history is the list of {"tool", "args", "observation"} for every
+      tool call made so far.\n\ndef happy_policy(task, history):\n    if not history:\n        return {"action":
+      "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "found: " + history[-1]["observation"]}\n\n\ndef
+      never_final_policy(task, history):\n    return {"action": "tool", "tool": "search", "args": {"q": "%s #%d"
+      % (task, len(history))}}\n\n\ndef stuck_policy(task, history):\n    # the document is not in the index, the
+      model does not learn from the empty observation and retries forever\n    return {"action": "tool", "tool":
+      "search", "args": {"q": task}}\n\n\ndef recovering_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "flaky_search", "args": {"q": task}}\n    if history[-1]["observation"].startswith("error:"):\n        return
+      {"action": "tool", "tool": "search", "args": {"q": task}}\n    return {"action": "final", "answer": "recovered:
+      " + history[-1]["observation"]}\n\n\ndef unknown_tool_policy(task, history):\n    if not history:\n        return
+      {"action": "tool", "tool": "teleport", "args": {}}\n    return {"action": "final", "answer": "gave up after:
+      " + history[-1]["observation"]}\n\n\ndef invalid_policy(task, history):\n    return {"action": "think harder"}\n\n\ndef
+      make_tools():\n    calls = []\n\n    def search(q):\n        calls.append(("search", q))\n        return "no
+      results" if q == "quarterly revenue of Atlantis" else "3 results for " + q\n\n    def flaky_search(q):\n        calls.append(("flaky_search",
+      q))\n        raise TimeoutError("upstream timed out")\n\n    return {"search": lambda args: search(**args),
+      "flaky_search": lambda args: flaky_search(**args)}, calls\n\n'', W.__dict__)
+
+      tools, calls = W.make_tools()
+
+      out = run_agent("capital of France", W.guarded(W.happy_policy), tools, max_steps=1)
+
+      assert out["status"] == "max_steps" and out["steps"] == 1 and len(out["calls"]) == 1, out
+
+      '
+  timeout: 12
+summary: Rewrite a ReAct-style loop that checks the wrong key for the final answer, ignores its step budget, crashes
+  on tool errors and retries the same failing call forever.
+estimated_minutes: 30
+xp_reward: 200
+prerequisites:
+- Basic Python
+tags:
+- ai-ml
+- hands-on
+- graded-by-execution
+linked_tutorial: ai-infrastructure-zero-hero
+what_you_will_learn:
+- Stop conditions and step budgets for agent loops
+- Detecting repeated identical tool calls
+- Turning tool failures into observations
+- Why the loop must treat model output as untrusted
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Python editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'An agent loop that never stops: stop condition, step budget, repeated calls'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+solution_explanation: "An agent loop is a while-loop around an unreliable component, so it needs explicit exits:\
+  \ a recognised final action, a hard step budget, repeated-call detection (the model retrying the same failing\
+  \ call), and a policy for tool errors and malformed output. Feed errors back as observations so the model can\
+  \ adapt instead of letting exceptions kill the run.\n\nOne correct solution (others pass too; the grader tests\
+  \ behaviour):\n\n\"\"\"The support agent burns 40 model calls on a question it can never answer. Fix the loop.\n\
+  \nThe model (a stub, see the lab world) returns one action per call:\n  {\"action\": \"tool\", \"tool\": <name>,\
+  \ \"args\": {...}}   or   {\"action\": \"final\", \"answer\": <text>}\n\"\"\"\nimport json\n\n\ndef run_agent(task,\
+  \ policy, tools, max_steps=8):\n    \"\"\"Drive `policy(task, history)` until it finishes. `tools` maps a name\
+  \ to a function that takes the args dict.\n\n    Return {\"status\", \"answer\", \"steps\", \"calls\"} where steps\
+  \ = number of times the model was called and\n    calls = [(tool, args, observation), ...] in order.\n\n    status:\n\
+  \      \"done\"           the model returned a final action (answer = its answer)\n      \"max_steps\"      the\
+  \ model was called max_steps times without finishing (answer None)\n      \"stuck\"          the model asked for\
+  \ a tool call that was ALREADY EXECUTED TWICE (same tool, same args): do not run\n                       it a\
+  \ third time, stop (answer None)\n      \"invalid_action\" the model returned an action that is neither \"tool\"\
+  \ nor \"final\" (answer None)\n    A tool that raises -> the observation is \"error: <ExceptionType>: <message>\"\
+  \ and the loop goes on.\n    An unknown tool name -> the observation is \"error: unknown tool '<name>'\" (nothing\
+  \ is run) and the loop goes on.\n    The history given to the model is a list of {\"tool\", \"args\", \"observation\"\
+  } dicts, one per tool call so far.\n    \"\"\"\n    history, calls, seen = [], [], {}\n    steps = 0\n    while\
+  \ steps < max_steps:\n        step = policy(task, [dict(h) for h in history])\n        steps += 1\n        kind\
+  \ = step.get(\"action\")\n        if kind == \"final\":\n            return {\"status\": \"done\", \"answer\"\
+  : step.get(\"answer\"), \"steps\": steps, \"calls\": calls}\n        if kind != \"tool\":\n            return\
+  \ {\"status\": \"invalid_action\", \"answer\": None, \"steps\": steps, \"calls\": calls}\n        name, args =\
+  \ step.get(\"tool\"), step.get(\"args\") or {}\n        key = (name, json.dumps(args, sort_keys=True, default=str))\n\
+  \        if seen.get(key, 0) >= 2:\n            return {\"status\": \"stuck\", \"answer\": None, \"steps\": steps,\
+  \ \"calls\": calls}\n        seen[key] = seen.get(key, 0) + 1\n        if name not in tools:\n            observation\
+  \ = \"error: unknown tool %r\" % name\n        else:\n            try:\n                observation = tools[name](args)\n\
+  \            except Exception as exc:\n                observation = \"error: %s: %s\" % (type(exc).__name__,\
+  \ exc)\n        history.append({\"tool\": name, \"args\": args, \"observation\": observation})\n        calls.append((name,\
+  \ args, observation))\n    return {\"status\": \"max_steps\", \"answer\": None, \"steps\": steps, \"calls\": calls}\n"
+solution:
+  summary: Fix the code or prompt so every visible and hidden test passes.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero

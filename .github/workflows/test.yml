@@ -1,0 +1,63 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend desktop tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-14, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-desktop.txt
+      - name: Install
+        run: pip install -r backend/requirements-desktop.txt
+      - name: Run desktop test suite
+        working-directory: backend
+        env:
+          DJANGO_SETTINGS_MODULE: config.test_settings
+        run: python manage.py test desktop
+
+  frontend:
+    name: Frontend build and lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node-frontend
+        with:
+          node-version: "22"
+      - name: Build desktop bundle
+        working-directory: frontend
+        run: npm run build:desktop
+      - name: Desktop shell tests
+        working-directory: desktop-app
+        run: node --test test/
+
+  release-tools:
+    name: Release tooling
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install cryptography
+      - name: Pack and manifest round trip
+        working-directory: backend
+        env:
+          DJANGO_SETTINGS_MODULE: config.test_settings
+        run: |
+          pip install -r requirements-desktop.txt
+          python manage.py test desktop.tests.test_updates_ollama

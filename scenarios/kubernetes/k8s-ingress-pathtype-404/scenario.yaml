@@ -1,0 +1,174 @@
+title: Ingress Returns 404 for /api and 503 for the Admin Console
+slug: k8s-ingress-pathtype-404
+technology: kubernetes
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1320
+max_score: 100
+is_free: true
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: Ingress Returns 404 for /api and 503 for the Admin
+  Console.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
+  CoreDNS, an NGINX ingress controller, and the shop namespace with a toolbox pod (curl, wget, nslookup) for testing
+  from inside the cluster. kubectl and ssh <node> work in the lab terminal; YAML can be edited in the Manifest editor.
+
+
+  SYMPTOM: Through the ingress controller, shop.example.com/api/items answers 404 from the storefront, and admin.shop.example.com
+  does not work at all (no address, then 503).
+
+
+  OBJECTIVE: Fix an Exact path type, an unknown ingress class and a wrong backend port name so all three routes
+  work.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime,
+  so what a container does when it starts is decided from a small per-image contract (listening port, health paths,
+  required environment and files, memory working set). Timings are instant; `kubectl top` and port-forward are not
+  available.'
+initial_state: Through the ingress controller, shop.example.com/api/items answers 404 from the storefront, and admin.shop.example.com
+  does not work at all (no address, then 503).
+objectives:
+- Understand why /api/items reaches the storefront
+- Fix the API path matching
+- Get the admin Ingress claimed by the controller
+- Point it at a backend port that exists
+- Check all routes together
+hints:
+- order: 1
+  cost: 0
+  content: Test through the ingress from the toolbox with the right Host name, and compare the answers for / and
+    /api/items.
+- order: 2
+  cost: 10
+  content: kubectl get ingress shows an ADDRESS for shop but none for shop-admin. kubectl describe ingress shows
+    the rules and backends.
+- order: 3
+  cost: 25
+  content: pathType Exact matches only the literal path; Prefix matches the path and everything below it.
+- order: 4
+  cost: 40
+  content: An Ingress whose ingressClassName names a class that does not exist is ignored by every controller. kubectl
+    get ingressclass lists the real one.
+- order: 5
+  cost: 60
+  content: Set pathType Prefix on /api; set shop-admin to ingressClassName nginx; the backend port must be one the
+    Service really has (admin exposes a port named http).
+summary: Fix an Exact path type, an unknown ingress class and a wrong backend port name so all three routes work.
+estimated_minutes: 22
+xp_reward: 180
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- ingress
+- pathtype
+- routing
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- Exact versus Prefix path matching
+- Ingress classes and why an unknown class is silent
+- Backend service ports by number and by name
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Ingress Returns 404 for /api and 503 for the Admin Console
+  description: Fix an Exact path type, an unknown ingress class and a wrong backend port name so all three routes
+    work.
+  background: Through the ingress controller, shop.example.com/api/items answers 404 from the storefront, and admin.shop.example.com
+    does not work at all (no address, then 503).
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: /api/items does not return the item list, the admin Ingress is not claimed or answers 503, the
+      storefront route broke, or a catch-all or wrong class was introduced.
+solution:
+  summary: Patch /api to pathType Prefix; set shop-admin ingressClassName to nginx and its backend port name to
+    http; verify the three URLs from the toolbox.
+  files_changed: []
+  commands_run:
+  - Patch /api to pathType Prefix; set shop-admin ingressClassName to nginx and its backend port name to http; verify
+    the three URLs from the toolbox.
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: pathtype
+    command: '# task:pathtype'
+    next_on: task_check
+    title: shop.example.com/api/items reaches the API through the ingress and returns the …
+    instruction: pathType Exact matches only the literal /api; /api/items falls through to /. Use Prefix for the
+      API path. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: shop.example.com/api/items reaches the API through the ingress and returns the item list
+  - step: 2
+    task: class
+    command: '# task:class'
+    next_on: task_check
+    title: The shop-admin Ingress is claimed by the nginx controller (it gets an ADDRESS)
+    instruction: kubectl get ingress shows no ADDRESS for shop-admin. Its ingressClassName names a class that does
+      not exist; kubectl get ingressclass lists nginx. Press Check this task when you are done; the check reads
+      the live cluster state.
+    expected_output: The shop-admin Ingress is claimed by the nginx controller (it gets an ADDRESS)
+  - step: 3
+    task: backend
+    command: '# task:backend'
+    next_on: task_check
+    title: admin.shop.example.com answers 200 with the console
+    instruction: 'kubectl describe ingress shop-admin: the backend port name admin-ui does not exist on Service
+      admin (its port is named http). Press Check this task when you are done; the check reads the live cluster
+      state.'
+    expected_output: admin.shop.example.com answers 200 with the console
+  - step: 4
+    task: all
+    command: '# task:all'
+    next_on: task_check
+    title: All three routes work together (api, storefront and admin)
+    instruction: kubectl exec -n shop deploy/toolbox -- curl -s http://shop.example.com/ and the same for /api/items
+      and the admin host. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: All three routes work together (api, storefront and admin)
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small per-image contract (listening port, health paths, required
+  environment and files, memory working set). Timings are instant; `kubectl top` and port-forward are not available.'

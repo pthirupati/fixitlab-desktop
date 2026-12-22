@@ -1,0 +1,278 @@
+title: Finance says revenue is 40% higher than the bank statement
+slug: my-report-double-counts-instalments
+technology: mysql
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: Finance says revenue is 40% higher than the bank statement. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for MySQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a MySQL server and MySQL-only syntax (ENGINE=InnoDB, ON DUPLICATE KEY, backticks) is not accepted.
+
+  SYMPTOM / STARTING STATE: The order balance report prints order 1 as billed 11,000 although its lines add up to 5,500, and orders paid in instalments look overpaid. Orders with no payment yet vanish from the report.
+
+  OBJECTIVE: Fix two reports that multiply amounts when an order has several lines AND several payments.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: Standard SQL semantics; identical in MySQL.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: spot fan-out when two one-to-many joins meet'
+initial_state: The order balance report prints order 1 as billed 11,000 although its lines add up to 5,500, and
+  orders paid in instalments look overpaid. Orders with no payment yet vanish from the report. solution.sql contains
+  the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Compute order 1 by hand: 2 lines and 2 payments. A join of both produces 2 x 2 = 4 rows, and
+    SUM adds every line once per payment.'
+- order: 2
+  cost: 10
+  content: APPROACH - When two independent one-to-many relationships hang off the same parent, aggregate each side
+    separately (per order) before combining them.
+- order: 3
+  cost: 25
+  content: WHICH TOOL - Scalar subqueries per order (SELECT SUM(...) FROM order_lines WHERE order_id = o.id) cannot
+    multiply anything. Use COALESCE for orders with no rows.
+- order: 4
+  cost: 40
+  content: NARROW DOWN - Start FROM orders (or categories) and LEFT JOIN everything else so that rows with no children
+    still appear.
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION - For the category report only lines matter: drop the payments join entirely and COUNT(DISTINCT
+    l.order_id).'
+summary: Fix two reports that multiply amounts when an order has several lines AND several payments.
+estimated_minutes: 25
+xp_reward: 170
+prerequisites:
+- Basic MySQL SQL literacy
+tags:
+- fix
+- hands-on
+- mysql
+- joins
+- fan-out
+- aggregation
+- reporting
+linked_tutorial: mysql-dba-zero-hero
+what_you_will_learn:
+- Spot fan-out when two one-to-many joins meet
+- Aggregate each side before joining or use scalar subqueries
+- Keep parents with no children using LEFT JOIN and COALESCE
+limitations:
+- Standard SQL semantics; identical in MySQL.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Finance says revenue is 40% higher than the bank statement
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    Schema in schema.sql: categories, products, orders, order_lines, payments (an order has many lines and may be paid in many payments).
+
+    Create two views in solution.sql:
+      revenue_by_category(category, revenue_cents, orders, units)
+          qty * price_cents summed per category; `orders` counts DISTINCT orders; categories with no sales appear with 0.
+      order_balance(order_id, billed_cents, paid_cents, due_cents)
+          one row for EVERY order: billed = sum of its lines, paid = sum of its payments (0 when none), due = billed - paid.
+
+    The starter joins lines and payments in one query, so each line is repeated once per payment.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE categories (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+      CREATE TABLE products (id INTEGER PRIMARY KEY, category_id INTEGER NOT NULL, name TEXT NOT NULL);
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, placed_on TEXT NOT NULL);
+      CREATE TABLE order_lines (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, product_id INTEGER NOT NULL, qty INTEGER NOT NULL, price_cents INTEGER NOT NULL);
+      CREATE TABLE payments (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL);
+      INSERT INTO categories VALUES (1,'books'),(2,'games'),(3,'garden');
+      INSERT INTO products VALUES (1,1,'novel'),(2,1,'atlas'),(3,2,'chess'),(4,2,'cards'),(5,3,'spade');
+      INSERT INTO orders VALUES (1,'2026-05-01'),(2,'2026-05-02'),(3,'2026-05-03'),(4,'2026-05-04');
+      INSERT INTO order_lines VALUES (1,1,1,2,1500),(2,1,3,1,2500),(3,2,2,1,4000),(4,2,4,3,500),(5,3,5,1,3000),(6,4,1,1,1500);
+      -- order 1 is paid in two instalments, order 2 in three, order 4 not yet at all
+      INSERT INTO payments VALUES (1,1,3000),(2,1,2500),(3,2,2000),(4,2,2000),(5,2,1500),(6,3,3000);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- Broken: lines x payments fan-out, and inner joins that drop unpaid orders and empty categories.
+      CREATE VIEW revenue_by_category AS
+      SELECT c.name AS category, SUM(l.qty * l.price_cents) AS revenue_cents, COUNT(l.order_id) AS orders, SUM(l.qty) AS units
+      FROM categories c JOIN products p ON p.category_id = c.id JOIN order_lines l ON l.product_id = p.id
+      JOIN payments pay ON pay.order_id = l.order_id GROUP BY c.id, c.name;
+
+      CREATE VIEW order_balance AS
+      SELECT o.id AS order_id, SUM(l.qty * l.price_cents) AS billed_cents, SUM(pay.amount_cents) AS paid_cents,
+             SUM(l.qty * l.price_cents) - SUM(pay.amount_cents) AS due_cents
+      FROM orders o JOIN order_lines l ON l.order_id = o.id JOIN payments pay ON pay.order_id = o.id GROUP BY o.id;
+    readonly: false
+  visible_tests:
+  - name: order balances count each line and each payment once
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT order_id, billed_cents, paid_cents, due_cents FROM order_balance ORDER BY order_id')
+      assert r[0] == (1, 5500, 5500, 0) and r[1] == (2, 5500, 5500, 0), r
+  - name: category revenue matches the lines
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT category, revenue_cents FROM revenue_by_category ORDER BY category')
+      assert r == [('books', 8500), ('games', 4000), ('garden', 3000)], r
+  hidden_tests:
+  - name: an unpaid order still appears
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict((x[0], x[1:]) for x in rows('SELECT order_id, billed_cents, paid_cents, due_cents FROM order_balance'))
+      assert r[4] == (1500, 0, 1500), r
+  - name: orders with payments but one line
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict((x[0], x[1:]) for x in rows('SELECT order_id, billed_cents, paid_cents, due_cents FROM order_balance'))
+      assert r[3] == (3000, 3000, 0), r
+  - name: an order without lines has zero billed
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO orders VALUES (9, '2026-06-01')")
+      r = dict((x[0], x[1:]) for x in rows('SELECT order_id, billed_cents, paid_cents, due_cents FROM order_balance'))
+      assert r[9] == (0, 0, 0), r
+  - name: a category with no sales shows zero
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO categories VALUES (4, 'music')")
+      r = dict((x[0], x[1:]) for x in rows('SELECT category, revenue_cents, orders, units FROM revenue_by_category'))
+      assert r['music'] == (0, 0, 0), r
+  - name: orders and units are counted once per category
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict((x[0], x[1:]) for x in rows('SELECT category, revenue_cents, orders, units FROM revenue_by_category'))
+      assert r['books'] == (8500, 3, 4) and r['games'] == (4000, 2, 4) and r['garden'] == (3000, 1, 1), r
+  - name: more instalments never change billed
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO payments(order_id, amount_cents) VALUES (1, 1), (1, 1), (1, 1)')
+      r = rows('SELECT billed_cents, paid_cents, due_cents FROM order_balance WHERE order_id = 1')
+      assert r == [(5500, 5503, -3)], r
+  - name: the totals tie out to the raw tables
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT SUM(revenue_cents) FROM revenue_by_category') == scalar('SELECT SUM(qty * price_cents) FROM order_lines')
+      assert scalar('SELECT SUM(billed_cents) FROM order_balance') == scalar('SELECT SUM(qty * price_cents) FROM order_lines')
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE VIEW revenue_by_category AS
+  SELECT c.name AS category, COALESCE(SUM(l.qty * l.price_cents), 0) AS revenue_cents, COUNT(DISTINCT l.order_id) AS orders,
+         COALESCE(SUM(l.qty), 0) AS units
+  FROM categories c
+  LEFT JOIN products p ON p.category_id = c.id
+  LEFT JOIN order_lines l ON l.product_id = p.id
+  GROUP BY c.id, c.name;
+
+  CREATE VIEW order_balance AS
+  SELECT o.id AS order_id,
+         COALESCE((SELECT SUM(qty * price_cents) FROM order_lines WHERE order_id = o.id), 0) AS billed_cents,
+         COALESCE((SELECT SUM(amount_cents) FROM payments WHERE order_id = o.id), 0) AS paid_cents,
+         COALESCE((SELECT SUM(qty * price_cents) FROM order_lines WHERE order_id = o.id), 0)
+           - COALESCE((SELECT SUM(amount_cents) FROM payments WHERE order_id = o.id), 0) AS due_cents
+  FROM orders o;

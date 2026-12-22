@@ -1,0 +1,217 @@
+title: 92% of temporary tables go to disk, although tmp_table_size is 256 MB
+slug: my-tmp-tables-spill-to-disk-min-of-two
+technology: mysql
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: |-
+  CONTEXT: 92% of temporary tables go to disk, although tmp_table_size is 256 MB. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
+
+  SYMPTOM / STARTING STATE: Created_tmp_disk_tables is 12,840 of 14,000 created temporary tables. Someone already raised tmp_table_size to 256M and it changed nothing. The nightly GROUP BY needs about 60 MB of temporary table.
+
+  OBJECTIVE: Understand that an in-memory temporary table is limited by the smaller of tmp_table_size and max_heap_table_size, and raise the right one within the memory budget.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: know that the in-memory temporary table limit is the smaller of two variables'
+initial_state: Created_tmp_disk_tables is 12,840 of 14,000 created temporary tables. Someone already raised tmp_table_size
+  to 256M and it changed nothing. The nightly GROUP BY needs about 60 MB of temporary table. solution.sql contains
+  the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT - SHOW VARIABLES LIKE '%table_size'; tmp_table_size is 256M but max_heap_table_size is 16M. What
+    does the server use as the limit for an in-memory temporary table?
+- order: 2
+  cost: 10
+  content: APPROACH - The effective limit is the SMALLER of tmp_table_size and max_heap_table_size, so raising tmp_table_size
+    alone changes nothing. The 16M one is the ceiling.
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - A 60 MB temporary table needs the ceiling above 60 MB, but not unlimited: each of up to
+    100 connections can allocate its own. Aim at 128M: SET PERSIST max_heap_table_size = 134217728;'
+- order: 4
+  cost: 40
+  content: NARROW DOWN - tmp_table_size is already 256M, so after raising max_heap_table_size the effective limit
+    is 128M. Keep sort_buffer_size and max_connections as they are.
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - SET PERSIST survives a restart; plain SET GLOBAL does not. Alternatively edit max_heap_table_size
+    in my.cnf and restart with \! systemctl restart mysql. Write the statements in solution.sql and use Run to check
+    each one.
+summary: Understand that an in-memory temporary table is limited by the smaller of tmp_table_size and max_heap_table_size,
+  and raise the right one within the memory budget.
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic MySQL SQL literacy
+tags:
+- fix
+- hands-on
+- mysql
+- temporary-tables
+- tmp_table_size
+- max_heap_table_size
+- persist
+linked_tutorial: mysql-dba-zero-hero
+what_you_will_learn:
+- Know that the in-memory temporary table limit is the smaller of two variables
+- Size memory settings against the number of connections
+- Persist a runtime change so it survives a restart
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+environment:
+  nodes:
+  - role: primary
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 92% of temporary tables go to disk, although tmp_table_size is 256 MB
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run:
+  - SET PERSIST max_heap_table_size = 134217728;
+  - SHOW VARIABLES LIKE '%table_size';
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  instructions: |
+    SHOW STATUS LIKE 'Created_tmp%'; SHOW VARIABLES LIKE '%table_size';
+
+    After your script (and after a restart: use SET PERSIST or my.cnf):
+      - the effective in-memory temporary table limit, min(tmp_table_size, max_heap_table_size), is at least 64 MB and at most 512 MB (the host has 4 GiB for up to 100 connections);
+      - sort_buffer_size and max_connections are unchanged (do not 'fix' memory problems by growing per-session buffers).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. my.cnf is a configuration file the modelled server reads when it restarts or reloads.
+  files:
+  - path: schema.sql
+    content: |
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='268435456' WHERE VARIABLE_NAME='tmp_table_size';
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='16777216' WHERE VARIABLE_NAME='max_heap_table_size';
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='262144' WHERE VARIABLE_NAME='sort_buffer_size';
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='100' WHERE VARIABLE_NAME='max_connections';
+      UPDATE performance_schema.global_status SET VARIABLE_VALUE='14000' WHERE VARIABLE_NAME='Created_tmp_tables';
+      UPDATE performance_schema.global_status SET VARIABLE_VALUE='12840' WHERE VARIABLE_NAME='Created_tmp_disk_tables';
+      CREATE TABLE report_note (id INTEGER PRIMARY KEY, note TEXT);
+      INSERT INTO report_note VALUES (1, 'Nightly GROUP BY needs about 60 MB of temporary table; EXPLAIN shows Using temporary');
+    readonly: true
+  - path: my.cnf
+    content: |
+      [mysqld]
+      tmp_table_size = 256M
+      max_heap_table_size = 16M
+      sort_buffer_size = 262144
+      max_connections = 100
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- SHOW STATUS LIKE 'Created_tmp%';
+      -- SHOW VARIABLES LIKE '%table_size';
+    readonly: false
+  visible_tests:
+  - name: the effective limit is at least 64 MB
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      e = min(int(sql("SHOW VARIABLES LIKE 'tmp_table_size'")[0][1]), int(sql("SHOW VARIABLES LIKE 'max_heap_table_size'")[0][1]))
+      assert e >= 64 * 1024 ** 2, 'effective in-memory limit is %d bytes' % e
+  hidden_tests:
+  - name: the limit survives a restart and fits the memory budget
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      engine._mysql_restart()
+      e = min(int(sql("SHOW VARIABLES LIKE 'tmp_table_size'")[0][1]), int(sql("SHOW VARIABLES LIKE 'max_heap_table_size'")[0][1]))
+      assert 64 * 1024 ** 2 <= e <= 512 * 1024 ** 2, e
+  - name: sort_buffer_size is unchanged
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'sort_buffer_size'")[0][1] == '262144'
+  - name: max_connections is unchanged
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'max_connections'")[0][1] == '100'
+  - name: tmp_table_size was not lowered below the heap limit
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert int(sql("SHOW VARIABLES LIKE 'tmp_table_size'")[0][1]) >= 64 * 1024 ** 2
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  SET PERSIST max_heap_table_size = 134217728;
+  SHOW VARIABLES LIKE '%table_size';

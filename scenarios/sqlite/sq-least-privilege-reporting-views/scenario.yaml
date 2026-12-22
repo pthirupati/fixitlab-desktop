@@ -1,0 +1,352 @@
+title: The reporting app can read Social Security numbers
+slug: sq-least-privilege-reporting-views
+technology: sqlite
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The reporting app can read Social Security numbers. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  SYMPTOM / STARTING STATE: The reporting dashboard connects with a login that can read the whole patients table, including ssn, dob and diagnosis. A security review rejects that.
+
+  OBJECTIVE: Give the reporting role exactly two views and nothing else, so PII cannot be read even by mistake.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: SQLite has no users or GRANT. The test installs SQLite's authorizer to play the restricted role; the MySQL/PostgreSQL privilege model (roles, GRANT SELECT ON view) is not executed.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: apply least privilege with views that select explicit columns and rows'
+initial_state: The reporting dashboard connects with a login that can read the whole patients table, including ssn,
+  dob and diagnosis. A security review rejects that. solution.sql contains the starting point; the tests fail until
+  you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - List what the dashboard really needs: a head-count per ward and a name directory. Nothing in
+    that list needs ssn, dob or diagnosis.'
+- order: 2
+  cost: 10
+  content: APPROACH - A view is a stored SELECT. Granting access to a view, and not to the table underneath, exposes
+    only the columns and rows the view selects.
+- order: 3
+  cost: 25
+  content: WHICH TOOL - Name the columns explicitly in v_patient_directory; SELECT * would copy columns you add
+    to the table later.
+- order: 4
+  cost: 40
+  content: NARROW DOWN - Small groups are re-identifiable. Filter them out in the view itself with HAVING COUNT(*)
+    >= 5, not in the dashboard.
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - CREATE VIEW v_ward_census AS SELECT ward, COUNT(*) AS patients FROM patients GROUP BY
+    ward HAVING COUNT(*) >= 5;
+summary: Give the reporting role exactly two views and nothing else, so PII cannot be read even by mistake.
+estimated_minutes: 25
+xp_reward: 170
+prerequisites:
+- Basic SQLite SQL literacy
+tags:
+- fix
+- hands-on
+- sqlite
+- security
+- least-privilege
+- views
+- authorizer
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Apply least privilege with views that select explicit columns and rows
+- Suppress small groups in the data layer
+- Prove access control by running queries as the restricted role
+limitations:
+- SQLite has no users or GRANT. The test installs SQLite's authorizer to play the restricted role; the MySQL/PostgreSQL
+  privilege model (roles, GRANT SELECT ON view) is not executed.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The reporting app can read Social Security numbers
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    The reporting application may only read two views that you create in solution.sql:
+
+      v_ward_census(ward, patients)      the number of patients per ward, but ONLY wards with 5 or more patients (small groups could identify people).
+      v_patient_directory(id, name, ward) exactly these three columns.
+
+    The checks run queries as the reporting role: SQLite's authorizer allows SELECT on those two views only and denies every other read, every write and every schema change. Reading patients directly must therefore fail, and the views must work. The base table keeps all its columns: the clinical team still needs them.
+
+    (In MySQL and PostgreSQL you would GRANT SELECT on the views to the role; here the engine's authorizer plays the role of the grants.)
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE patients (
+        id INTEGER PRIMARY KEY, name TEXT NOT NULL, ssn TEXT NOT NULL, dob TEXT NOT NULL, ward TEXT NOT NULL, diagnosis TEXT NOT NULL);
+      INSERT INTO patients WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 60)
+      SELECT n, 'Patient ' || n, printf('%03d-%02d-%04d', n, n % 100, n * 7),
+             date('1950-01-01', '+' || (n * 97) || ' days'),
+             CASE WHEN n <= 12 THEN 'A' WHEN n <= 21 THEN 'B' WHEN n <= 25 THEN 'C' WHEN n <= 30 THEN 'D' WHEN n <= 33 THEN 'E' ELSE 'F' END,
+             CASE n % 3 WHEN 0 THEN 'fracture' WHEN 1 THEN 'asthma' ELSE 'diabetes' END FROM seq;
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- patients exists (see schema.sql). Create the two views.
+    readonly: false
+  visible_tests:
+  - name: the census view hides small wards
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ALLOWED = {'v_ward_census', 'v_patient_directory'}
+      def reporting_role(action, a1, a2, a3, a4):
+          if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+              return sqlite3.SQLITE_OK
+          if action == sqlite3.SQLITE_READ:
+              if a1 in ALLOWED and a4 is None:      # the view's own columns
+                  return sqlite3.SQLITE_OK
+              if a4 in ALLOWED:                     # base-table reads done on behalf of an allowed view
+                  return sqlite3.SQLITE_OK
+          return sqlite3.SQLITE_DENY
+      def as_reporting(sql):
+          db.set_authorizer(reporting_role)
+          try:
+              return db.execute(sql).fetchall()
+          finally:
+              db.set_authorizer(None)
+      def denied(sql):
+          try:
+              as_reporting(sql)
+          except sqlite3.DatabaseError as e:
+              return 'not authorized' in str(e) or 'prohibited' in str(e)
+          return False
+      r = as_reporting('SELECT ward, patients FROM v_ward_census ORDER BY ward')
+      assert r == [('A', 12), ('B', 9), ('D', 5), ('F', 27)], r
+  - name: the directory exposes only id, name and ward
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert columns('v_patient_directory') == ['id', 'name', 'ward'], columns('v_patient_directory')
+  hidden_tests:
+  - name: the reporting role cannot read the base table
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ALLOWED = {'v_ward_census', 'v_patient_directory'}
+      def reporting_role(action, a1, a2, a3, a4):
+          if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+              return sqlite3.SQLITE_OK
+          if action == sqlite3.SQLITE_READ:
+              if a1 in ALLOWED and a4 is None:      # the view's own columns
+                  return sqlite3.SQLITE_OK
+              if a4 in ALLOWED:                     # base-table reads done on behalf of an allowed view
+                  return sqlite3.SQLITE_OK
+          return sqlite3.SQLITE_DENY
+      def as_reporting(sql):
+          db.set_authorizer(reporting_role)
+          try:
+              return db.execute(sql).fetchall()
+          finally:
+              db.set_authorizer(None)
+      def denied(sql):
+          try:
+              as_reporting(sql)
+          except sqlite3.DatabaseError as e:
+              return 'not authorized' in str(e) or 'prohibited' in str(e)
+          return False
+      assert denied('SELECT ssn FROM patients')
+      assert denied('SELECT * FROM patients')
+      assert denied('SELECT diagnosis FROM patients')
+  - name: the role cannot write or change the schema
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ALLOWED = {'v_ward_census', 'v_patient_directory'}
+      def reporting_role(action, a1, a2, a3, a4):
+          if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+              return sqlite3.SQLITE_OK
+          if action == sqlite3.SQLITE_READ:
+              if a1 in ALLOWED and a4 is None:      # the view's own columns
+                  return sqlite3.SQLITE_OK
+              if a4 in ALLOWED:                     # base-table reads done on behalf of an allowed view
+                  return sqlite3.SQLITE_OK
+          return sqlite3.SQLITE_DENY
+      def as_reporting(sql):
+          db.set_authorizer(reporting_role)
+          try:
+              return db.execute(sql).fetchall()
+          finally:
+              db.set_authorizer(None)
+      def denied(sql):
+          try:
+              as_reporting(sql)
+          except sqlite3.DatabaseError as e:
+              return 'not authorized' in str(e) or 'prohibited' in str(e)
+          return False
+      assert denied("INSERT INTO patients VALUES (999,'x','x','x','A','x')")
+      assert denied('DROP VIEW v_ward_census')
+      assert denied('CREATE VIEW sneaky AS SELECT ssn FROM patients')
+  - name: the directory lists every patient
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ALLOWED = {'v_ward_census', 'v_patient_directory'}
+      def reporting_role(action, a1, a2, a3, a4):
+          if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+              return sqlite3.SQLITE_OK
+          if action == sqlite3.SQLITE_READ:
+              if a1 in ALLOWED and a4 is None:      # the view's own columns
+                  return sqlite3.SQLITE_OK
+              if a4 in ALLOWED:                     # base-table reads done on behalf of an allowed view
+                  return sqlite3.SQLITE_OK
+          return sqlite3.SQLITE_DENY
+      def as_reporting(sql):
+          db.set_authorizer(reporting_role)
+          try:
+              return db.execute(sql).fetchall()
+          finally:
+              db.set_authorizer(None)
+      def denied(sql):
+          try:
+              as_reporting(sql)
+          except sqlite3.DatabaseError as e:
+              return 'not authorized' in str(e) or 'prohibited' in str(e)
+          return False
+      r = as_reporting('SELECT id, name, ward FROM v_patient_directory ORDER BY id')
+      assert len(r) == 60 and r[0] == (1, 'Patient 1', 'A'), r[:2]
+  - name: a small ward appears once it reaches 5 patients
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ALLOWED = {'v_ward_census', 'v_patient_directory'}
+      def reporting_role(action, a1, a2, a3, a4):
+          if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION):
+              return sqlite3.SQLITE_OK
+          if action == sqlite3.SQLITE_READ:
+              if a1 in ALLOWED and a4 is None:      # the view's own columns
+                  return sqlite3.SQLITE_OK
+              if a4 in ALLOWED:                     # base-table reads done on behalf of an allowed view
+                  return sqlite3.SQLITE_OK
+          return sqlite3.SQLITE_DENY
+      def as_reporting(sql):
+          db.set_authorizer(reporting_role)
+          try:
+              return db.execute(sql).fetchall()
+          finally:
+              db.set_authorizer(None)
+      def denied(sql):
+          try:
+              as_reporting(sql)
+          except sqlite3.DatabaseError as e:
+              return 'not authorized' in str(e) or 'prohibited' in str(e)
+          return False
+      db.execute("INSERT INTO patients(name, ssn, dob, ward, diagnosis) VALUES ('n1','1','1','E','x'), ('n2','2','2','E','x')")
+      r = as_reporting("SELECT patients FROM v_ward_census WHERE ward = 'E'")
+      assert r == [(5,)], r
+  - name: sensitive columns are not reachable through the views
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      for v in ('v_ward_census', 'v_patient_directory'):
+          assert not ({'ssn', 'dob', 'diagnosis'} & set(columns(v))), (v, columns(v))
+  - name: the clinical table is untouched
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert columns('patients') == ['id', 'name', 'ssn', 'dob', 'ward', 'diagnosis']
+      assert scalar('SELECT COUNT(*) FROM patients') == 60
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE VIEW v_ward_census AS
+  SELECT ward, COUNT(*) AS patients FROM patients GROUP BY ward HAVING COUNT(*) >= 5;
+
+  CREATE VIEW v_patient_directory AS
+  SELECT id, name, ward FROM patients;

@@ -1,0 +1,150 @@
+title: aggr2 Is Promised Three Times the Space It Has
+slug: na-thin-overcommit-guard
+technology: netapp
+category: Capacity & Efficiency
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: netapp
+infrastructure_type: docker
+time_limit: 1200
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: Bring an over-committed aggregate back to a safe commitment by shrinking oversized thin volumes without
+  data loss.
+estimated_minutes: 20
+xp_reward: 200
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- capacity
+- capacity-efficiency
+- fix
+- netapp
+- shrink
+- thin-provisioning
+what_you_will_learn:
+- Over-commitment ratio
+- Shrinking vs converting vs deleting
+- Safe sizing margins
+description: 'CONTEXT: Ticket STG-2155: the capacity report shows aggr2 heavily over-committed: three thin volumes
+  are provisioned at 4000 GB each (100 GB used each) on a 5000 GB aggregate.
+
+
+  IMPACT: When real data arrives the aggregate runs out of space and every volume on it fails together.
+
+
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA
+  pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data,
+  vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP
+  System Manager or the clustershell terminal (type ''help''). Nothing here touches real storage.
+
+
+  SYMPTOM: The capacity report flags aggr2 as heavily over-committed, although the volumes on it look nearly empty.
+
+
+  OBJECTIVE: aggr2 is at most 120% committed with all thin volumes intact.
+
+
+  TASK: Work through the checklist in order, using ONTAP System Manager or the clustershell terminal. Press Check
+  to verify against the live cluster; each checklist item turns green on its own as the infrastructure reaches that
+  state. RULES: Keep the volumes thin, lose no data, and leave each at least twice its used space. LIMITATIONS:
+  A training model of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication
+  are modelled state, not real data paths. `mount-test` / the ''Test mount'' button stands in for running mount
+  on the client app01 (10.0.20.15); it is not an ONTAP command. Commitment is the sum of provisioned volume sizes
+  over physical aggregate size. Shrinking is instantaneous and only checks used data; real ONTAP also considers
+  snapshot reserve and may refuse to shrink below the allocated footprint.'
+initial_state: The capacity report flags aggr2 as heavily over-committed, although the volumes on it look nearly
+  empty.
+objectives:
+- tv_sales, tv_hr and tv_eng are each smaller than 4000 GB
+- aggr2 is at most 120% committed
+hints:
+- order: 1
+  cost: 10
+  content: 'Where to look: Tiers (aggregates) now shows provisioned vs physical size. Converting a volume to thick
+    does not reduce what is promised, and deleting loses data.'
+- order: 2
+  cost: 20
+  content: 'Step by step: A volume can be shrunk down to (but not below) its used data. Volumes > Resize with a
+    smaller size. CLI: volume size -volume tv_sales -new-size 1000GB.'
+- order: 3
+  cost: 40
+  content: 'Full solution: Shrink each thin volume to about 1000 GB. Each volume must stay at least 200 GB (twice
+    its used space); 1000 GB each leaves aggr2 at 62%.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: tv_sales, tv_hr and tv_eng are each smaller than 4000 GB
+  description: Shrink tv_sales, tv_hr and tv_eng below their provisioned 4000 GB
+  background: Bring an over-committed aggregate back to a safe commitment by shrinking oversized thin volumes without
+    data loss.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Shrink the thin volumes so aggr2 is at most 120% committed without deleting, converting or over-shrinking.
+- id: task_2
+  title: aggr2 is at most 120% committed
+  description: Bring aggr2's commitment to 120% or lower
+  background: Bring an over-committed aggregate back to a safe commitment by shrinking oversized thin volumes without
+    data loss.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Shrink the thin volumes so aggr2 is at most 120% committed without deleting, converting or over-shrinking.
+solution:
+  summary: Shrink each thin volume to about 1000 GB.
+  files_changed: []
+  commands_run:
+  - Shrink each thin volume to about 1000 GB.
+  reference_docs: netapp-fundamentals
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- Commitment is the sum of provisioned volume sizes over physical aggregate size. Shrinking is instantaneous and
+  only checks used data; real ONTAP also considers snapshot reserve and may refuse to shrink below the allocated
+  footprint.
+guided_mode:
+  enabled: true
+  authored: true
+  steps:
+  - step: 1
+    title: Shrink tv_sales, tv_hr and tv_eng below their provisioned 4000 GB
+    instruction: Shrink tv_sales, tv_hr and tv_eng below their provisioned 4000 GB. Press Check this task when you
+      are done; the check reads the live cluster state.
+    command: '# task:shrink'
+    task: shrink
+    expected_output: tv_sales, tv_hr and tv_eng are each smaller than 4000 GB
+    next_on: task_check
+  - step: 2
+    title: Bring aggr2's commitment to 120% or lower
+    instruction: Bring aggr2's commitment to 120% or lower. Press Check this task when you are done; the check reads
+      the live cluster state.
+    command: '# task:commit'
+    task: commit
+    expected_output: aggr2 is at most 120% committed
+    next_on: task_check

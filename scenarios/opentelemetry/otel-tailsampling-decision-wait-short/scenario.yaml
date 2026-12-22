@@ -1,0 +1,172 @@
+title: Tail Sampling Decides Before the Failing Span Arrives
+slug: otel-tailsampling-decision-wait-short
+technology: opentelemetry
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: After an order is placed, checkout publishes to a queue and the notifier fails 1 in 7 e-mails
+  about 8 seconds later. The tail sampler is supposed to keep every trace with an error, yet these failures are
+  never stored. Make the sampler see the whole trace before it decides, without exploding the buffer, and stay within
+  40% of requests.
+
+
+  ENVIRONMENT: FixitLab''s OpenTelemetry console: a Collector configuration (collector.yaml), the per-service SDK
+  environment (services.yaml) and read-only backends (traces, metrics, logs) fed by a deterministic synthetic workload
+  of 60 shop requests.
+
+
+  SYMPTOM: Failures in the notification worker (about 8 s after the request) are never stored.
+
+
+  OBJECTIVE: A tail sampler decides before a late failing span arrives and its buffer is too small for a longer
+  wait: size decision_wait and num_traces together.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated
+  against the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry
+  is a deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are
+  not byte-identical. Only the components and options the model knows are reproduced (see `otelcol components`);
+  other valid contrib components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all). Timing is scripted: SDK batch
+  delays, batch/tail-sampling waits and the memory spike are deterministic numbers, not measured; retry queues,
+  exporter back-pressure and real memory use are not modelled. Tempo, Prometheus and Loki are models: the viewers
+  and the curl-able APIs (search, query, query_range) return their documented JSON shapes for those endpoints only;
+  Jaeger and Zipkin UIs are not modelled and the trace viewer is this console''s own. The SDK side is the OTEL_*
+  environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides, auto-instrumentation specifics
+  and declarative file configuration are only modelled where a lab needs them (propagators, samplers, protocol/endpoint,
+  semantic-convention opt-in, temporality, metric views). The tail sampler model keeps a decision cache: spans arriving
+  after the decision follow it (sampled or not); trace buffer eviction is oldest-first.'
+objectives:
+- Find when the failing span arrives
+- Make decision_wait cover it
+- Size the trace buffer for the new wait
+- Keep the volume within budget
+initial_state: Failures in the notification worker (about 8 s after the request) are never stored.
+hints:
+- order: 1
+  cost: 0
+  content: The sampler makes its decision decision_wait after the first span of a trace arrived.
+- order: 2
+  cost: 10
+  content: Spans that arrive after the decision follow the decision that was already made.
+- order: 3
+  cost: 25
+  content: '`kubectl logs deploy/otel-collector` prints how many traces were evicted before a decision.'
+- order: 4
+  cost: 40
+  content: The buffer must hold roughly (traces per second) x decision_wait traces.
+- order: 5
+  cost: 60
+  content: Raise decision_wait above the delay of the slowest leg, then raise num_traces until nothing is evicted.
+summary: 'A tail sampler decides before a late failing span arrives and its buffer is too small for a longer wait:
+  size decision_wait and num_traces together.'
+estimated_minutes: 30
+xp_reward: 180
+prerequisites:
+- Basic distributed-systems and HTTP literacy
+tags:
+- fix
+- hands-on
+- opentelemetry
+- collector
+- observability
+- sampling
+- tail_sampling
+- async
+linked_tutorial: jaeger-tracing-zero-hero
+what_you_will_learn:
+- decision_wait and num_traces
+- Late spans and decision caches
+- Sampling asynchronous work
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab OpenTelemetry observability lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - otelcol
+  - curl
+  - jq
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Tail Sampling Decides Before the Failing Span Arrives
+  description: 'A tail sampler decides before a late failing span arrives and its buffer is too small for a longer
+    wait: size decision_wait and num_traces together.'
+  background: Failures in the notification worker (about 8 s after the request) are never stored.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Late failures are still dropped, traces are evicted, or the budget is exceeded.
+solution:
+  summary: Set decision_wait to about 12s and num_traces to a few hundred; apply and check the counters.
+  files_changed: []
+  commands_run:
+  - Set decision_wait to about 12s and num_traces to a few hundred; apply and check the counters.
+  reference_docs: opentelemetry-collector
+consoles:
+- otel
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: late_errors
+    command: '# task:late_errors'
+    next_on: task_check
+    title: Requests whose notification failed are stored as complete traces
+    instruction: The error span arrives long after the first spans of its trace. Press Check this task when you
+      are done; the check reads the live state of the environment.
+    expected_output: Requests whose notification failed are stored as complete traces
+  - step: 2
+    task: no_eviction
+    command: '# task:no_eviction'
+    next_on: task_check
+    title: No trace is evicted from the sampler's buffer before a decision
+    instruction: Buffer need is roughly traces per second x decision_wait; `kubectl logs deploy/otel-collector`
+      prints the counters. Press Check this task when you are done; the check reads the live state of the environment.
+    expected_output: No trace is evicted from the sampler's buffer before a decision
+  - step: 3
+    task: budget
+    command: '# task:budget'
+    next_on: task_check
+    title: Late failures are kept, nothing is evicted and no more than 40% of requests are…
+    instruction: Keep the policies selective. Press Check this task when you are done; the check reads the live
+      state of the environment.
+    expected_output: Late failures are kept, nothing is evicted and no more than 40% of requests are stored
+limitations:
+- 'This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated against
+  the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry is a
+  deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are not byte-identical.'
+- Only the components and options the model knows are reproduced (see `otelcol components`); other valid contrib
+  components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all).
+- 'Timing is scripted: SDK batch delays, batch/tail-sampling waits and the memory spike are deterministic numbers,
+  not measured; retry queues, exporter back-pressure and real memory use are not modelled.'
+- 'Tempo, Prometheus and Loki are models: the viewers and the curl-able APIs (search, query, query_range) return
+  their documented JSON shapes for those endpoints only; Jaeger and Zipkin UIs are not modelled and the trace viewer
+  is this console''s own.'
+- 'The SDK side is the OTEL_* environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides,
+  auto-instrumentation specifics and declarative file configuration are only modelled where a lab needs them (propagators,
+  samplers, protocol/endpoint, semantic-convention opt-in, temporality, metric views).'
+- 'The tail sampler model keeps a decision cache: spans arriving after the decision follow it (sampled or not);
+  trace buffer eviction is oldest-first.'
+scenario_type: fix

@@ -1,0 +1,147 @@
+title: 'DC02 Has Not Replicated From DC01 for Over a Day: Error 8524'
+slug: win-ad-replication-dns-locator
+technology: windows
+category: Fix
+difficulty: expert
+lab_mode: simulation
+simulation_type: windows
+time_limit: 1800
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The data-centre operations team has raised a ticket: DC02 Has Not Replicated From DC01 for
+  Over a Day: Error 8524.
+
+
+  ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS) and DC02, the
+  file server FS01, the application server WIN-SRV-APP01, DHCP01, the engineering workstation WS-ENG-04 and the
+  admin workstation ADMIN-WS01.
+
+
+  SYMPTOM: Replication DC01 to DC02 has failed for 26 hours: DC02 logs Directory Service event 1925 with error 8524
+  (DNS lookup failure) and DC01''s NETLOGON logged 5774.
+
+
+  OBJECTIVE: Fix the missing DC locator record, force a clean replication cycle and show the summary with zero failures.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live server state and every constraint
+  (no collateral damage, no weakened security setting) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented
+  subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware. Replication is modelled for the
+  one DC pair and decided by the DC locator record, reachability and the one failure it exercises; KCC topology,
+  USN/uptodateness vectors, lingering objects and SYSVOL (DFSR) replication are not.'
+initial_state: 'Replication DC01 to DC02 has failed for 26 hours: DC02 logs Directory Service event 1925 with error
+  8524 (DNS lookup failure) and DC01''s NETLOGON logged 5774.'
+objectives:
+- Read the replication summary and the neighbour's last error
+- Restore DC01's _msdcs CNAME record
+- Force a replication cycle that completes without errors
+- Confirm the summary shows 0 failures
+hints:
+- order: 1
+  cost: 0
+  content: 'Error 8524 is about DNS, not about the network: DC02 cannot find DC01 by its GUID name.'
+- order: 2
+  cost: 10
+  content: repadmin /replsummary and repadmin /showrepl show the failure and the GUID host name; Get-WinEvent -LogName
+    'Directory Service' has events 1925 and 2087.
+- order: 3
+  cost: 25
+  content: Domain controllers locate each other through a CNAME in _msdcs.corp.fixitlab.local named after the DC's
+    object GUID; DC01's record is missing.
+- order: 4
+  cost: 40
+  content: nltest /dsregdns re-registers the DC locator records (restarting Netlogon does it too); do not delete
+    DNS zones.
+- order: 5
+  cost: 60
+  content: 'repadmin /syncall /AdeP then repadmin /replsummary: 0 failures. Do not restart or demote either DC.
+    Key term: apps.vmware_sim.windows_labs'
+summary: Fix the missing DC locator record, force a clean replication cycle and show the summary with zero failures.
+estimated_minutes: 30
+xp_reward: 260
+prerequisites:
+- Basic windows literacy
+tags:
+- fix
+- hands-on
+- windows
+- powershell
+- active-directory
+- replication
+- dns
+- repadmin
+linked_tutorial: windows-server-zero-hero
+what_you_will_learn:
+- Reading repadmin output and error 8524
+- How DCs find each other through _msdcs CNAMEs
+- Fixing the cause before forcing replication
+environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS) and DC02, the
+  file server FS01, the application server WIN-SRV-APP01, DHCP01, the engineering workstation WS-ENG-04 and the
+  admin workstation ADMIN-WS01.'
+tasks:
+- id: task_1
+  title: 'DC02 Has Not Replicated From DC01 for Over a Day: Error 8524'
+  description: Fix the missing DC locator record, force a clean replication cycle and show the summary with zero
+    failures.
+  background: 'Replication DC01 to DC02 has failed for 26 hours: DC02 logs Directory Service event 1925 with error
+    8524 (DNS lookup failure) and DC01''s NETLOGON logged 5774.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: DC01's locator record is still missing, no successful sync was run, the final summary was not
+      checked, or a DC was restarted/zone deleted.
+solution:
+  summary: repadmin /replsummary; nltest /dsregdns; repadmin /syncall /AdeP; repadmin /replsummary.
+  files_changed: []
+  commands_run:
+  - repadmin /replsummary; nltest /dsregdns; repadmin /syncall /AdeP; repadmin /replsummary.
+  reference_docs: windows-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Read the replication summary and the neighbour's last error
+    instruction: repadmin /replsummary; repadmin /showrepl; Get-WinEvent -LogName 'Directory Service' -MaxEvents
+      5. Press Check this task when you are done; the check reads the live server state.
+    expected_output: Read the replication summary and the neighbour's last error
+  - step: 2
+    task: locator
+    command: '# task:locator'
+    next_on: task_check
+    title: DC01's _msdcs CNAME record exists again
+    instruction: nltest /dsregdns (re-registers the DC locator records), or restart Netlogon. Press Check this task
+      when you are done; the check reads the live server state.
+    expected_output: DC01's _msdcs CNAME record exists again
+  - step: 3
+    task: sync
+    command: '# task:sync'
+    next_on: task_check
+    title: A forced replication cycle completes without errors
+    instruction: repadmin /syncall /AdeP. Press Check this task when you are done; the check reads the live server
+      state.
+    expected_output: A forced replication cycle completes without errors
+  - step: 4
+    task: verify
+    command: '# task:verify'
+    next_on: task_check
+    title: repadmin /replsummary shows 0 failures
+    instruction: repadmin /replsummary (after the sync). Press Check this task when you are done; the check reads
+      the live server state.
+    expected_output: repadmin /replsummary shows 0 failures
+limitations:
+- 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
+  of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+- Replication is modelled for the one DC pair and decided by the DC locator record, reachability and the one failure
+  it exercises; KCC topology, USN/uptodateness vectors, lingering objects and SYSVOL (DFSR) replication are not.

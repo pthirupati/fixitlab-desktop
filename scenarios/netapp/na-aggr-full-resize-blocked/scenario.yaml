@@ -1,0 +1,164 @@
+title: vol_web_data Is Nearly Full and Will Not Grow
+slug: na-aggr-full-resize-blocked
+technology: netapp
+category: Capacity & Efficiency
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: netapp
+infrastructure_type: docker
+time_limit: 1500
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: Resize is refused because the aggregate has no room. Free it safely, then grow the volume.
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- aggregate
+- capacity
+- capacity-efficiency
+- fix
+- netapp
+- volume
+what_you_will_learn:
+- Aggregate vs volume capacity
+- Deletion preconditions in ONTAP
+- Deleting only what the ticket authorizes
+description: 'CONTEXT: Ticket STG-2102: vol_web_data is at 95% and resizing it fails. The ticket confirms that vol_scratch
+  (200 GB, 3 GB used) is disposable scratch space on the same aggregate.
+
+
+  IMPACT: The web tier will start failing writes when the volume fills.
+
+
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, node-01 and node-02, an HA
+  pair). Storage VMs svm-prod and svm-dr; aggregates aggr1 (node-01) and aggr2 (node-02); volumes vol_web_data,
+  vol_db_data and vol_dr_copy; one SnapMirror relationship to svm-dr; client host app01 at 10.0.20.15. Work in ONTAP
+  System Manager or the clustershell terminal (type ''help''). Nothing here touches real storage.
+
+
+  SYMPTOM: vol_web_data is at 95% of its size and resizing it from System Manager fails with an error. The ticket
+  lists vol_scratch as disposable.
+
+
+  OBJECTIVE: vol_web_data is at most 80% used and nothing live was deleted.
+
+
+  TASK: Work through the checklist in order, using ONTAP System Manager or the clustershell terminal. Press Check
+  to verify against the live cluster; each checklist item turns green on its own as the infrastructure reaches that
+  state. RULES: Do not touch vol_db_data (it holds a LUN) or vol_web_data''s replication, and delete only what the
+  ticket authorizes. LIMITATIONS: A training model of an ONTAP cluster and System Manager, not NetApp software:
+  capacity, exports and replication are modelled state, not real data paths. `mount-test` / the ''Test mount'' button
+  stands in for running mount on the client app01 (10.0.20.15); it is not an ONTAP command. Aggregate accounting
+  is thick-provisioned (a volume reserves its full size). Real ONTAP also supports thin provisioning, autosize and
+  volume move; none of those are modelled.'
+initial_state: vol_web_data is at 95% of its size and resizing it from System Manager fails with an error. The ticket
+  lists vol_scratch as disposable.
+objectives:
+- The disposable volume vol_scratch is offline or gone
+- vol_scratch is gone and its space is back in aggr1
+- vol_web_data is at most 80% used
+hints:
+- order: 1
+  cost: 10
+  content: 'Where to look: Try the resize and read the exact error. Compare aggr1''s used space with its volumes.
+    One volume is marked disposable in the ticket.'
+- order: 2
+  cost: 20
+  content: 'Step by step: A volume must be offline before it can be deleted. CLI: volume offline -volume vol_scratch;
+    volume delete -volume vol_scratch.'
+- order: 3
+  cost: 40
+  content: 'Full solution: Offline then delete vol_scratch; resize vol_web_data to >= 120 GB. After the delete,
+    250 GB is free on aggr1. 95 GB used needs a size of at least 119 GB for 80%.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: The disposable volume vol_scratch is offline or gone
+  description: Take the disposable volume vol_scratch offline (or remove it)
+  background: Resize is refused because the aggregate has no room. Free it safely, then grow the volume.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Remove vol_scratch and grow vol_web_data to at most 80% utilization without deleting live volumes.
+- id: task_2
+  title: vol_scratch is gone and its space is back in aggr1
+  description: Delete vol_scratch to return its space to aggr1
+  background: Resize is refused because the aggregate has no room. Free it safely, then grow the volume.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Remove vol_scratch and grow vol_web_data to at most 80% utilization without deleting live volumes.
+- id: task_3
+  title: vol_web_data is at most 80% used
+  description: Grow vol_web_data until it is at most 80% used
+  background: Resize is refused because the aggregate has no room. Free it safely, then grow the volume.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Remove vol_scratch and grow vol_web_data to at most 80% utilization without deleting live volumes.
+solution:
+  summary: Offline then delete vol_scratch; resize vol_web_data to >= 120 GB.
+  files_changed: []
+  commands_run:
+  - Offline then delete vol_scratch; resize vol_web_data to >= 120 GB.
+  reference_docs: netapp-fundamentals
+consoles:
+- netapp
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: primary
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+limitations:
+- 'Simulation of an ONTAP cluster and System Manager, not NetApp software: capacity, exports and replication are
+  modelled state, not real data paths.'
+- '`mount-test` / the ''Test mount'' button stands in for running mount on the client app01 (10.0.20.15); it is
+  not an ONTAP command.'
+- Aggregate accounting is thick-provisioned (a volume reserves its full size). Real ONTAP also supports thin provisioning,
+  autosize and volume move; none of those are modelled.
+guided_mode:
+  enabled: true
+  authored: true
+  steps:
+  - step: 1
+    title: Take the disposable volume vol_scratch offline (or remove it)
+    instruction: Take the disposable volume vol_scratch offline (or remove it). Press Check this task when you are
+      done; the check reads the live cluster state.
+    command: '# task:offline'
+    task: offline
+    expected_output: The disposable volume vol_scratch is offline or gone
+    next_on: task_check
+  - step: 2
+    title: Delete vol_scratch to return its space to aggr1
+    instruction: Delete vol_scratch to return its space to aggr1. Press Check this task when you are done; the check
+      reads the live cluster state.
+    command: '# task:delete'
+    task: delete
+    expected_output: vol_scratch is gone and its space is back in aggr1
+    next_on: task_check
+  - step: 3
+    title: Grow vol_web_data until it is at most 80% used
+    instruction: Grow vol_web_data until it is at most 80% used. Press Check this task when you are done; the check
+      reads the live cluster state.
+    command: '# task:grow'
+    task: grow
+    expected_output: vol_web_data is at most 80% used
+    next_on: task_check

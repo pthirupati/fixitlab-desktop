@@ -1,0 +1,255 @@
+title: Fix the Mutating useReducer Reducer
+slug: react-fix-reducer-immutability
+technology: react
+category: Fix
+description: 'CONTEXT: A team operating React frontends has raised a ticket for `Fix the Mutating useReducer
+  Reducer`. A customer-facing workflow is degraded and the on-call engineer (you) must diagnose and resolve
+  it. Business impact: reduced service reliability and blocked users until the underlying state is repaired.
+
+  ENVIRONMENT: You are working in FixitLab''s offline React application. The architecture is a single
+  lab-primary node exposing components, hooks, router, and build output; treat it as the production host
+  for this incident. All tools run locally — no paid APIs or external cloud calls are required.
+
+  SYMPTOM / STARTING STATE: cartReducer(state, action) powers a shopping cart with useReducer, but the
+  ADD_ITEM case calls state.items.push(...) and returns the same state object. Because the array is mutated
+  in place and the state reference never changes, React''s bailout skips the re-render. Make the reducer
+  pure.
+
+  OBJECTIVE: See that the reducer mutates the previous state and returns the same reference; Return a
+  brand-new state object with a new items array on every change; Keep the previous state untouched so
+  React detects the update. Acceptance criteria: the change is minimal and reversible, and success means
+  all hidden tests pass.
+
+  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
+  already on the host. Make the smallest configuration change that moves the system toward the objective
+  (edit the relevant components, hooks, router, and build output), changing one thing at a time. Check
+  your work continuously against the objective — success means all hidden tests pass.
+
+  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
+  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
+  once.
+
+  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
+  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
+  Never stack unverified changes.
+
+  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
+  marker files — the checker validates real system state.'
+difficulty: easy
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+jira_priority: Medium
+time_limit: 1200
+max_score: 100
+is_free: true
+dual_terminal: false
+objectives:
+- See that the reducer mutates the previous state and returns the same reference
+- Return a brand-new state object with a new items array on every change
+- Keep the previous state untouched so React detects the update
+initial_state: cartReducer(state, action) powers a shopping cart with useReducer, but the ADD_ITEM case
+  calls state.items.push(...) and returns the same state object. Because the array is mutated in place
+  and the state reference never changes, React's bailout skips the re-render. Make the reducer pure.
+solution_explanation: 'React''s useReducer bails out of a re-render when the reducer returns the exact
+  same object
+
+  reference it was given (Object.is(prev, next) === true). Calling state.items.push() mutates
+
+  the existing array AND returns the same top-level object, so React sees no change. A pure
+
+  reducer never touches the incoming state: it builds a NEW object ({ ...state, items: [...] })
+
+  with a NEW array. Here ADD_ITEM appends with [...state.items, item] (or increments quantity
+
+  for an existing id), and REMOVE_ITEM uses filter — both produce fresh references, leaving the
+
+  previous state object completely unchanged.
+
+  '
+coding_spec:
+  language: javascript
+  entrypoint: solution.js
+  kind: fix
+  instructions: "Fix cartReducer(state, action) so it is a PURE reducer for a useReducer cart.\nState\
+    \ shape: { items: [{ id, name, qty }] }.\n  - ADD_ITEM (action.item = { id, name }): if an item with\
+    \ that id already exists,\n    return state with that item's qty incremented by 1; otherwise append\
+    \ { id, name, qty: 1 }.\n  - REMOVE_ITEM (action.id): return state without the item that has that\
+    \ id.\n  - any unknown action type: return the state unchanged (same reference is fine here).\nThe\
+    \ reducer must NEVER mutate the incoming state or its items array — always return new\nobjects/arrays\
+    \ so React detects the change.\nClick Run to try it, then Check Solution to grade against all tests.\n"
+  files:
+  - path: solution.js
+    content: "function cartReducer(state, action) {\n  switch (action.type) {\n    case 'ADD_ITEM':\n\
+      \      // BUG: mutates state.items in place and returns the SAME state object,\n      // so React's\
+      \ bailout skips the re-render.\n      state.items.push({ id: action.item.id, name: action.item.name,\
+      \ qty: 1 });\n      return state;\n    case 'REMOVE_ITEM':\n      // BUG: also mutates the existing\
+      \ array.\n      const idx = state.items.findIndex((it) => it.id === action.id);\n      if (idx !==\
+      \ -1) state.items.splice(idx, 1);\n      return state;\n    default:\n      return state;\n  }\n\
+      }\n"
+    readonly: false
+  visible_tests:
+  - name: adds a new item with qty 1
+    code: 'const prev = { items: [] };
+
+      const next = cartReducer(prev, { type: ''ADD_ITEM'', item: { id: ''a'', name: ''Apple'' } });
+
+      assert(JSON.stringify(next.items) === JSON.stringify([{ id: ''a'', name: ''Apple'', qty: 1 }]),
+      JSON.stringify(next.items));
+
+      '
+  - name: returns a new state reference
+    code: 'const prev = { items: [] };
+
+      const next = cartReducer(prev, { type: ''ADD_ITEM'', item: { id: ''a'', name: ''Apple'' } });
+
+      assert(next !== prev, ''reducer returned the same state reference'');
+
+      '
+  hidden_tests:
+  - name: does not mutate previous state
+    code: 'const prev = { items: [] };
+
+      cartReducer(prev, { type: ''ADD_ITEM'', item: { id: ''a'', name: ''Apple'' } });
+
+      assert(prev.items.length === 0, ''previous state was mutated: '' + JSON.stringify(prev.items));
+
+      '
+  - name: existing id increments qty
+    code: 'const prev = { items: [{ id: ''a'', name: ''Apple'', qty: 1 }] };
+
+      const next = cartReducer(prev, { type: ''ADD_ITEM'', item: { id: ''a'', name: ''Apple'' } });
+
+      assert(next.items.length === 1 && next.items[0].qty === 2, JSON.stringify(next.items));
+
+      '
+  - name: increment does not mutate the old item
+    code: 'const prev = { items: [{ id: ''a'', name: ''Apple'', qty: 1 }] };
+
+      cartReducer(prev, { type: ''ADD_ITEM'', item: { id: ''a'', name: ''Apple'' } });
+
+      assert(prev.items[0].qty === 1, ''old item object was mutated: '' + JSON.stringify(prev.items[0]));
+
+      '
+  - name: new items array reference on add
+    code: 'const prev = { items: [{ id: ''a'', name: ''Apple'', qty: 1 }] };
+
+      const next = cartReducer(prev, { type: ''ADD_ITEM'', item: { id: ''b'', name: ''Banana'' } });
+
+      assert(next.items !== prev.items, ''items array reference was reused'');
+
+      '
+  - name: remove filters the item out without mutating
+    code: 'const prev = { items: [{ id: ''a'', name: ''Apple'', qty: 1 }, { id: ''b'', name: ''Banana'',
+      qty: 1 }] };
+
+      const next = cartReducer(prev, { type: ''REMOVE_ITEM'', id: ''a'' });
+
+      assert(next.items.length === 1 && next.items[0].id === ''b'', JSON.stringify(next.items));
+
+      assert(prev.items.length === 2, ''previous state was mutated on remove'');
+
+      '
+  - name: unknown action returns same reference
+    code: 'const prev = { items: [{ id: ''a'', name: ''Apple'', qty: 1 }] };
+
+      const next = cartReducer(prev, { type: ''NOPE'' });
+
+      assert(next === prev, ''unknown action should return the same state reference'');
+
+      '
+  timeout: 8
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT — what to observe and why:
+
+    Do not touch anything yet. First observe the symptom: fix the mutating useReducer reducer is not behaving
+    as the scenario objectives require. This lab is about fix the mutating useReducer reducer — how fix
+    the mutating useReducer reducer behaves in a React frontends environment. Read the objectives and
+    the current state, and note precisely what looks wrong versus healthy before you form any theory.'
+- order: 2
+  cost: 10
+  content: 'APPROACH — the troubleshooting method:
+
+    Work from evidence, not guesses. For fix the mutating useReducer reducer problems the reliable method
+    is: (1) reproduce/observe the failure, (2) narrow from the whole system down to the one component
+    that owns the symptom, (3) change exactly one thing, (4) re-check. Fix the underlying misconfiguration
+    you identified (not just the noisy log line), changing one thing at a time.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — the diagnostic command(s):
+
+    Open `solution.js`, read the instructions, and run the visible tests to see which assertion fails
+    first.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — isolate the subsystem:
+
+    1. From the evidence above, decide which single part of fix the mutating useReducer reducer is at
+    fault.
+
+    2. Re-run the most relevant of components, hooks, router, and build output focused on just that part
+    to confirm it.
+
+    3. State a one-line hypothesis: the smallest change that would move the state from ''fix the mutating
+    useReducer reducer is not behaving as the scenario objectives require'' toward ''all hidden tests
+    pass''.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
+
+    1. Edit `solution.js` with the smallest correct change.
+
+    2. Re-run visible tests, then Check Solution (includes hidden tests).
+
+    3. Confirm every test passes.
+
+    WHY: coding labs grade against hidden test cases, not marker files.'
+summary: Complete the fix the mutating usereducer reducer react lab and verify success with the checker
+estimated_minutes: 20
+xp_reward: 100
+prerequisites:
+- Basic react literacy
+tags:
+- fix
+- hands-on
+- react
+linked_tutorial: react-frontend-zero-hero
+what_you_will_learn:
+- See that the reducer mutates the previous state and returns the same reference
+- Return a brand-new state object with a new items array on every change
+- Keep the previous state untouched so React detects the update
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab React application
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - react
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Fix the Mutating useReducer Reducer
+  description: Restore healthy behavior for Fix the Mutating useReducer Reducer by investigating the failure,
+    applying the smallest safe fix, and validating the outcome.
+  background: 'This react lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
+      submit again.
+solution:
+  summary: The solution passes all hidden tests by implementing the required behavior in code.
+  files_changed: []
+  commands_run: []
+  reference_docs: react-fundamentals

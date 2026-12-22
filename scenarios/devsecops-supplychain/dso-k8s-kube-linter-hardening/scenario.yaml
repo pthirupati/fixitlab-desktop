@@ -1,0 +1,164 @@
+title: 'Kubernetes manifests: a kube-linter gate, a hardened Deployment and a documented exception'
+slug: dso-k8s-kube-linter-hardening
+technology: devsecops-supplychain
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Kubernetes manifests: a kube-linter gate, a hardened Deployment and a documented exception.
+
+
+  ENVIRONMENT: FixitLab''s DevSecOps workbench: a small repository with a GitHub-Actions-style workflow, scanner
+  configuration and supply-chain policy files in an editor, and a console that runs the pipeline model with deterministic
+  stub scanners. Offline and synthetic: real YAML grammar, real flag semantics, nothing executed for real.
+
+
+  TICKET: The manifest lint is advisory (`|| true`) and .kube-linter.yaml excludes eight checks, so the api Deployment
+  runs as root with a mutable image tag, no resource requests, a plain-text database password and the default service
+  account. Make the gate block, harden the api without changing what it does, and handle the monitoring DaemonSet''s
+  legitimate hostNetwork/hostPID with the documented annotation instead of an exclude.
+
+
+  OBJECTIVE: Make kube-linter a gate, harden a Deployment without changing behaviour and record a monitoring DaemonSet''s
+  exception with annotations.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: The kube-linter model implements fifteen of its built-in checks with their names (privileged-container,
+  run-as-non-root, no-read-only-root-fs, unset-*-requirements, latest-tag, host-network/pid/ipc, docker-sock, privilege-escalation-container,
+  drop-net-raw-capability, env-var-secret, default-service-account); messages are paraphrased. Nothing is applied
+  to a cluster; the exception annotation syntax is kube-linter''s own. The pipeline, the scanners, the registries
+  and every package or image are a deterministic synthetic model (real YAML grammar, real flag semantics, no network,
+  nothing executed for real); versions, CVE ids and digests are invented for the lab.'
+objectives:
+- Remove the || true and the global excludes
+- Harden the api Deployment while keeping image, port, replicas and writable /tmp
+- Move the database password to a Secret reference and a dedicated ServiceAccount
+- Annotate the host-network and host-pid exception with SEC-77
+initial_state: The manifest lint is advisory (`|| true`) and .kube-linter.yaml excludes eight checks, so the api
+  Deployment runs as root with a mutable image tag, no resource requests, a plain-text database password and the
+  default service account. Make the gate block, harden the api without changing what it does, and handle the monitoring
+  DaemonSet's legitimate hostNetwork/hostPID with the documented annotation instead of an exclude.
+hints:
+- order: 1
+  cost: 0
+  content: 'Run `kube-linter lint k8s/`: each line ends with the check name that fired.'
+- order: 2
+  cost: 10
+  content: 'ci.yml has `|| true` and .kube-linter.yaml excludes eight checks: set `checks: exclude: []`.'
+- order: 3
+  cost: 25
+  content: 'securityContext on the api container: runAsNonRoot: true, runAsUser: 10001, readOnlyRootFilesystem:
+    true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}; add resources requests and limits.'
+- order: 4
+  cost: 40
+  content: 'env DB_PASSWORD: valueFrom.secretKeyRef {name: api-db, key: password}; serviceAccountName: api and a
+    ServiceAccount named api in k8s/serviceaccount.yaml; image registry.acme.test/shop/api:1.4.2.'
+- order: 5
+  cost: 60
+  content: On the DaemonSet add annotations ignore-check.kube-linter.io/host-network and ignore-check.kube-linter.io/host-pid,
+    each with a reason ending in SEC-77; keep hostNetwork and hostPID true.
+estimated_minutes: 35
+xp_reward: 280
+summary: Make kube-linter a gate, harden a Deployment without changing behaviour and record a monitoring DaemonSet's
+  exception with annotations.
+tags:
+- devsecops
+- hands-on
+- supply-chain
+- ci-cd
+- kubernetes
+- kube-linter
+- manifests
+what_you_will_learn:
+- Kubernetes manifest linting in CI
+- Hardening without changing behaviour
+- Documented per-object exceptions
+consoles:
+- secops
+dual_terminal: false
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The lint job fails on the current manifests, deploy does not run, and there is no `|| tru…
+    instruction: kube-linter lint k8s/ as a plain step; empty the exclude list in .kube-linter.yaml. Press Check
+      this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: The lint job fails on the current manifests, deploy does not run, and there is no `|| true`,
+      continue-on-error or global exclude
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: 'The api Deployment passes every check without excludes and still behaves the same: pinned…'
+    instruction: 'securityContext: runAsNonRoot, readOnlyRootFilesystem, allowPrivilegeEscalation false, capabilities
+      drop [ALL]; resources requests/limits; valueFrom.secretKeyRef; serviceAccountName: api + a ServiceAccount.
+      Press Check this task when you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: 'The api Deployment passes every check without excludes and still behaves the same: pinned
+      image, 3 replicas, port 8080, writable /tmp, password from Secret api-db, own ServiceAccount'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: node-exporter keeps hostNetwork and hostPID with the SEC-77 annotations, the whole direct…
+    instruction: 'metadata.annotations: ignore-check.kube-linter.io/host-network and /host-pid, each with a reason
+      that cites SEC-77. Press Check this task when you are done; the check runs your files against the lab''s hidden
+      cases.'
+    expected_output: node-exporter keeps hostNetwork and hostPID with the SEC-77 annotations, the whole directory
+      lints clean, the pipeline is green, and a privileged Deployment planted under k8s/ stops it
+tasks:
+- id: task_1
+  title: 'Kubernetes manifests: a kube-linter gate, a hardened Deployment and a documented exception'
+  description: Make kube-linter a gate, harden a Deployment without changing behaviour and record a monitoring DaemonSet's
+    exception with annotations.
+  background: The manifest lint is advisory (`|| true`) and .kube-linter.yaml excludes eight checks, so the api
+    Deployment runs as root with a mutable image tag, no resource requests, a plain-text database password and the
+    default service account. Make the gate block, harden the api without changing what it does, and handle the monitoring
+    DaemonSet's legitimate hostNetwork/hostPID with the documented annotation instead of an exclude.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The lint job passes with findings, the api changed behaviour, or the exception is undocumented.
+solution:
+  summary: kube-linter lint k8s/ with no excludes; hardened api (securityContext, resources, pinned tag, secretKeyRef,
+    ServiceAccount api, emptyDir /tmp); ignore-check.kube-linter.io/host-network and host-pid annotations citing
+    SEC-77.
+  files_changed: []
+  commands_run:
+  - kube-linter lint k8s/ with no excludes; hardened api (securityContext, resources, pinned tag, secretKeyRef,
+    ServiceAccount api, emptyDir /tmp); ignore-check.kube-linter.io/host-network and host-pid annotations citing
+    SEC-77.
+  reference_docs: devsecops-supplychain
+limitations:
+- The kube-linter model implements fifteen of its built-in checks with their names (privileged-container, run-as-non-root,
+  no-read-only-root-fs, unset-*-requirements, latest-tag, host-network/pid/ipc, docker-sock, privilege-escalation-container,
+  drop-net-raw-capability, env-var-secret, default-service-account); messages are paraphrased.
+- Nothing is applied to a cluster; the exception annotation syntax is kube-linter's own.
+- The pipeline, the scanners, the registries and every package or image are a deterministic synthetic model (real
+  YAML grammar, real flag semantics, no network, nothing executed for real); versions, CVE ids and digests are invented
+  for the lab.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []

@@ -1,0 +1,150 @@
+title: WIN-SRV-APP01 Is Pinned at 95% CPU and the Culprit Keeps Coming Back
+slug: win-runaway-process-cpu
+technology: windows
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: windows
+time_limit: 1200
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The data-centre operations team has raised a ticket: WIN-SRV-APP01 Is Pinned at 95% CPU and
+  the Culprit Keeps Coming Back.
+
+
+  ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS) and DC02, the
+  file server FS01, the application server WIN-SRV-APP01, DHCP01, the engineering workstation WS-ENG-04 and the
+  admin workstation ADMIN-WS01.
+
+
+  SYMPTOM: The order screens are slow and the CPU has been near 95% since this morning. Killing reportgen.exe helps
+  for under a minute and then it is back.
+
+
+  OBJECTIVE: Find the process eating the CPU, find what keeps starting it, stop both without touching SQL Server
+  or a system process, and confirm the CPU stays low.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live server state and every constraint
+  (no collateral damage, no weakened security setting) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented
+  subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware. CPU use is modelled per process
+  (a fixed share while it runs); memory, handles and thread counts are plausible but do not change. The task fires
+  its process again about 45 seconds after you stop it, while the task is enabled.'
+initial_state: The order screens are slow and the CPU has been near 95% since this morning. Killing reportgen.exe
+  helps for under a minute and then it is back.
+objectives:
+- Identify the process using the CPU
+- Find the scheduled task that restarts it
+- Stop the process and keep it from restarting without deleting the task
+- Check again that the CPU stays low and SQL Server is untouched
+hints:
+- order: 1
+  cost: 0
+  content: 'Sort by what matters: CPU time per process. The culprit is not a Windows component.'
+- order: 2
+  cost: 10
+  content: Get-Process | Sort-Object CPU -Descending | Select-Object -First 5 shows reportgen at the top; Get-Counter
+    '\Processor(_Total)\% Processor Time' shows the total.
+- order: 3
+  cost: 25
+  content: 'A process that returns within a minute is being started by something: Get-ScheduledTask lists the tasks,
+    and ReportCrunch runs reportgen.exe every minute as CORP\svc-report.'
+- order: 4
+  cost: 40
+  content: Disable-ScheduledTask -TaskName ReportCrunch keeps the task for the report team; then Stop-Process -Name
+    reportgen -Force ends the running copy.
+- order: 5
+  cost: 60
+  content: 'Verify with Start-Sleep 60 and Get-Process again: reportgen must not be back and MSSQLSERVER must still
+    be running. Do not stop sqlservr, svchost or lsass. Key term: apps.vmware_sim.windows_labs'
+summary: Find the process eating the CPU, find what keeps starting it, stop both without touching SQL Server or
+  a system process, and confirm the CPU stays low.
+estimated_minutes: 20
+xp_reward: 170
+prerequisites:
+- Basic windows literacy
+tags:
+- fix
+- hands-on
+- windows
+- powershell
+- processes
+- scheduled-tasks
+- performance
+linked_tutorial: windows-server-zero-hero
+what_you_will_learn:
+- Finding the top CPU consumer from the command line
+- Following a respawning process back to its scheduled task
+- Stopping work safely without collateral damage
+environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS) and DC02, the
+  file server FS01, the application server WIN-SRV-APP01, DHCP01, the engineering workstation WS-ENG-04 and the
+  admin workstation ADMIN-WS01.'
+tasks:
+- id: task_1
+  title: WIN-SRV-APP01 Is Pinned at 95% CPU and the Culprit Keeps Coming Back
+  description: Find the process eating the CPU, find what keeps starting it, stop both without touching SQL Server
+    or a system process, and confirm the CPU stays low.
+  background: The order screens are slow and the CPU has been near 95% since this morning. Killing reportgen.exe
+    helps for under a minute and then it is back.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: reportgen.exe is still running or will be restarted by its task, the CPU is still high, SQL Server
+      or a system process was stopped, or the check after the change was not made.
+solution:
+  summary: Get-Process | Sort-Object CPU -Descending; Get-ScheduledTask; Disable-ScheduledTask -TaskName ReportCrunch;
+    Stop-Process -Name reportgen -Force; Start-Sleep 60; Get-Process.
+  files_changed: []
+  commands_run:
+  - Get-Process | Sort-Object CPU -Descending; Get-ScheduledTask; Disable-ScheduledTask -TaskName ReportCrunch;
+    Stop-Process -Name reportgen -Force; Start-Sleep 60; Get-Process.
+  reference_docs: windows-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: find
+    command: '# task:find'
+    next_on: task_check
+    title: Find the process using the CPU
+    instruction: Get-Process | Sort-Object CPU -Descending | Select-Object -First 5; Get-Counter '\Processor(_Total)\%
+      Processor Time'. Press Check this task when you are done; the check reads the live server state.
+    expected_output: Find the process using the CPU
+  - step: 2
+    task: cause
+    command: '# task:cause'
+    next_on: task_check
+    title: Find what keeps starting it
+    instruction: Get-ScheduledTask | Format-Table TaskName,State and the task's Actions; tasklist /v also shows
+      the user. Press Check this task when you are done; the check reads the live server state.
+    expected_output: Find what keeps starting it
+  - step: 3
+    task: stop
+    command: '# task:stop'
+    next_on: task_check
+    title: reportgen.exe is stopped and cannot restart itself
+    instruction: Disable-ScheduledTask -TaskName ReportCrunch (keeps it for the report team) and Stop-Process -Name
+      reportgen -Force. Press Check this task when you are done; the check reads the live server state.
+    expected_output: reportgen.exe is stopped and cannot restart itself
+  - step: 4
+    task: calm
+    command: '# task:calm'
+    next_on: task_check
+    title: The CPU is back to normal and you checked again after the change
+    instruction: Get-Process / Get-Counter again; wait a minute (Start-Sleep 60) and confirm reportgen does not
+      return. Press Check this task when you are done; the check reads the live server state.
+    expected_output: The CPU is back to normal and you checked again after the change
+limitations:
+- 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
+  of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+- CPU use is modelled per process (a fixed share while it runs); memory, handles and thread counts are plausible
+  but do not change. The task fires its process again about 45 seconds after you stop it, while the task is enabled.

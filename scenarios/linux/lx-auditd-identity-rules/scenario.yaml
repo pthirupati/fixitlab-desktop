@@ -1,0 +1,165 @@
+title: 'Audit Rules That Never Loaded: A Typo''d Path Stops augenrules at Line Two'
+slug: lx-auditd-identity-rules
+technology: linux
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: /root/AUDIT-REQUIREMENTS.txt (AU-7) lists the rules the compliance scan expects. Someone
+  edited /etc/audit/rules.d/50-identity.rules but `auditctl -l` still shows only the sshd_config watch.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `augenrules --load` prints `Error sending add rule data request (No such file or directory)` and `auditctl
+  -l` lists just one rule.
+
+
+  OBJECTIVE: Repair a rules.d file with a bad watch path, add the required identity, sudoers and execve rules persistently
+  and load them into the kernel.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: auditctl is modelled for watch rules (-w -p -k) and syscall rules (-a -S -F -k) with a subset of
+  syscalls and fields; a watch needs an existing path, as in the kernel. augenrules builds /etc/audit/audit.rules
+  from rules.d and loads it line by line, stopping at the first error; error texts follow the real tool where its
+  format is known. No audit events are generated: ausearch -k is not modelled for these rules.'
+objectives:
+- Find which rules.d line auditctl rejects
+- Fix it and add the missing identity, sudoers and execve rules persistently in rules.d
+- Regenerate and load with augenrules --load
+- Verify with auditctl -l and keep the existing sshd_config watch
+initial_state: '`augenrules --load` prints `Error sending add rule data request (No such file or directory)` and
+  `auditctl -l` lists just one rule.'
+hints:
+- order: 1
+  cost: 0
+  content: '`augenrules --load` reports the failing line of the generated /etc/audit/audit.rules; `cat /etc/audit/rules.d/*.rules`
+    shows the sources. Rules before the bad line load, the ones after never do.'
+- order: 2
+  cost: 10
+  content: The second line watches /etc/shadows, which does not exist (`ls /etc/shadow*`). Correct it to /etc/shadow.
+- order: 3
+  cost: 25
+  content: 'Add to a rules.d file: `-w /etc/gshadow -p wa -k identity`, `-w /etc/sudoers -p wa -k sudoers`, `-w
+    /etc/sudoers.d/ -p wa -k sudoers` and `-a always,exit -F arch=b64 -S execve -F euid=0 -k rootcmd`.'
+- order: 4
+  cost: 40
+  content: '`auditctl -w ...` only changes the running kernel and is gone after a restart; the persistent source
+    is /etc/audit/rules.d/*.rules, applied with `augenrules --load`. Verify with `auditctl -l`.'
+- order: 5
+  cost: 60
+  content: sed -i 's|/etc/shadows|/etc/shadow|' /etc/audit/rules.d/50-identity.rules; append the four rules with
+    echo >> /etc/audit/rules.d/50-identity.rules; augenrules --load; auditctl -l.
+summary: Repair a rules.d file with a bad watch path, add the required identity, sudoers and execve rules persistently
+  and load them into the kernel.
+estimated_minutes: 35
+xp_reward: 350
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- auditd
+- auditctl
+- augenrules
+- audit-rules
+- rules.d
+- compliance
+- identity
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- rules.d vs runtime auditctl rules
+- augenrules --load
+- Watch rules (-w -p -k) and syscall rules (-a -S -F)
+- Reading a load error line
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Audit Rules That Never Loaded: A Typo''d Path Stops augenrules at Line Two'
+  description: Repair a rules.d file with a bad watch path, add the required identity, sudoers and execve rules
+    persistently and load them into the kernel.
+  background: '`augenrules --load` prints `Error sending add rule data request (No such file or directory)` and
+    `auditctl -l` lists just one rule.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Correct /etc/shadows to /etc/shadow in 50-identity.rules, append the gshadow, sudoers, sudoers.d and
+    execve (euid=0, key rootcmd) rules, then augenrules --load and check auditctl -l.
+  files_changed: []
+  commands_run:
+  - Correct /etc/shadows to /etc/shadow in 50-identity.rules, append the gshadow, sudoers, sudoers.d and execve
+    (euid=0, key rootcmd) rules, then augenrules --load and check auditctl -l.
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Every rule under /etc/audit/rules.d is accepted by auditctl
+    instruction: Every rule under /etc/audit/rules.d is accepted by auditctl. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: Every rule under /etc/audit/rules.d is accepted by auditctl
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Persistent watches cover passwd, shadow, group, gshadow (identity) and sudoers,…
+    instruction: Persistent watches cover passwd, shadow, group, gshadow (identity) and sudoers, sudoers.d (sudoers).
+      Work in the terminal, then press Check this task; the check reads the live state of the host.
+    expected_output: Persistent watches cover passwd, shadow, group, gshadow (identity) and sudoers, sudoers.d (sudoers)
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: A persistent rule logs execve by euid 0 with key rootcmd
+    instruction: A persistent rule logs execve by euid 0 with key rootcmd. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: A persistent rule logs execve by euid 0 with key rootcmd
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: All of them are loaded in the running audit system
+    instruction: All of them are loaded in the running audit system. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: All of them are loaded in the running audit system
+limitations:
+- auditctl is modelled for watch rules (-w -p -k) and syscall rules (-a -S -F -k) with a subset of syscalls and
+  fields; a watch needs an existing path, as in the kernel.
+- augenrules builds /etc/audit/audit.rules from rules.d and loads it line by line, stopping at the first error;
+  error texts follow the real tool where its format is known.
+- 'No audit events are generated: ausearch -k is not modelled for these rules.'

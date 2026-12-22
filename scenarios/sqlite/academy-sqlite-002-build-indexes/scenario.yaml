@@ -1,0 +1,159 @@
+title: Index the orders lookups
+slug: academy-sqlite-002-build-indexes
+technology: sqlite
+category: Build
+difficulty: easy
+scenario_type: do
+lab_mode: simulation
+simulation_type: database
+time_limit: 900
+max_score: 100
+is_free: true
+infrastructure_type: docker
+jira_priority: Low
+description: 'CONTEXT: Index the orders lookups. A team runs this service on SQLite and has raised a ticket;
+  the on-call engineer (you) fixes it in the SQL editor.
+
+
+  ENVIRONMENT: FixitLab SQL editor on a real SQLite engine. You write one SQL script; Check Solution runs
+  it on a fresh database and tests the resulting tables, rows, indexes and query plans.
+
+
+  SYMPTOM / STARTING STATE: The orders lookup and the customers email lookup scan the whole table.
+
+
+  OBJECTIVE: Two hot queries are slow on a table with 3,000 orders:
+
+
+  VERIFY: Check Solution passes every visible and hidden test. Any correct SQL passes — the grader checks
+  behaviour, not wording.
+
+  '
+objectives:
+- Complete solution.sql so the visible tests pass
+- Pass Check Solution (hidden tests assert real behaviour)
+- Understand why each constraint, index or pragma is needed
+initial_state: The orders lookup and the customers email lookup scan the whole table. solution.sql contains
+  the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT — Run EXPLAIN QUERY PLAN on the query — SCAN means every row is read.
+- order: 2
+  cost: 10
+  content: 'APPROACH — A composite index helps when the WHERE columns are equality tests: put those first.'
+- order: 3
+  cost: 25
+  content: WHICH TOOL — Rows come back already sorted if the ORDER BY column is next in the index.
+- order: 4
+  cost: 40
+  content: NARROW DOWN — Equality columns first (fk, status), then the ORDER BY column (created_at).
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION — A UNIQUE index both speeds the email lookup and prevents duplicates.
+summary: Complete the database indexes — build lab sqlite lab and verify success with the checker
+estimated_minutes: 15
+xp_reward: 100
+prerequisites:
+- Basic sqlite literacy
+tags:
+- do
+- hands-on
+- sqlite
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- A working database indexes setup must exist by the end of this lab
+- Configuration should follow team conventions and be easy to audit
+- The result should pass validation without manual cleanup
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQLite database file
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Index the orders lookups
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: This lab is graded against a real SQLite engine, not a script of expected commands.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing — re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: impl
+  instructions: "Two hot queries are slow on a table with 3,000 orders:\n\n  SELECT id, amount FROM orders\
+    \ WHERE customer_id = 7 AND status = 'paid' ORDER BY created_at;\n  SELECT id FROM customers WHERE\
+    \ email = 'customer5@example.test';\n\nAdd indexes so BOTH are index lookups. The first also has an\
+    \ ORDER BY — choose the\ncolumn order so SQLite does not need a separate sort. The grader checks the\
+    \ query\nplan (EXPLAIN QUERY PLAN), not the name of your index. Keep the data as it is.\n\nEdit solution.sql,\
+    \ then Check Solution to grade it.\n"
+  files:
+  - path: solution.sql
+    content: "CREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL,\n  email TEXT\
+      \ NOT NULL\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER NOT NULL,\n\
+      \  amount INTEGER NOT NULL,\n  status TEXT NOT NULL DEFAULT 'new',\n  created_at TEXT NOT NULL\n\
+      );\nINSERT INTO customers(name, email) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM\
+      \ n WHERE i < 50) SELECT 'customer-' || i, 'customer' || i || '@example.test' FROM n;\nINSERT INTO\
+      \ orders(customer_id, amount, status, created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT\
+      \ i+1 FROM n WHERE i < 3000) SELECT (i % 50) + 1, (i * 37) % 1000, CASE i % 3 WHEN 0 THEN 'new'\
+      \ WHEN 1 THEN 'paid' ELSE 'shipped' END, datetime('2024-01-01', '+' || i || ' minutes') FROM n;\n\
+      \n-- Slow query 1:  SELECT id, amount FROM orders WHERE customer_id = 7 AND status = 'paid' ORDER\
+      \ BY created_at\n-- Slow query 2:  SELECT id FROM customers WHERE email = 'customer5@example.test'\n\
+      -- TODO: add the indexes so both queries are index lookups, not table scans.\n"
+    readonly: false
+  visible_tests:
+  - name: orders lookup uses an index
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nplan = explain(\"SELECT id, amount FROM orders WHERE customer_id\
+      \ = 7 AND status = 'paid' ORDER BY created_at\")\nassert 'USING' in plan and 'INDEX' in plan, plan"
+  - name: customers email lookup uses an index
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nplan = explain(\"SELECT id FROM customers WHERE email =\
+      \ 'customer5@example.test'\")\nassert 'INDEX' in plan, plan"
+  hidden_tests:
+  - name: no full table scan on the child query
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nplan = explain(\"SELECT id, amount FROM orders WHERE customer_id\
+      \ = 7 AND status = 'paid' ORDER BY created_at\")\nassert 'SCAN' not in plan, plan"
+  - name: ORDER BY is satisfied by the index (no temp b-tree sort)
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nplan = explain(\"SELECT id, amount FROM orders WHERE customer_id\
+      \ = 7 AND status = 'paid' ORDER BY created_at\")\nassert 'TEMP B-TREE' not in plan, plan"
+  - name: email is unique
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert raises(\"INSERT INTO customers(name, email) VALUES\
+      \ ('dup', 'customer5@example.test')\")"
+  - name: data is intact
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('SELECT COUNT(*) FROM orders') == 3000 and\
+      \ scalar('SELECT COUNT(*) FROM customers') == 50"
+  - name: does not over-index
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert len(indexes('orders')) <= 3, indexes('orders')"
+  timeout: 8
+solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nCREATE\
+  \ TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL,\n  email TEXT NOT NULL\n);\nCREATE\
+  \ TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER NOT NULL,\n  amount INTEGER NOT NULL,\n\
+  \  status TEXT NOT NULL DEFAULT 'new',\n  created_at TEXT NOT NULL\n);\nINSERT INTO customers(name,\
+  \ email) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 50) SELECT 'customer-'\
+  \ || i, 'customer' || i || '@example.test' FROM n;\nINSERT INTO orders(customer_id, amount, status,\
+  \ created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 3000) SELECT (i\
+  \ % 50) + 1, (i * 37) % 1000, CASE i % 3 WHEN 0 THEN 'new' WHEN 1 THEN 'paid' ELSE 'shipped' END, datetime('2024-01-01',\
+  \ '+' || i || ' minutes') FROM n;\nCREATE INDEX idx_orders_lookup ON orders(customer_id, status, created_at);\n\
+  CREATE UNIQUE INDEX idx_customers_email ON customers(email);\n"

@@ -1,0 +1,234 @@
+title: A 400-byte row is read from disk to return two columns
+slug: my-covering-index-wide-table
+technology: mysql
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1200
+max_score: 100
+is_free: true
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: A 400-byte row is read from disk to return two columns. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for MySQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a MySQL server and MySQL-only syntax (ENGINE=InnoDB, ON DUPLICATE KEY, backticks) is not accepted.
+
+  SYMPTOM / STARTING STATE: The 'my recent visits' tile is slow and the buffer pool is churning. EXPLAIN shows the query finds rows through idx_pv_user and then fetches every full row (with user_agent and referrer) just to return two small columns.
+
+  OBJECTIVE: Build a covering index so the dashboard query is answered from the index alone, without touching the wide table rows.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: MySQL InnoDB shows 'Using index' in EXPLAIN for the same idea; secondary indexes there implicitly include the primary key.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read ''USING COVERING INDEX'' in a plan and know what it saves'
+initial_state: The 'my recent visits' tile is slow and the buffer pool is churning. EXPLAIN shows the query finds
+  rows through idx_pv_user and then fetches every full row (with user_agent and referrer) just to return two small
+  columns. solution.sql contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Read the plan: ''USING INDEX idx_pv_user'' followed by lookups into the table. Which columns
+    does the query actually return or filter on?'
+- order: 2
+  cost: 10
+  content: APPROACH - A covering index contains every column the query needs, so the table is never touched. Which
+    three columns appear in the WHERE, ORDER BY and SELECT?
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - Order the columns: equality first (user_id), then the range/ordering column (viewed_at),
+    then the extra columns that only need to be returned (duration_ms).'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - A covering index also makes idx_pv_user redundant: it starts with user_id, so it can answer
+    the same lookups. You may drop the old one.'
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);  then DROP
+    INDEX idx_pv_user;
+summary: Build a covering index so the dashboard query is answered from the index alone, without touching the wide
+  table rows.
+estimated_minutes: 20
+xp_reward: 150
+prerequisites:
+- Basic MySQL SQL literacy
+tags:
+- fix
+- hands-on
+- mysql
+- index
+- covering-index
+- performance
+linked_tutorial: mysql-dba-zero-hero
+what_you_will_learn:
+- Read 'USING COVERING INDEX' in a plan and know what it saves
+- 'Order index columns: equality, range, then returned columns'
+- Replace a redundant index instead of piling another one on
+limitations:
+- MySQL InnoDB shows 'Using index' in EXPLAIN for the same idea; secondary indexes there implicitly include the
+  primary key.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: A 400-byte row is read from disk to return two columns
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    The tile runs exactly:
+
+      SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at;
+
+    Create an index in solution.sql so the query is answered entirely from the index: EXPLAIN QUERY PLAN must say COVERING INDEX, must search on user_id and the time range, and must not sort. The rows returned must not change. Keep the number of indexes on the table at 2 or fewer (replace idx_pv_user if you like: the new one can serve the same lookups).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE page_views (
+        id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, url TEXT NOT NULL, viewed_at TEXT NOT NULL,
+        duration_ms INTEGER NOT NULL, user_agent TEXT NOT NULL, referrer TEXT NOT NULL);
+      INSERT INTO page_views WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, 1 + (n * 7919 + n / 5) % 400, '/p/' || (n % 90), datetime('2026-04-01', '+' || n || ' minutes'),
+             50 + (n * 13) % 4000, printf('Mozilla/5.0 %060d', n), printf('https://ref.example/%040d', n) FROM seq;
+      CREATE INDEX idx_pv_user ON page_views(user_id);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- page_views exists (see schema.sql).
+      -- EXPLAIN QUERY PLAN SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at;
+    readonly: false
+  visible_tests:
+  - name: the query is a covering index lookup
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
+      assert 'COVERING INDEX' in p, p
+  - name: no sort is needed
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
+      assert 'TEMP B-TREE' not in p, p
+  hidden_tests:
+  - name: it searches on user and time
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
+      assert 'user_id=?' in p and 'viewed_at>?' in p, p
+  - name: same rows as a table scan
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
+      want = rows("SELECT viewed_at, duration_ms FROM page_views NOT INDEXED WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
+      assert got == want and len(got) > 3, (len(got), len(want))
+  - name: another user is also covered
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 300 AND viewed_at >= '2026-04-12' ORDER BY viewed_at")
+      assert 'COVERING INDEX' in p and 'TEMP B-TREE' not in p, p
+  - name: at most two indexes
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('page_views')) <= 2, indexes('page_views')
+  - name: data untouched
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM page_views') == 30000
+  - name: a query needing another column is not covered (and still works)
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT url FROM page_views WHERE user_id = 25 LIMIT 3')
+      assert len(r) == 3
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);
+  DROP INDEX idx_pv_user;

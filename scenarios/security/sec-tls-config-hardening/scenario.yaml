@@ -1,0 +1,160 @@
+title: 'shop.acme.test: harden the TLS configuration without breaking clients'
+slug: sec-tls-config-hardening
+technology: security
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: shop.acme.test: harden the TLS configuration without breaking clients.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: The external scan grades shop.acme.test ''C'': TLS 1.0/1.1 are on, 3DES is still negotiable, the certificate
+  file has no intermediate (the python partner client fails), and there is no HSTS. Fix nginx.conf to the policy
+  in policy.md, keep Android 8 and the python client working, and make plain HTTP only redirect.
+
+
+  OBJECTIVE: Harden an nginx TLS configuration to the policy while keeping Android 8 and a python partner client
+  working, with HSTS and an HTTP redirect.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: A model of nginx 1.18 and OpenSSL 1.1.1 cipher-string handling for 16 cipher names, 4 legitimate
+  clients and 7 insecure probes; it is not a real handshake and does not test every cipher a scanner would. The
+  certificates are synthetic records (names, SANs, expiry, chain, key pair); nothing is signed and no private key
+  exists. The probe list is the one `testssl` prints: the grader uses the same probes, so passing means those protocols
+  and ciphers are closed, not that no other weakness exists.'
+objectives:
+- Disable TLS 1.0/1.1 and enable 1.3
+- Allow only AEAD, forward-secret ciphers
+- Serve the full certificate chain with the matching key
+- Add HSTS (also on errors) and redirect plain HTTP
+initial_state: 'The external scan grades shop.acme.test ''C'': TLS 1.0/1.1 are on, 3DES is still negotiable, the
+  certificate file has no intermediate (the python partner client fails), and there is no HSTS. Fix nginx.conf to
+  the policy in policy.md, keep Android 8 and the python client working, and make plain HTTP only redirect.'
+hints:
+- order: 1
+  cost: 0
+  content: Run testssl to see which probes still connect and which clients fail.
+- order: 2
+  cost: 10
+  content: ssl_protocols must name only TLSv1.2 and TLSv1.3; nginx 1.18 defaults to older protocols when it is missing.
+- order: 3
+  cost: 25
+  content: 'HIGH:!aNULL:!MD5 still contains 3DES and static-RSA suites. Name what you want: ECDHE+AESGCM:ECDHE+CHACHA20
+    (the certificate is RSA).'
+- order: 4
+  cost: 40
+  content: 'Two clients do not fetch missing intermediates: the certificate file must be the full chain, and the
+    key must belong to it. Read ssl/inventory.txt.'
+- order: 5
+  cost: 60
+  content: add_header Strict-Transport-Security "max-age=31536000" always; and a port-80 server whose only content
+    is return 301 https://$host$request_uri;
+summary: Harden an nginx TLS configuration to the policy while keeping Android 8 and a python partner client working,
+  with HSTS and an HTTP redirect.
+estimated_minutes: 30
+xp_reward: 250
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- hardening
+- tls
+- nginx
+- hsts
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- Protocol and cipher policy
+- Certificate chains and key matching
+- HSTS and HTTP redirects
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'shop.acme.test: harden the TLS configuration without breaking clients'
+  description: Harden an nginx TLS configuration to the policy while keeping Android 8 and a python partner client
+    working, with HSTS and an HTTP redirect.
+  background: 'The external scan grades shop.acme.test ''C'': TLS 1.0/1.1 are on, 3DES is still negotiable, the
+    certificate file has no intermediate (the python partner client fails), and there is no HSTS. Fix nginx.conf
+    to the policy in policy.md, keep Android 8 and the python client working, and make plain HTTP only redirect.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: An insecure protocol or cipher still negotiates, a legitimate client cannot connect, the chain
+      or key is wrong, or HSTS/redirect is missing.
+solution:
+  summary: ssl_protocols TLSv1.2 TLSv1.3; ssl_ciphers ECDHE+AESGCM:ECDHE+CHACHA20; fullchain.pem with leaf.key;
+    HSTS with always; port 80 returns 301.
+  files_changed: []
+  commands_run:
+  - ssl_protocols TLSv1.2 TLSv1.3; ssl_ciphers ECDHE+AESGCM:ECDHE+CHACHA20; fullchain.pem with leaf.key; HSTS with
+    always; port 80 returns 301.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: 'Only TLS 1.2 and 1.3 are enabled: TLS 1.0 and 1.1 clients are refused and browsers negoti…'
+    instruction: ssl_protocols TLSv1.2 TLSv1.3;  (nginx 1.18 defaults to TLSv1 TLSv1.1 TLSv1.2 when the directive
+      is missing) Press Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: 'Only TLS 1.2 and 1.3 are enabled: TLS 1.0 and 1.1 clients are refused and browsers negotiate
+      TLS 1.3'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Only AEAD + forward-secret ciphers remain (no 3DES, RC4, NULL, anonymous, EXPORT or stati…
+    instruction: ssl_ciphers 'ECDHE+AESGCM:ECDHE+CHACHA20'; the certificate is RSA, so keep ECDHE-RSA suites. HIGH
+      still contains 3DES in OpenSSL 1.1.1. Press Check this task when you are done; the check runs your files against
+      the lab's hidden cases.
+    expected_output: Only AEAD + forward-secret ciphers remain (no 3DES, RC4, NULL, anonymous, EXPORT or static
+      RSA) and Android 8 still connects
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: A valid certificate with the full chain, HSTS (max-age >= 180 days, also on errors) and a…
+    instruction: ssl_certificate must be the fullchain file whose key matches; add_header Strict-Transport-Security
+      "max-age=31536000" always; and return 301 https://$host$request_uri; on port 80. Press Check this task when
+      you are done; the check runs your files against the lab's hidden cases.
+    expected_output: A valid certificate with the full chain, HSTS (max-age >= 180 days, also on errors) and an
+      HTTP-to-HTTPS redirect
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- A model of nginx 1.18 and OpenSSL 1.1.1 cipher-string handling for 16 cipher names, 4 legitimate clients and 7
+  insecure probes; it is not a real handshake and does not test every cipher a scanner would.
+- The certificates are synthetic records (names, SANs, expiry, chain, key pair); nothing is signed and no private
+  key exists.
+- 'The probe list is the one `testssl` prints: the grader uses the same probes, so passing means those protocols
+  and ciphers are closed, not that no other weakness exists.'

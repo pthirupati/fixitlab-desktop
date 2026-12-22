@@ -1,0 +1,159 @@
+title: 'llm-70b Died: GPU3 on dgx-02 Fell Off the Bus'
+slug: dcgpu-xid79-gpu-off-bus
+technology: datacenter
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: datacenter
+infrastructure_type: docker
+time_limit: 1200
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The GPU platform on-call team raised a ticket: llm-70b Died: GPU3 on dgx-02 Fell Off the
+  Bus.
+
+
+  ENVIRONMENT: A modelled GPU hall: racks gr01 and gr02, four HGX H100 8-GPU (DGX-style) nodes dgx-01 to dgx-04
+  with four NVSwitch chips each, four training jobs (llm-70b-pretrain across dgx-01 and dgx-02, recsys-ranker-train,
+  vision-eval-sweep, lora-finetune), per-rack PDU and cooling budgets, a Slurm-style drain/requeue scheduler, DCGM-style
+  health and diagnostics, a fleet firmware baseline and spare parts. Operated through typed actions (drain, requeue,
+  reset, power-cycle, lockout/tagout, sled pull, baseboard swap, flash, fabric manager, fan swap, power limit).
+
+
+  SYMPTOM: llm-70b-pretrain (j-4101, 16 GPUs across dgx-01 and dgx-02) crashed. dgx-02 logged XID 79 on GPU3 and
+  the node now sees 7 of 8 GPUs. The other three jobs are healthy.
+
+
+  OBJECTIVE: Recover a 16-GPU training job and return dgx-02 to service after an XID 79, without touching healthy
+  nodes or running work.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live hall state and every constraint (no healthy
+  node or job disturbed, no spare parts wasted, no fault hidden by capping power) must hold. Nothing is checked
+  by a marker file.
+
+
+  LIMITATIONS: A training model of a GPU hall, not measurements from real hardware: temperatures, power, throughput,
+  firmware versions and DCGM results are computed from the lab state, never measured, and were never compared with
+  a real HGX/DGX system. Jobs are pinned to the nodes they were placed on (no spare capacity to reschedule onto).
+  The GPU hall console is a 2D panel (racks, nodes, jobs, DCGM-style output), not the 3D hall; the labs are driven through the same action API.'
+initial_state: llm-70b-pretrain (j-4101, 16 GPUs across dgx-01 and dgx-02) crashed. dgx-02 logged XID 79 on GPU3
+  and the node now sees 7 of 8 GPUs. The other three jobs are healthy.
+objectives:
+- Read the XID log and the job impact to see what died and why
+- Requeue the crashed job so it resumes from its checkpoint
+- Drain dgx-02 and power-cycle it to bring the GPU back on the bus
+- Prove the node healthy with a DCGM diagnostic and return it to service
+hints:
+- order: 1
+  cost: 0
+  content: 'Start with the XID log of dgx-02 and the job table: which job lost a GPU, and what does the catalogue
+    recommend for this XID?'
+- order: 2
+  cost: 10
+  content: An XID 79 means the GPU is no longer reachable on the PCIe bus; software resets cannot reach a GPU that
+    is not there.
+- order: 3
+  cost: 25
+  content: The scheduler needs a reason to drain, and the node should be empty of running work before it is cycled.
+    The crashed job is already not running.
+- order: 4
+  cost: 40
+  content: Drain dgx-02 with a reason, then power-cycle the drained node and confirm 8 GPUs are visible. Requeue
+    the job so it waits for its nodes.
+- order: 5
+  cost: 60
+  content: After the cycle run a DCGM diagnostic at level 2 on dgx-02, then undrain it. The node refuses to return
+    until a diagnostic has passed after the last hardware change.
+summary: Recover a 16-GPU training job and return dgx-02 to service after an XID 79, without touching healthy nodes
+  or running work.
+estimated_minutes: 20
+xp_reward: 160
+prerequisites:
+- Basic hardware troubleshooting concepts
+tags:
+- fix
+- hands-on
+- datacenter
+- gpu
+- hgx
+- dcgm
+- simulation
+- xid79
+- pcie
+linked_tutorial: bare-metal-datacenter-zero-hero
+what_you_will_learn:
+- Reading XIDs and choosing the right recovery for each
+- Draining and power-cycling a GPU node safely
+- Gating return-to-service on DCGM diagnostics
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Physical Data Center (DCIM) environment
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - dcim-floor-console
+  credentials:
+  - user: tech
+    password: lab123
+tasks:
+- id: task_1
+  title: 'llm-70b Died: GPU3 on dgx-02 Fell Off the Bus'
+  description: Recover a 16-GPU training job and return dgx-02 to service after an XID 79, without touching healthy
+    nodes or running work.
+  background: llm-70b-pretrain (j-4101, 16 GPUs across dgx-01 and dgx-02) crashed. dgx-02 logged XID 79 on GPU3
+    and the node now sees 7 of 8 GPUs. The other three jobs are healthy.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The job is not requeued, dgx-02 still has a GPU off the bus, or the node has not passed a diagnostic
+      and returned to service.
+solution:
+  summary: xid_log dgx-02; requeue_job j-4101; drain_node dgx-02 (reason); power_cycle_node dgx-02; dcgm_diag dgx-02
+    level 2; undrain_node dgx-02.
+  files_changed: []
+  commands_run:
+  - xid_log dgx-02; requeue_job j-4101; drain_node dgx-02 (reason); power_cycle_node dgx-02; dcgm_diag dgx-02 level
+    2; undrain_node dgx-02.
+  reference_docs: datacenter-fundamentals
+consoles:
+- datacenter
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: requeue
+    command: '# task:requeue'
+    next_on: task_check
+    title: Requeue the crashed training job j-4101 so it resumes from its checkpoint
+    instruction: Read the XID log and job impact first. The job died with the node's GPU; requeue it (it waits for
+      its nodes). Then check this task; the check reads the live hall state.
+    expected_output: Requeue the crashed training job j-4101 so it resumes from its checkpoint
+  - step: 2
+    task: cycle
+    command: '# task:cycle'
+    next_on: task_check
+    title: Drain dgx-02 and power-cycle it so all 8 GPUs are back on the bus
+    instruction: Drain with a reason, then power-cycle the drained node. A GPU that left the PCIe bus cannot be
+      reset from software. Then check this task; the check reads the live hall state.
+    expected_output: Drain dgx-02 and power-cycle it so all 8 GPUs are back on the bus
+  - step: 3
+    task: return
+    command: '# task:return'
+    next_on: task_check
+    title: Pass DCGM diagnostics (level 2 or higher) on dgx-02, return it to service and s…
+    instruction: Run dcgm_diag level 2 on the drained node after the cycle, then undrain. The job resumes when its
+      nodes are schedulable. Then check this task; the check reads the live hall state.
+    expected_output: Pass DCGM diagnostics (level 2 or higher) on dgx-02, return it to service and see j-4101 running
+      again
+limitations:
+- 'A training model of a GPU hall, not measurements from real hardware: temperatures, power, throughput, firmware
+  versions and DCGM results are computed from the lab state, never measured, and were never compared with a real
+  HGX/DGX system.'
+- Jobs are pinned to the nodes they were placed on (no spare capacity to reschedule onto).
+- 'The GPU hall console is a 2D panel (racks, nodes, jobs, DCGM-style output), not the 3D hall; the labs are driven through the same action API.'

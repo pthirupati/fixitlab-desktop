@@ -1,0 +1,158 @@
+title: vLLM Tensor-Parallel Size Does Not Divide the Attention Heads
+slug: inf-vllm-tp-heads
+technology: ai-infra
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+time_limit: 1200
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: vLLM Tensor-Parallel Size Does Not Divide the Attention
+  Heads.
+
+
+  ENVIRONMENT: A GPU inference server you reach through the lab terminal (typed commands) and a Files tab for its
+  configuration files: vLLM or Triton under systemd or Kubernetes, model weights under /models, NVIDIA H100 80GB
+  cards. A live checklist shows each task as the service reaches that state.
+
+
+  SYMPTOM: TP_SIZE=6 was set because six GPUs are free; vllm.service fails at start. GPUs 6-7 belong to another
+  service.
+
+
+  OBJECTIVE: Choose a tensor-parallel size the 70B model supports within GPUs 0-5 and show the service answering.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live state of the node and every constraint
+  (production workloads untouched, existing settings kept, nothing hidden) must hold. The checklist updates as you
+  work and each task can be checked on its own; nothing is checked by a marker file, and one-command shortcuts that
+  skip the diagnosis fail a constraint.
+
+
+  LIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure
+  is computed by a small deterministic model from the node state, never measured; do not use these numbers to size
+  or tune real hardware. Heads, layers and KV heads are those of Llama-3.1-70B; memory fit uses the lab''s activation
+  model. vLLM log lines are produced by the lab, not captured.'
+initial_state: TP_SIZE=6 was set because six GPUs are free; vllm.service fails at start. GPUs 6-7 belong to another
+  service.
+objectives:
+- Read the engine's error
+- Pick a tensor-parallel size the model supports and that fits in memory
+- Keep the server inside GPUs 0-5
+- Start it and call /health and /v1/models
+hints:
+- order: 1
+  cost: 0
+  content: The error names the number of attention heads of the model and the size you asked for.
+- order: 2
+  cost: 10
+  content: Heads are split evenly across the tensor-parallel group, so the size must divide the head count (and
+    KV heads must divide or replicate sensibly).
+- order: 3
+  cost: 25
+  content: Among sizes that divide 64, one is too small to leave KV memory for the context, one uses GPUs you may
+    not take.
+- order: 4
+  cost: 40
+  content: CUDA_VISIBLE_DEVICES in the env file lists candidate GPUs; the engine takes the first TP of them.
+- order: 5
+  cost: 60
+  content: TP_SIZE=4 with GPUs 0-3 (or 0-5 visible); restart vllm; curl /health and /v1/models.
+summary: Choose a tensor-parallel size the 70B model supports within GPUs 0-5 and show the service answering.
+estimated_minutes: 20
+xp_reward: 160
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- ai-infra
+- inference
+- llm
+- vllm
+- tensor-parallel
+what_you_will_learn:
+- Tensor parallelism and attention heads
+- Choosing TP size versus memory
+- Keeping an inference service on its GPUs
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: vLLM Tensor-Parallel Size Does Not Divide the Attention Heads
+  description: Choose a tensor-parallel size the 70B model supports within GPUs 0-5 and show the service answering.
+  background: TP_SIZE=6 was set because six GPUs are free; vllm.service fails at start. GPUs 6-7 belong to another
+    service.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The size does not divide the heads or is too small, the server uses GPUs 6-7, or the service
+      is not answering.
+solution:
+  summary: Set TP_SIZE=4 in /etc/vllm/vllm.env; systemctl restart vllm; curl -s localhost:8000/health; curl -s localhost:8000/v1/models.
+  files_changed: []
+  commands_run:
+  - Set TP_SIZE=4 in /etc/vllm/vllm.env; systemctl restart vllm; curl -s localhost:8000/health; curl -s localhost:8000/v1/models.
+  reference_docs: gpu-fundamentals
+consoles:
+- gpu
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Read the engine's error
+    instruction: journalctl -u vllm Press Check this task when you are done; the check reads the live state of the
+      node.
+    expected_output: Read the engine's error
+  - step: 2
+    task: size
+    command: '# task:size'
+    next_on: task_check
+    title: Pick a tensor-parallel size the model supports and that fits in memory
+    instruction: '64 heads: valid sizes are 1, 2, 4, 8, ...; 2 does not leave room for the KV cache at this context
+      length. Press Check this task when you are done; the check reads the live state of the node.'
+    expected_output: Pick a tensor-parallel size the model supports and that fits in memory
+  - step: 3
+    task: gpus
+    command: '# task:gpus'
+    next_on: task_check
+    title: Keep the server inside GPUs 0-5
+    instruction: GPUs 6-7 hold the embedding service; the first TP GPUs of CUDA_VISIBLE_DEVICES are used. Press
+      Check this task when you are done; the check reads the live state of the node.
+    expected_output: Keep the server inside GPUs 0-5
+  - step: 4
+    task: serve
+    command: '# task:serve'
+    next_on: task_check
+    title: Start it and call /health and /v1/models
+    instruction: systemctl restart vllm; curl -s localhost:8000/health; curl -s localhost:8000/v1/models. Press
+      Check this task when you are done; the check reads the live state of the node.
+    expected_output: Start it and call /health and /v1/models
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- Heads, layers and KV heads are those of Llama-3.1-70B; memory fit uses the lab's activation model.
+- vLLM log lines are produced by the lab, not captured.

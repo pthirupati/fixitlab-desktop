@@ -1,0 +1,166 @@
+title: 'Secrets in image layers: .dockerignore, BuildKit secrets and a scan before push'
+slug: dso-docker-secrets-in-layers
+technology: devsecops-supplychain
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Secrets in image layers: .dockerignore, BuildKit secrets and a scan before push.
+
+
+  ENVIRONMENT: FixitLab''s DevSecOps workbench: a small repository with a GitHub-Actions-style workflow, scanner
+  configuration and supply-chain policy files in an editor, and a console that runs the pipeline model with deterministic
+  stub scanners. Offline and synthetic: real YAML grammar, real flag semantics, nothing executed for real.
+
+
+  TICKET: Anyone who can pull the image can read the npm token (it is a build argument, visible in `docker history`),
+  the database password (an ENV) and the .env file that `COPY . /app` copied in, even though the Dockerfile deletes
+  .npmrc afterwards. Keep secrets out of the context, install with a BuildKit secret mount, remove the baked-in
+  password, and make CI scan the image for secrets before it is pushed.
+
+
+  OBJECTIVE: Keep secrets out of image layers, ENV and build args, use a BuildKit secret mount and scan the image
+  for secrets before pushing.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: The image model records which instructions put which secret where (build arguments in history, ENV
+  in the config, secrets inside copied files, RUN --mount=type=secret leaving nothing); layers are not real filesystems
+  and trivy''s secret rules are the lab''s five patterns. docker, BuildKit and trivy are models; nothing is built.
+  The pipeline, the scanners, the registries and every package or image are a deterministic synthetic model (real
+  YAML grammar, real flag semantics, no network, nothing executed for real); versions, CVE ids and digests are invented
+  for the lab.'
+objectives:
+- Exclude secret files from the build context
+- Install dependencies with RUN --mount=type=secret
+- Remove the baked-in database password
+- Fail CI when the image carries a secret
+initial_state: Anyone who can pull the image can read the npm token (it is a build argument, visible in `docker
+  history`), the database password (an ENV) and the .env file that `COPY . /app` copied in, even though the Dockerfile
+  deletes .npmrc afterwards. Keep secrets out of the context, install with a BuildKit secret mount, remove the baked-in
+  password, and make CI scan the image for secrets before it is pushed.
+hints:
+- order: 1
+  cost: 0
+  content: Run `docker history registry.acme.test/shop/web:dev` and `trivy image --scanners secret ...` after a
+    build.
+- order: 2
+  cost: 10
+  content: 'COPY . /app copies .env and .npmrc.ci into a layer even if a later RUN deletes them: create .dockerignore
+    listing .env, .npmrc.ci, .git and *.pem.'
+- order: 3
+  cost: 25
+  content: ARG NPM_TOKEN and --build-arg are recorded in history; replace the RUN with `RUN --mount=type=secret,id=npmrc,target=/root/.npmrc
+    npm ci`.
+- order: 4
+  cost: 40
+  content: Build with `docker build --secret id=npmrc,src=.npmrc.ci -t ... .` and delete the ENV DB_PASSWORD line.
+- order: 5
+  cost: 60
+  content: Add `trivy image --scanners secret --exit-code 1 registry.acme.test/shop/web:${{ github.sha }}` between
+    build and push.
+estimated_minutes: 35
+xp_reward: 290
+summary: Keep secrets out of image layers, ENV and build args, use a BuildKit secret mount and scan the image for
+  secrets before pushing.
+tags:
+- devsecops
+- hands-on
+- supply-chain
+- ci-cd
+- docker
+- secrets
+- buildkit
+- trivy
+what_you_will_learn:
+- Why deleting a file in a later layer does not remove it
+- BuildKit secret mounts
+- Scanning images for secrets
+consoles:
+- secops
+dual_terminal: false
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: 'No file with a secret is copied into the image: .dockerignore excludes .env, .npmrc.ci, .…'
+    instruction: A .dockerignore file with those four entries; check with `docker history` / `trivy image --scanners
+      secret`. Press Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: 'No file with a secret is copied into the image: .dockerignore excludes .env, .npmrc.ci, .git
+      and *.pem'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The npm token is a BuildKit secret (no ARG, no --build-arg), DB_PASSWORD is gone from the…
+    instruction: RUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci and docker build --secret id=npmrc,src=.npmrc.ci;
+      delete the ENV line. Press Check this task when you are done; the check runs your files against the lab's
+      hidden cases.
+    expected_output: The npm token is a BuildKit secret (no ARG, no --build-arg), DB_PASSWORD is gone from the image,
+      and the image still builds
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: CI scans the image for secrets before pushing, is green on the clean image, and stops whe…
+    instruction: A step `trivy image --scanners secret --exit-code 1 registry.acme.test/shop/web:${{ github.sha
+      }}` between build and push. Press Check this task when you are done; the check runs your files against the
+      lab's hidden cases.
+    expected_output: CI scans the image for secrets before pushing, is green on the clean image, and stops when
+      a copied file carries a secret
+tasks:
+- id: task_1
+  title: 'Secrets in image layers: .dockerignore, BuildKit secrets and a scan before push'
+  description: Keep secrets out of image layers, ENV and build args, use a BuildKit secret mount and scan the image
+    for secrets before pushing.
+  background: Anyone who can pull the image can read the npm token (it is a build argument, visible in `docker history`),
+    the database password (an ENV) and the .env file that `COPY . /app` copied in, even though the Dockerfile deletes
+    .npmrc afterwards. Keep secrets out of the context, install with a BuildKit secret mount, remove the baked-in
+    password, and make CI scan the image for secrets before it is pushed.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A secret remains in a layer, history or config, the build fails, or CI does not stop on a secret.
+solution:
+  summary: .dockerignore (.env, .npmrc.ci, .git, *.pem); RUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm
+    ci with docker build --secret id=npmrc,src=.npmrc.ci; no ARG/ENV secrets; trivy image --scanners secret --exit-code
+    1 before docker push.
+  files_changed: []
+  commands_run:
+  - .dockerignore (.env, .npmrc.ci, .git, *.pem); RUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci with
+    docker build --secret id=npmrc,src=.npmrc.ci; no ARG/ENV secrets; trivy image --scanners secret --exit-code
+    1 before docker push.
+  reference_docs: devsecops-supplychain
+limitations:
+- The image model records which instructions put which secret where (build arguments in history, ENV in the config,
+  secrets inside copied files, RUN --mount=type=secret leaving nothing); layers are not real filesystems and trivy's
+  secret rules are the lab's five patterns.
+- docker, BuildKit and trivy are models; nothing is built.
+- The pipeline, the scanners, the registries and every package or image are a deterministic synthetic model (real
+  YAML grammar, real flag semantics, no network, nothing executed for real); versions, CVE ids and digests are invented
+  for the lab.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []

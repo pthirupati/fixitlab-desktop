@@ -1,0 +1,157 @@
+title: 'Two Volumes Nearly Full, 12 GiB Free in the VG: Grow an XFS and an ext4 Volume Correctly'
+slug: lx-lvm-grow-xfs-ext4
+technology: rhel-linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: /srv/reports (XFS) and /srv/archive (ext4) are both over 85% full. There is no spare disk,
+  only the free extents in vg_apps. Targets and the warning about not giving one volume everything are in /root/STORAGE-TICKET.txt.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `df -h` shows 86% and 94%; `vgs vg_apps` shows about 12 GiB free; `lvs` lists lv_reports 10 GiB and lv_archive
+  8 GiB.
+
+
+  OBJECTIVE: Split limited free extents between two logical volumes and grow each filesystem with the tool for its
+  type.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: LVM is modelled with 4 MiB extents, linear allocation, PV/VG/LV sizes and a filesystem size per volume;
+  snapshots, thin pools and lvreduce are not available. xfs_growfs takes a mount point and refuses ext4; resize2fs
+  takes the device and refuses XFS, as the real tools do. File sizes are counted from the lab filesystem model (4
+  KiB blocks), not a real block device.'
+objectives:
+- Read vgs and lvs to see how much free space the volume group has
+- Extend lv_reports (XFS) to at least 17 GiB and grow its filesystem
+- Extend lv_archive (ext4) to at least 12 GiB and grow its filesystem
+- Confirm both mounts are under 75% used with the data untouched
+initial_state: '`df -h` shows 86% and 94%; `vgs vg_apps` shows about 12 GiB free; `lvs` lists lv_reports 10 GiB
+  and lv_archive 8 GiB.'
+hints:
+- order: 1
+  cost: 0
+  content: '`vgs vg_apps` gives the free space (about 12 GiB), `lvs` the current sizes, `df -hT /srv/reports /srv/archive`
+    the filesystem types. Needed: +7 GiB and +4 GiB.'
+- order: 2
+  cost: 10
+  content: 'Size the extension exactly: `lvextend -L +7G /dev/vg_apps/lv_reports`. `-l +100%FREE` on the first volume
+    would starve the second one.'
+- order: 3
+  cost: 25
+  content: '`lvextend -r` resizes the filesystem too. Without it, grow XFS with `xfs_growfs /srv/reports` (mount
+    point) and ext4 with `resize2fs /dev/vg_apps/lv_archive` (device); each tool refuses the other''s type.'
+- order: 4
+  cost: 40
+  content: Verify with `df -h` for both mounts and `lvs`; never run mkfs on either volume and leave /etc/fstab alone.
+- order: 5
+  cost: 60
+  content: lvextend -L +7G -r /dev/vg_apps/lv_reports; lvextend -L +4G -r /dev/vg_apps/lv_archive; df -hT /srv/reports
+    /srv/archive; vgs vg_apps.
+summary: Split limited free extents between two logical volumes and grow each filesystem with the tool for its type.
+estimated_minutes: 30
+xp_reward: 300
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- lvm
+- lvextend
+- xfs_growfs
+- resize2fs
+- xfs
+- ext4
+- storage
+- rhcsa
+linked_tutorial: rhel-linux-zero-hero
+what_you_will_learn:
+- Planning extents across logical volumes
+- lvextend -r
+- xfs_growfs vs resize2fs
+- Verifying with df and lvs
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Two Volumes Nearly Full, 12 GiB Free in the VG: Grow an XFS and an ext4 Volume Correctly'
+  description: Split limited free extents between two logical volumes and grow each filesystem with the tool for
+    its type.
+  background: '`df -h` shows 86% and 94%; `vgs vg_apps` shows about 12 GiB free; `lvs` lists lv_reports 10 GiB and
+    lv_archive 8 GiB.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: lvextend -L +7G -r /dev/vg_apps/lv_reports and lvextend -L +4G -r /dev/vg_apps/lv_archive (or lvextend
+    then xfs_growfs /srv/reports and resize2fs /dev/vg_apps/lv_archive).
+  files_changed: []
+  commands_run:
+  - lvextend -L +7G -r /dev/vg_apps/lv_reports and lvextend -L +4G -r /dev/vg_apps/lv_archive (or lvextend then
+    xfs_growfs /srv/reports and resize2fs /dev/vg_apps/lv_archive).
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: lv_reports is at least 17 GiB and its XFS filesystem is grown
+    instruction: lv_reports is at least 17 GiB and its XFS filesystem is grown. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: lv_reports is at least 17 GiB and its XFS filesystem is grown
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: lv_archive is at least 12 GiB and its ext4 filesystem is grown
+    instruction: lv_archive is at least 12 GiB and its ext4 filesystem is grown. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: lv_archive is at least 12 GiB and its ext4 filesystem is grown
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: /srv/reports and /srv/archive are both below 75% used
+    instruction: /srv/reports and /srv/archive are both below 75% used. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: /srv/reports and /srv/archive are both below 75% used
+limitations:
+- LVM is modelled with 4 MiB extents, linear allocation, PV/VG/LV sizes and a filesystem size per volume; snapshots,
+  thin pools and lvreduce are not available.
+- xfs_growfs takes a mount point and refuses ext4; resize2fs takes the device and refuses XFS, as the real tools
+  do.
+- File sizes are counted from the lab filesystem model (4 KiB blocks), not a real block device.

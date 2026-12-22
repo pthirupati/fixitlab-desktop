@@ -1,0 +1,160 @@
+title: 'Orders API: stop the SQL injection (without breaking O''Brien)'
+slug: sec-sqli-parameterise
+technology: security
+category: Fix
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Orders API: stop the SQL injection (without breaking O''Brien).
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: The pen-test report lists three injectable functions in the orders data layer: the order lookup, the login
+  and the product search. Fix them so attacker input is always data, never SQL, and normal customers (including
+  O''Brien) keep working. A blocklist of bad words is not a fix: the grader tries payloads it has not shown you.
+
+
+  OBJECTIVE: Fix three injectable data-access functions so attacker input is always data, without breaking customers
+  whose names contain a quote.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: The fixtures store passwords in plain text on purpose so the login query is easy to read; a real
+  service hashes them (see the password-hashing lab). Python''s sqlite3 refuses multiple statements in one execute(),
+  so stacked-query payloads fail here for a different reason than on a driver that allows them; the cases still
+  assert the tables are intact. Your files run in the same sandbox as the coding labs (a container with no network
+  in production, an rlimit-bounded subprocess in development); if it is unavailable the check fails closed instead
+  of passing. Like every coding lab, the hidden cases live in the harness file inside that sandbox, so code that
+  reads its own sandbox could see them: that is cheating, and the grading here is not designed to stop it.'
+objectives:
+- Replace string-built SQL with bound parameters
+- Handle a name such as O'Brien and a password containing a quote
+- Allow-list the one part of a query that cannot be bound (ORDER BY)
+- Escape LIKE wildcards in a search term
+initial_state: 'The pen-test report lists three injectable functions in the orders data layer: the order lookup,
+  the login and the product search. Fix them so attacker input is always data, never SQL, and normal customers (including
+  O''Brien) keep working. A blocklist of bad words is not a fix: the grader tries payloads it has not shown you.'
+hints:
+- order: 1
+  cost: 0
+  content: 'Run the public tests first: the failing attack names tell you which function is injectable.'
+- order: 2
+  cost: 10
+  content: Every value that comes from the caller goes through a placeholder, never through % formatting or +.
+- order: 3
+  cost: 25
+  content: 'sqlite3 uses ? placeholders and a tuple of values: db.execute(''... WHERE customer = ?'', (customer,)).'
+- order: 4
+  cost: 40
+  content: ORDER BY takes an identifier, not a value, so it cannot be a placeholder. Map the requested sort to a
+    fixed dictionary of column names and refuse anything else.
+- order: 5
+  cost: 60
+  content: For LIKE, build the pattern in Python ('%' + escaped + '%') after escaping %, _ and the escape character,
+    and add ESCAPE '\' to the query.
+summary: Fix three injectable data-access functions so attacker input is always data, without breaking customers
+  whose names contain a quote.
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- secure-coding
+- sql-injection
+- owasp-a03
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- Parameterised queries versus string building
+- Why a blocklist of SQL keywords breaks real users and still fails
+- Allow-listing identifiers that cannot be bound
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Orders API: stop the SQL injection (without breaking O''Brien)'
+  description: Fix three injectable data-access functions so attacker input is always data, without breaking customers
+    whose names contain a quote.
+  background: 'The pen-test report lists three injectable functions in the orders data layer: the order lookup,
+    the login and the product search. Fix them so attacker input is always data, never SQL, and normal customers
+    (including O''Brien) keep working. A blocklist of bad words is not a fix: the grader tries payloads it has not
+    shown you.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: An injection payload still changes the query, or a legitimate input (O'Brien, a quote in a password,
+      a sort option) no longer works.
+solution:
+  summary: Bind values with ?; map sort in {'name','price','stock'} to a column; escape LIKE metacharacters and
+    use ESCAPE.
+  files_changed: []
+  commands_run:
+  - Bind values with ?; map sort in {'name','price','stock'} to a column; escape LIKE metacharacters and use ESCAPE.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: find_orders ignores injected SQL and still finds O'Brien's order
+    instruction: 'Pass the customer as a bound parameter: db.execute(''... WHERE customer = ?'', (customer,)). Press
+      Check this task when you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: find_orders ignores injected SQL and still finds O'Brien's order
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: login cannot be bypassed with a quote or comment, and valid users (even with a quote in t…
+    instruction: Bind both username and password. The quote in o'neil is the test that a blocklist fails. Press
+      Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: login cannot be bypassed with a quote or comment, and valid users (even with a quote in the
+      name) still log in
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: search_products treats the term as data (including a literal %) and only sorts by name, p…
+    instruction: Bind the LIKE pattern and escape %, _ and the escape character; ORDER BY cannot be bound, so map
+      the requested sort to an allow-list. Press Check this task when you are done; the check runs your files against
+      the lab's hidden cases.
+    expected_output: search_products treats the term as data (including a literal %) and only sorts by name, price
+      or stock
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- The fixtures store passwords in plain text on purpose so the login query is easy to read; a real service hashes
+  them (see the password-hashing lab).
+- Python's sqlite3 refuses multiple statements in one execute(), so stacked-query payloads fail here for a different
+  reason than on a driver that allows them; the cases still assert the tables are intact.
+- 'Your files run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded
+  subprocess in development); if it is unavailable the check fails closed instead of passing. Like every coding
+  lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox could see
+  them: that is cheating, and the grading here is not designed to stop it.'

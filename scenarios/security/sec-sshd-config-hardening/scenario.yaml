@@ -1,0 +1,174 @@
+title: 'bastion01: harden sshd without locking out the people and jobs that need it'
+slug: sec-sshd-config-hardening
+technology: security
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 2400
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: bastion01: harden sshd without locking out the people and jobs that need it.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: The audit found root and password logins on the bastion, empty passwords accepted, CBC/3DES/MD5/SHA-1
+  algorithms, no login restrictions and generous retry limits. Harden sshd_config to the policy. Beware: with UsePAM
+  yes, switching off PasswordAuthentication alone still lets passwords in through keyboard-interactive, and the
+  CI runner (old client, 10.9.0.5) and the backup job (SFTP from 10.9.0.7) must keep working.
+
+
+  OBJECTIVE: Harden sshd_config to a written policy: no root or password logins (including PAM keyboard-interactive),
+  strong algorithms only, restricted users and an SFTP-only chrooted account.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: A model of sshd_config (first value wins, a matching Match block overrides the global value, User/Group/Address
+  criteria), of user and address restrictions, of root and authentication-method rules including PAM keyboard-interactive,
+  and of algorithm negotiation for three client profiles; it is not OpenSSH and does not open a socket. The accounts,
+  keys and passwords are synthetic; the algorithm lists are the ones in the OpenSSH 8.9 manual pages, shortened
+  to the names the lab uses. ChrootDirectory ownership rules (root-owned, not group-writable) and the real ForceCommand
+  environment are not modelled.'
+objectives:
+- Close root, password and empty-password logins without locking out key users
+- Choose explicit strong Ciphers, MACs and KexAlgorithms that an old CI client still negotiates
+- Restrict who may log in and from where, with an SFTP-only account
+- Apply retry, timeout, forwarding and logging limits
+initial_state: 'The audit found root and password logins on the bastion, empty passwords accepted, CBC/3DES/MD5/SHA-1
+  algorithms, no login restrictions and generous retry limits. Harden sshd_config to the policy. Beware: with UsePAM
+  yes, switching off PasswordAuthentication alone still lets passwords in through keyboard-interactive, and the
+  CI runner (old client, 10.9.0.5) and the backup job (SFTP from 10.9.0.7) must keep working.'
+hints:
+- order: 1
+  cost: 0
+  content: 'Run `ssh-audit` and `ssh-sim root --method key --from 10.9.0.5`: the first output lists weak algorithms,
+    the second shows root getting in.'
+- order: 2
+  cost: 10
+  content: 'PermitRootLogin no and PermitEmptyPasswords no; PasswordAuthentication no. Then try `ssh-sim alice --method
+    kbd`: with UsePAM yes the password still works through keyboard-interactive.'
+- order: 3
+  cost: 25
+  content: 'Add KbdInteractiveAuthentication no (or ChallengeResponseAuthentication no). Then write explicit Ciphers,
+    MACs and KexAlgorithms lines: the defaults still include SHA-1 MACs.'
+- order: 4
+  cost: 40
+  content: Keep aes128-ctr, hmac-sha2-256 and diffie-hellman-group14-sha256 for the CI runner; drop every cbc/3des
+    cipher, hmac-md5/hmac-sha1 MAC and group1/group14-sha1 key exchange.
+- order: 5
+  cost: 60
+  content: AllowUsers alice deploy@10.9.0.* backup@10.9.0.*; Match User backup with ForceCommand internal-sftp,
+    ChrootDirectory /srv/backup, AllowTcpForwarding no, PermitTTY no; MaxAuthTries 3; LoginGraceTime 30; X11Forwarding
+    no; ClientAliveInterval 300; ClientAliveCountMax 2; LogLevel VERBOSE.
+summary: 'Harden sshd_config to a written policy: no root or password logins (including PAM keyboard-interactive),
+  strong algorithms only, restricted users and an SFTP-only chrooted account.'
+estimated_minutes: 40
+xp_reward: 300
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- hardening
+- ssh
+- linux
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- First-value-wins and Match blocks in sshd_config
+- Why PAM keyboard-interactive undermines PasswordAuthentication no
+- Explicit algorithm lists and compatibility with old clients
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'bastion01: harden sshd without locking out the people and jobs that need it'
+  description: 'Harden sshd_config to a written policy: no root or password logins (including PAM keyboard-interactive),
+    strong algorithms only, restricted users and an SFTP-only chrooted account.'
+  background: 'The audit found root and password logins on the bastion, empty passwords accepted, CBC/3DES/MD5/SHA-1
+    algorithms, no login restrictions and generous retry limits. Harden sshd_config to the policy. Beware: with
+    UsePAM yes, switching off PasswordAuthentication alone still lets passwords in through keyboard-interactive,
+    and the CI runner (old client, 10.9.0.5) and the backup job (SFTP from 10.9.0.7) must keep working.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A forbidden login still works, a legitimate user or client is locked out, or an algorithm or
+      hygiene setting misses the policy.
+solution:
+  summary: PermitRootLogin no; PasswordAuthentication no; KbdInteractiveAuthentication no; PermitEmptyPasswords
+    no; explicit Ciphers/MACs/KexAlgorithms; AllowUsers alice deploy@10.9.0.* backup@10.9.0.*; Match User backup
+    (ForceCommand internal-sftp, ChrootDirectory /srv/backup); MaxAuthTries 3, LoginGraceTime 30, forwarding off,
+    ClientAliveInterval 300, ClientAliveCountMax 2, LogLevel VERBOSE.
+  files_changed: []
+  commands_run:
+  - PermitRootLogin no; PasswordAuthentication no; KbdInteractiveAuthentication no; PermitEmptyPasswords no; explicit
+    Ciphers/MACs/KexAlgorithms; AllowUsers alice deploy@10.9.0.* backup@10.9.0.*; Match User backup (ForceCommand
+    internal-sftp, ChrootDirectory /srv/backup); MaxAuthTries 3, LoginGraceTime 30, forwarding off, ClientAliveInterval
+    300, ClientAliveCountMax 2, LogLevel VERBOSE.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Root cannot log in, no password works (not even keyboard-interactive), empty passwords ar…
+    instruction: PermitRootLogin no; PasswordAuthentication no; KbdInteractiveAuthentication no (UsePAM yes keeps
+      PAM passwords alive otherwise); PermitEmptyPasswords no. Press Check this task when you are done; the check
+      runs your files against the lab's hidden cases.
+    expected_output: Root cannot log in, no password works (not even keyboard-interactive), empty passwords are
+      refused, and alice's key and the CI runner's key still work
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Only strong ciphers, MACs and key exchange are offered; the legacy appliance is refused, …
+    instruction: Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes128-ctr;
+      MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512,hmac-sha2-256; KexAlgorithms
+      curve25519-sha256,ecdh-sha2-nistp256,diffie-hellman-group14-sha256. Press Check this task when you are done;
+      the check runs your files against the lab's hidden cases.
+    expected_output: Only strong ciphers, MACs and key exchange are offered; the legacy appliance is refused, the
+      old CI runner and a modern laptop connect
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Only alice, deploy and backup log in (deploy and backup only from 10.9.0.0/24), backup is…
+    instruction: AllowUsers alice deploy@10.9.0.* backup@10.9.0.*; Match User backup / ForceCommand internal-sftp
+      / ChrootDirectory /srv/backup / AllowTcpForwarding no / PermitTTY no; MaxAuthTries 3; LoginGraceTime 30; X11Forwarding
+      no; AllowTcpForwarding no; ClientAliveInterval 300; ClientAliveCountMax 2; LogLevel VERBOSE. Press Check this
+      task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: Only alice, deploy and backup log in (deploy and backup only from 10.9.0.0/24), backup is SFTP-only
+      and chrooted, and the retry, timeout, forwarding and logging settings meet the policy
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- A model of sshd_config (first value wins, a matching Match block overrides the global value, User/Group/Address
+  criteria), of user and address restrictions, of root and authentication-method rules including PAM keyboard-interactive,
+  and of algorithm negotiation for three client profiles; it is not OpenSSH and does not open a socket.
+- The accounts, keys and passwords are synthetic; the algorithm lists are the ones in the OpenSSH 8.9 manual pages,
+  shortened to the names the lab uses.
+- ChrootDirectory ownership rules (root-owned, not group-writable) and the real ForceCommand environment are not
+  modelled.

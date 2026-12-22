@@ -1,0 +1,266 @@
+title: Orders jumped from 'cancelled' to 'shipped'
+slug: dbx-order-state-machine
+technology: database
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: Orders jumped from 'cancelled' to 'shipped'. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope.
+
+  SYMPTOM / STARTING STATE: A buggy admin script moved a cancelled order to 'shipped' and a delivered one back to 'new'. The valid transitions are written down in allowed_transitions but nothing enforces them.
+
+  OBJECTIVE: Enforce a state machine in the database from a transitions table, so rules can change without changing code.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: A table-driven trigger is portable in spirit; MySQL/PostgreSQL would signal with SIGNAL SQLSTATE or RAISE EXCEPTION.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: enforce lifecycle rules in the database'
+initial_state: A buggy admin script moved a cancelled order to 'shipped' and a delivered one back to 'new'. The
+  valid transitions are written down in allowed_transitions but nothing enforces them. solution.sql contains the
+  starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT - Which statements can break the rule? An INSERT with a wrong first status, and an UPDATE of status.
+    Other updates are harmless.
+- order: 2
+  cost: 10
+  content: APPROACH - A BEFORE UPDATE OF status trigger with WHEN NEW.status IS NOT OLD.status only fires on real
+    status changes.
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - Look the pair (OLD.status, NEW.status) up in allowed_transitions: if no row exists, abort.'
+- order: 4
+  cost: 40
+  content: NARROW DOWN - SELECT RAISE(ABORT, 'message') WHERE NOT EXISTS (SELECT 1 FROM allowed_transitions WHERE
+    from_status = OLD.status AND to_status = NEW.status);
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION - Do not write the transitions into the trigger: the table is the single source of truth,
+    so changing it must change the behaviour.'
+summary: Enforce a state machine in the database from a transitions table, so rules can change without changing
+  code.
+estimated_minutes: 25
+xp_reward: 170
+prerequisites:
+- Basic database administration SQL literacy
+tags:
+- fix
+- hands-on
+- database
+- triggers
+- state-machine
+- constraints
+- data-driven
+linked_tutorial: database-engineering-zero-hero
+what_you_will_learn:
+- Enforce lifecycle rules in the database
+- Drive a trigger from a transitions table instead of hard-coding
+- Limit the trigger to real status changes
+limitations:
+- A table-driven trigger is portable in spirit; MySQL/PostgreSQL would signal with SIGNAL SQLSTATE or RAISE EXCEPTION.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Orders jumped from 'cancelled' to 'shipped'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    allowed_transitions(from_status, to_status) lists every legal status change. Write triggers in solution.sql so that, on orders:
+
+      - a new order must be inserted with status 'new';
+      - an UPDATE that changes status must follow a row of allowed_transitions, otherwise it is rejected and the row is unchanged;
+      - updates that keep the same status, and updates of other columns (note, customer), are always allowed;
+      - the rule is DATA-DRIVEN: the checks add and remove rows in allowed_transitions and expect the trigger to follow, so do not hard-code the list of transitions.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE allowed_transitions (from_status TEXT NOT NULL, to_status TEXT NOT NULL, PRIMARY KEY (from_status, to_status));
+      INSERT INTO allowed_transitions VALUES
+       ('new','paid'), ('new','cancelled'), ('paid','shipped'), ('paid','refunded'), ('shipped','delivered'), ('shipped','returned'), ('returned','refunded');
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT NOT NULL, status TEXT NOT NULL, note TEXT);
+      INSERT INTO orders VALUES (1,'ana','new',NULL),(2,'ben','paid',NULL),(3,'cat','shipped',NULL),(4,'dan','delivered',NULL),(5,'eve','cancelled',NULL);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- orders and allowed_transitions exist (see schema.sql). Add the triggers.
+    readonly: false
+  visible_tests:
+  - name: a legal transition succeeds
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE orders SET status = 'paid' WHERE id = 1")
+      assert scalar('SELECT status FROM orders WHERE id = 1') == 'paid'
+  - name: an illegal transition is rejected and changes nothing
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE orders SET status = 'shipped' WHERE id = 5")
+      assert scalar('SELECT status FROM orders WHERE id = 5') == 'cancelled'
+  hidden_tests:
+  - name: a delivered order cannot go back
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE orders SET status = 'new' WHERE id = 4")
+  - name: skipping a step is rejected
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE orders SET status = 'shipped' WHERE id = 1")
+  - name: the full happy path works step by step
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      for s in ('paid', 'shipped', 'delivered'):
+          db.execute('UPDATE orders SET status = ? WHERE id = 1', (s,))
+      assert scalar('SELECT status FROM orders WHERE id = 1') == 'delivered'
+  - name: same-status and other-column updates are fine
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE orders SET status = 'paid', note = 'ok' WHERE id = 2")
+      db.execute("UPDATE orders SET note = 'call customer' WHERE id = 5")
+      assert scalar('SELECT note FROM orders WHERE id = 5') == 'call customer'
+  - name: new orders start as new
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO orders(customer, status) VALUES ('x', 'paid')")
+      db.execute("INSERT INTO orders(customer, status) VALUES ('x', 'new')")
+  - name: adding a transition to the table changes behaviour
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE orders SET status = 'paid' WHERE id = 5")
+      db.execute("INSERT INTO allowed_transitions VALUES ('cancelled', 'paid')")
+      db.execute("UPDATE orders SET status = 'paid' WHERE id = 5")
+  - name: removing a transition from the table also changes behaviour
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("DELETE FROM allowed_transitions WHERE from_status = 'new' AND to_status = 'cancelled'")
+      assert raises("UPDATE orders SET status = 'cancelled' WHERE id = 1")
+  - name: a bulk update is all or nothing
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("UPDATE orders SET status = 'refunded' WHERE id IN (2, 3)")   # 2 may refund, 3 may not
+      assert rows('SELECT id, status FROM orders WHERE id IN (2, 3) ORDER BY id') == [(2, 'paid'), (3, 'shipped')]
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE TRIGGER orders_status_insert BEFORE INSERT ON orders
+  BEGIN
+    SELECT RAISE(ABORT, 'new orders must start as new') WHERE NEW.status <> 'new';
+  END;
+
+  CREATE TRIGGER orders_status_transition BEFORE UPDATE OF status ON orders
+  WHEN NEW.status IS NOT OLD.status
+  BEGIN
+    SELECT RAISE(ABORT, 'illegal status transition')
+    WHERE NOT EXISTS (SELECT 1 FROM allowed_transitions WHERE from_status = OLD.status AND to_status = NEW.status);
+  END;

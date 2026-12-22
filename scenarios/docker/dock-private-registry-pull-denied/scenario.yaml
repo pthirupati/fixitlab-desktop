@@ -1,0 +1,170 @@
+title: 'Deploying From the Private Registry: Denied, Then ''manifest unknown'''
+slug: dock-private-registry-pull-denied
+technology: docker
+category: Build
+difficulty: medium
+lab_mode: simulation
+simulation_type: docker
+time_limit: 1080
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: Deploying From the Private Registry: Denied, Then
+  ''manifest unknown''.
+
+
+  ENVIRONMENT: FixitLab''s Docker host console: a single lab host with a Docker CLI terminal, the project folder
+  (Dockerfile, compose file, env files) in a file editor, and container, image, network and volume inventories.
+  All commands run in the lab environment; no real containers are started.
+
+
+  SYMPTOM: docker pull registry.local:5000/acme/ledger:latest fails with ''no basic auth credentials''; after login
+  it fails with ''manifest unknown''.
+
+
+  OBJECTIVE: Log in with the deploy token using --password-stdin, list the registry''s tags, pull the newest stable
+  release (not the rc) and run it, without typing the token on a command line.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated container, volume or secret disturbed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: The registry is modelled with basic auth, a catalog and tag lists; token auth flows, content trust
+  and layer transfer are not modelled. The check for typed credentials reads this terminal''s command history, as
+  a security review of a shell history file would.'
+initial_state: docker pull registry.local:5000/acme/ledger:latest fails with 'no basic auth credentials'; after
+  login it fails with 'manifest unknown'.
+objectives:
+- Authenticate to a private registry safely
+- Query the registry's tag list
+- Choose the right tag
+- Run the pulled image
+hints:
+- order: 1
+  cost: 0
+  content: 'Two different failures hide behind one command: authentication first, then a tag that does not exist.'
+- order: 2
+  cost: 10
+  content: registry.token holds the deploy token. docker login reads it from stdin with --password-stdin.
+- order: 3
+  cost: 25
+  content: A token typed with -p ends up in shell history and in ps output; cat registry.token | docker login -u
+    deploy --password-stdin registry.local:5000 keeps it out.
+- order: 4
+  cost: 40
+  content: 'The registry has no latest tag. Its HTTP API lists tags: curl -u deploy:$(cat registry.token) http://registry.local:5000/v2/acme/ledger/tags/list.'
+- order: 5
+  cost: 60
+  content: 'Tags are 2.3, 2.4 and 2.5-rc1: the newest stable is 2.4. docker pull registry.local:5000/acme/ledger:2.4
+    then docker run -d --name ledger -p 8089:8089 registry.local:5000/acme/ledger:2.4.'
+summary: Log in with the deploy token using --password-stdin, list the registry's tags, pull the newest stable release
+  (not the rc) and run it, without typing the token on a command line.
+estimated_minutes: 18
+xp_reward: 150
+prerequisites:
+- Basic docker literacy
+tags:
+- fix
+- hands-on
+- docker
+- containers
+- registry
+- login
+- password-stdin
+- tags
+linked_tutorial: docker-containers-zero-hero
+what_you_will_learn:
+- docker login --password-stdin
+- The registry HTTP API (v2/tags/list)
+- Choosing a tag instead of latest
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Docker host
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - docker
+  - docker-compose
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Deploying From the Private Registry: Denied, Then ''manifest unknown'''
+  description: Log in with the deploy token using --password-stdin, list the registry's tags, pull the newest stable
+    release (not the rc) and run it, without typing the token on a command line.
+  background: docker pull registry.local:5000/acme/ledger:latest fails with 'no basic auth credentials'; after login
+    it fails with 'manifest unknown'.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not logged in, tags were not listed, 2.4 is not pulled (or the rc was), ledger is not running
+      on 8089, or the token appears in the shell history.
+solution:
+  summary: cat registry.token | docker login -u deploy --password-stdin registry.local:5000; curl -u deploy:$(cat
+    registry.token) http://registry.local:5000/v2/acme/ledger/tags/list; docker pull registry.local:5000/acme/ledger:2.4;
+    docker run -d --name ledger -p 8089:8089 registry.local:5000/acme/ledger:2.4
+  files_changed: []
+  commands_run:
+  - cat registry.token | docker login -u deploy --password-stdin registry.local:5000; curl -u deploy:$(cat registry.token)
+    http://registry.local:5000/v2/acme/ledger/tags/list; docker pull registry.local:5000/acme/ledger:2.4; docker
+    run -d --name ledger -p 8089:8089 registry.local:5000/acme/ledger:2.4
+  reference_docs: docker-containers-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Reproduce the pull failure
+    instruction: docker pull registry.local:5000/acme/ledger:latest prints the registry's answer. Press Check this
+      task when you are done; the check reads the live engine state.
+    expected_output: Reproduce the pull failure
+  - step: 2
+    task: login
+    command: '# task:login'
+    next_on: task_check
+    title: Log in with the deploy token
+    instruction: cat registry.token | docker login -u deploy --password-stdin registry.local:5000 Press Check this
+      task when you are done; the check reads the live engine state.
+    expected_output: Log in with the deploy token
+  - step: 3
+    task: tags
+    command: '# task:tags'
+    next_on: task_check
+    title: List the tags the registry holds
+    instruction: curl -s -u deploy:$(cat registry.token) http://registry.local:5000/v2/acme/ledger/tags/list shows
+      2.3, 2.4 and 2.5-rc1. Press Check this task when you are done; the check reads the live engine state.
+    expected_output: List the tags the registry holds
+  - step: 4
+    task: pulled
+    command: '# task:pulled'
+    next_on: task_check
+    title: The newest stable release (2.4) is pulled, no release candidate
+    instruction: docker pull registry.local:5000/acme/ledger:2.4 Press Check this task when you are done; the check
+      reads the live engine state.
+    expected_output: The newest stable release (2.4) is pulled, no release candidate
+  - step: 5
+    task: running
+    command: '# task:running'
+    next_on: task_check
+    title: '`ledger` runs from it and answers on 8089'
+    instruction: docker run -d --name ledger -p 8089:8089 registry.local:5000/acme/ledger:2.4; curl localhost:8089
+      Press Check this task when you are done; the check reads the live engine state.
+    expected_output: '`ledger` runs from it and answers on 8089'
+consoles:
+- docker
+limitations:
+- The registry is modelled with basic auth, a catalog and tag lists; token auth flows, content trust and layer transfer
+  are not modelled.
+- The check for typed credentials reads this terminal's command history, as a security review of a shell history
+  file would.

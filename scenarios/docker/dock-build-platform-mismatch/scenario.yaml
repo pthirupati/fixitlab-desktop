@@ -1,0 +1,166 @@
+title: pricing Container Dies With 'exec format error'
+slug: dock-build-platform-mismatch
+technology: docker
+category: Build
+difficulty: easy
+lab_mode: simulation
+simulation_type: docker
+time_limit: 720
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: pricing Container Dies With ''exec format error''.
+
+
+  ENVIRONMENT: FixitLab''s Docker host console: a single lab host with a Docker CLI terminal, the project folder
+  (Dockerfile, compose file, env files) in a file editor, and container, image, network and volume inventories.
+  All commands run in the lab environment; no real containers are started.
+
+
+  SYMPTOM: docker run prints a platform warning and the container exits at once; docker logs pricing shows ''exec
+  /usr/local/bin/python: exec format error''.
+
+
+  OBJECTIVE: Find that the image is linux/arm64, remove the hard-coded platform from the FROM line, rebuild for
+  the amd64 host and run it.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated container, volume or secret disturbed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: Platforms are modelled as a label on the image (linux/amd64 vs linux/arm64) with exec format error
+  for foreign binaries; QEMU emulation and multi-arch manifests are not modelled. docker buildx build is accepted
+  as an alias of docker build.'
+initial_state: 'docker run prints a platform warning and the container exits at once; docker logs pricing shows
+  ''exec /usr/local/bin/python: exec format error''.'
+objectives:
+- Identify an architecture mismatch from logs and image metadata
+- Find a pinned --platform in a FROM line
+- Rebuild for the host architecture
+- Run and verify the service
+hints:
+- order: 1
+  cost: 0
+  content: A binary that cannot be executed at all, not a failing program, points at the CPU architecture.
+- order: 2
+  cost: 10
+  content: docker logs pricing prints exec format error; docker image inspect -f '{{.Architecture}}' acme/pricing:1.2
+    prints arm64.
+- order: 3
+  cost: 25
+  content: 'The Dockerfile decides the platform of its base image: look at the first line.'
+- order: 4
+  cost: 40
+  content: FROM --platform=linux/arm64 python:3.12-slim pins arm64 (a laptop leftover). Remove the flag or use linux/amd64.
+- order: 5
+  cost: 60
+  content: Edit the FROM line, docker build -t acme/pricing:1.2.1 ., docker rm -f pricing, docker run -d --name
+    pricing -p 8085:8085 acme/pricing:1.2.1.
+summary: Find that the image is linux/arm64, remove the hard-coded platform from the FROM line, rebuild for the
+  amd64 host and run it.
+estimated_minutes: 12
+xp_reward: 100
+prerequisites:
+- Basic docker literacy
+tags:
+- fix
+- hands-on
+- docker
+- containers
+- build
+- platform
+- arm64
+- exec-format-error
+linked_tutorial: docker-containers-zero-hero
+what_you_will_learn:
+- Reading exec format error
+- Image platform metadata
+- Building for the target architecture
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Docker host
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - docker
+  - docker-compose
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: pricing Container Dies With 'exec format error'
+  description: Find that the image is linux/arm64, remove the hard-coded platform from the FROM line, rebuild for
+    the amd64 host and run it.
+  background: 'docker run prints a platform warning and the container exits at once; docker logs pricing shows ''exec
+    /usr/local/bin/python: exec format error''.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The Dockerfile still pins arm64, no rebuilt image is linux/amd64, pricing is not running from
+      it, or it does not answer on 8085.
+solution:
+  summary: remove --platform=linux/arm64 from FROM in the Dockerfile; docker build -t acme/pricing:1.2.1 .; docker
+    rm -f pricing; docker run -d --name pricing -p 8085:8085 acme/pricing:1.2.1
+  files_changed: []
+  commands_run:
+  - remove --platform=linux/arm64 from FROM in the Dockerfile; docker build -t acme/pricing:1.2.1 .; docker rm -f
+    pricing; docker run -d --name pricing -p 8085:8085 acme/pricing:1.2.1
+  reference_docs: docker-containers-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Find the architecture mismatch
+    instruction: docker logs pricing prints `exec ... exec format error`; docker image inspect -f '{{.Architecture}}'
+      acme/pricing:1.2 says arm64. Press Check this task when you are done; the check reads the live engine state.
+    expected_output: Find the architecture mismatch
+  - step: 2
+    task: dockerfile
+    command: '# task:dockerfile'
+    next_on: task_check
+    title: The Dockerfile no longer pins linux/arm64
+    instruction: Look at the FROM line in the Dockerfile (Files tab). Press Check this task when you are done; the
+      check reads the live engine state.
+    expected_output: The Dockerfile no longer pins linux/arm64
+  - step: 3
+    task: image
+    command: '# task:image'
+    next_on: task_check
+    title: A rebuilt image is linux/amd64
+    instruction: docker build -t acme/pricing:1.2.1 . (or add --platform linux/amd64), then check docker image inspect.
+      Press Check this task when you are done; the check reads the live engine state.
+    expected_output: A rebuilt image is linux/amd64
+  - step: 4
+    task: running
+    command: '# task:running'
+    next_on: task_check
+    title: '`pricing` runs from the rebuilt image'
+    instruction: docker rm -f pricing; docker run -d --name pricing -p 8085:8085 acme/pricing:1.2.1 Press Check
+      this task when you are done; the check reads the live engine state.
+    expected_output: '`pricing` runs from the rebuilt image'
+  - step: 5
+    task: serving
+    command: '# task:serving'
+    next_on: task_check
+    title: http://localhost:8085 answers
+    instruction: curl http://localhost:8085 Press Check this task when you are done; the check reads the live engine
+      state.
+    expected_output: http://localhost:8085 answers
+consoles:
+- docker
+limitations:
+- Platforms are modelled as a label on the image (linux/amd64 vs linux/arm64) with exec format error for foreign
+  binaries; QEMU emulation and multi-arch manifests are not modelled.
+- docker buildx build is accepted as an alias of docker build.

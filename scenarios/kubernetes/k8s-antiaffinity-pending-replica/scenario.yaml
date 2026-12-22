@@ -1,0 +1,180 @@
+title: search Has One Replica Stuck Pending (Anti-Affinity)
+slug: k8s-antiaffinity-pending-replica
+technology: kubernetes
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1320
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: The platform team has raised a ticket: search Has One Replica Stuck Pending (Anti-Affinity).
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
+  CoreDNS, an NGINX ingress controller, a metrics-server where the lab needs one, and a toolbox pod (curl, wget,
+  nslookup, nc) for testing from inside the cluster. The shop namespace runs the search Deployment (4 replicas).
+  kubectl and ssh <node> work in the lab terminal; YAML can be edited in the Manifest editor.
+
+
+  SYMPTOM: search wants 4 replicas, spread across nodes, but the fourth stays Pending. The cluster has three schedulable
+  workers and a tainted control plane.
+
+
+  OBJECTIVE: Replace a hard one-pod-per-node rule that four replicas cannot satisfy on three workers with a soft
+  spread that still keeps replicas apart.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: The scheduler evaluates node selectors/affinity, taints, requests, required and preferred pod (anti-)affinity
+  and topology spread constraints (DoNotSchedule); priority, preemption and descheduling are not modelled. A training
+  model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a container does
+  when it starts is decided from a small contract per image (listening port, health paths, required environment
+  and files, memory working set). Timings are instant, port-forward is not available (`kubectl top` and the HPA
+  read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'
+initial_state: search wants 4 replicas, spread across nodes, but the fourth stays Pending. The cluster has three
+  schedulable workers and a tainted control plane.
+objectives:
+- Read the scheduler's reason for the Pending pod
+- Replace the required anti-affinity with a soft spread
+- Get all 4 replicas Running
+- Verify they are spread over at least 3 nodes
+hints:
+- order: 1
+  cost: 0
+  content: A Pending pod carries the scheduler's reasoning. Describe it and read the FailedScheduling event.
+- order: 2
+  cost: 10
+  content: 'kubectl describe pod <the Pending search pod> -n shop: ''didn''t match pod anti-affinity rules'' for
+    the three workers and a taint for the control plane.'
+- order: 3
+  cost: 25
+  content: 'requiredDuringSchedulingIgnoredDuringExecution is a hard rule: with topologyKey kubernetes.io/hostname
+    it allows one search pod per node. Four pods cannot fit on three workers.'
+- order: 4
+  cost: 40
+  content: 'Keep spreading but make it soft: preferredDuringScheduling anti-affinity, or a topologySpreadConstraint
+    with whenUnsatisfiable ScheduleAnyway. Do not pin nodes or touch the control-plane taint.'
+- order: 5
+  cost: 60
+  content: kubectl patch deployment search -n shop to replace affinity.podAntiAffinity with preferredDuringSchedulingIgnoredDuringExecution
+    (weight 100, topologyKey kubernetes.io/hostname); then kubectl get pods -n shop -l app=search -o wide
+summary: Replace a hard one-pod-per-node rule that four replicas cannot satisfy on three workers with a soft spread
+  that still keeps replicas apart.
+estimated_minutes: 22
+xp_reward: 190
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- affinity
+- anti-affinity
+- scheduling
+- topologyspread
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- Hard versus soft scheduling rules
+- How anti-affinity and topology spread differ
+- Reading FailedScheduling messages
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: search Has One Replica Stuck Pending (Anti-Affinity)
+  description: Replace a hard one-pod-per-node rule that four replicas cannot satisfy on three workers with a soft
+    spread that still keeps replicas apart.
+  background: search wants 4 replicas, spread across nodes, but the fourth stays Pending. The cluster has three
+    schedulable workers and a tainted control plane.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A required hostname anti-affinity remains or all spreading was removed, fewer than 4 replicas
+      are Ready, pods are not spread over 3 nodes (max 2 per node), replicas were reduced or pods pinned, or a node
+      was cordoned/untainted.
+solution:
+  summary: kubectl describe pod (anti-affinity); patch Deployment search to preferred anti-affinity (or ScheduleAnyway
+    spread); 4/4 Ready on at least 3 nodes, at most 2 per node.
+  files_changed: []
+  commands_run:
+  - kubectl describe pod (anti-affinity); patch Deployment search to preferred anti-affinity (or ScheduleAnyway
+    spread); 4/4 Ready on at least 3 nodes, at most 2 per node.
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Read the scheduler's reason for the Pending pod
+    instruction: kubectl get pods -n shop; kubectl describe pod <the Pending search pod> -n shop. Press Check this
+      task when you are done; the check reads the live cluster state.
+    expected_output: Read the scheduler's reason for the Pending pod
+  - step: 2
+    task: policy
+    command: '# task:policy'
+    next_on: task_check
+    title: The Deployment no longer demands one pod per node, but still spreads the pods
+    instruction: 'requiredDuringScheduling anti-affinity is a hard rule: use preferredDuringScheduling, or a topologySpreadConstraint
+      with maxSkew 1 on kubernetes.io/hostname. Press Check this task when you are done; the check reads the live
+      cluster state.'
+    expected_output: The Deployment no longer demands one pod per node, but still spreads the pods
+  - step: 3
+    task: placed
+    command: '# task:placed'
+    next_on: task_check
+    title: All 4 replicas are Running and Ready
+    instruction: The change rolls out new pods; kubectl rollout status deployment/search -n shop. Press Check this
+      task when you are done; the check reads the live cluster state.
+    expected_output: All 4 replicas are Running and Ready
+  - step: 4
+    task: spread
+    command: '# task:spread'
+    next_on: task_check
+    title: The pods are spread over at least 3 nodes with at most 2 per node, and the serv…
+    instruction: kubectl get pods -n shop -l app=search -o wide Press Check this task when you are done; the check
+      reads the live cluster state.
+    expected_output: The pods are spread over at least 3 nodes with at most 2 per node, and the service answers
+limitations:
+- The scheduler evaluates node selectors/affinity, taints, requests, required and preferred pod (anti-)affinity
+  and topology spread constraints (DoNotSchedule); priority, preemption and descheduling are not modelled.
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small contract per image (listening port, health paths, required
+  environment and files, memory working set). Timings are instant, port-forward is not available (`kubectl top`
+  and the HPA read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'

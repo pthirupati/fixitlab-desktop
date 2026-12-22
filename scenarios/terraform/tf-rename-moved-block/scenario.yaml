@@ -1,0 +1,155 @@
+title: 'Renamed Resource: Plan Wants to Destroy the Audit Bucket'
+slug: tf-rename-moved-block
+difficulty: easy
+category: Fix
+description: 'CONTEXT: The platform team has raised a ticket: Renamed Resource: Plan Wants to Destroy the Audit
+  Bucket.
+
+
+  ENVIRONMENT: FixitLab''s Terraform workspace: the HCL files of the stack in the editor, a Terraform CLI console
+  (init, validate, plan, apply, destroy, import, state, workspace, force-unlock, output), a read-only aws CLI, a
+  Runbook tab with the ticket and CI status, and a modelled AWS account.
+
+
+  SYMPTOM: terraform plan proposes to destroy aws_s3_bucket.logs and aws_s3_bucket_versioning.logs and to create
+  aws_s3_bucket.audit_logs and aws_s3_bucket_versioning.audit_logs. Nothing about the bucket itself changed.
+
+
+  OBJECTIVE: A resource label was renamed from logs to audit_logs and plan now destroys acme-audit-logs. Re-address
+  the existing objects with moved blocks or state mv.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the real workspace (files, state, backend,
+  locks and the account) and every constraint (nothing else changed or destroyed, guard rails kept) must hold. The
+  checklist updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: a subset of the language,
+  resource types and CLI flags, and the AWS account is an in-session model.'
+initial_state: terraform plan proposes to destroy aws_s3_bucket.logs and aws_s3_bucket_versioning.logs and to create
+  aws_s3_bucket.audit_logs and aws_s3_bucket_versioning.audit_logs. Nothing about the bucket itself changed.
+objectives:
+- Explain why renaming a resource label looks like a destroy and a create to Terraform
+- Record the new addresses for both the bucket and its versioning object without touching the bucket
+- Confirm the original acme-audit-logs bucket survived
+- Finish with a clean plan
+lab_mode: simulation
+simulation_type: terraform
+time_limit: 900
+max_score: 100
+is_free: false
+hints:
+- order: 1
+  cost: 0
+  content: 'Run terraform plan and read the two resources it wants to destroy: they are the old addresses of the
+    two you renamed.'
+- order: 2
+  cost: 10
+  content: State stores objects under their address (type.label). A new label is a new address, so Terraform sees
+    an unknown object to create and an orphan to destroy.
+- order: 3
+  cost: 25
+  content: A moved block states 'the object at this old address now lives at that address'. terraform state mv does
+    the same directly in the state.
+- order: 4
+  cost: 40
+  content: 'There are two resources to re-address: aws_s3_bucket and aws_s3_bucket_versioning. Each needs its own
+    from/to pair.'
+- order: 5
+  cost: 60
+  content: Add moved blocks (from = aws_s3_bucket.logs, to = aws_s3_bucket.audit_logs and the same for aws_s3_bucket_versioning)
+    in a moves.tf, run terraform apply, then terraform plan. state mv with the same two pairs also works.
+requires_companion_hosts: false
+dual_terminal: false
+jira_priority: High
+technology: terraform
+summary: A resource label was renamed from logs to audit_logs and plan now destroys acme-audit-logs. Re-address
+  the existing objects with moved blocks or state mv.
+estimated_minutes: 15
+xp_reward: 110
+prerequisites:
+- Basic terraform literacy
+tags:
+- fix
+- hands-on
+- terraform
+- iac
+- moved
+- refactoring
+- state
+linked_tutorial: terraform-iac-zero-hero
+what_you_will_learn:
+- Why an address change is a replace
+- moved blocks versus terraform state mv
+- Verifying a refactor with a no-change plan
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Terraform workspace
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - terraform
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Renamed Resource: Plan Wants to Destroy the Audit Bucket'
+  description: A resource label was renamed from logs to audit_logs and plan now destroys acme-audit-logs. Re-address
+    the existing objects with moved blocks or state mv.
+  background: terraform plan proposes to destroy aws_s3_bucket.logs and aws_s3_bucket_versioning.logs and to create
+    aws_s3_bucket.audit_logs and aws_s3_bucket_versioning.audit_logs. Nothing about the bucket itself changed.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The plan still destroys a bucket object, the old addresses are still in the state, or the bucket
+      was re-created.
+solution:
+  summary: 'Create moves.tf with moved { from = aws_s3_bucket.logs, to = aws_s3_bucket.audit_logs } and the same
+    for aws_s3_bucket_versioning, then terraform apply -auto-approve and terraform plan (no changes). Alternative:
+    terraform state mv aws_s3_bucket.logs aws_s3_bucket.audit_logs and the same for versioning.'
+  files_changed: []
+  commands_run:
+  - 'Create moves.tf with moved { from = aws_s3_bucket.logs, to = aws_s3_bucket.audit_logs } and the same for aws_s3_bucket_versioning,
+    then terraform apply -auto-approve and terraform plan (no changes). Alternative: terraform state mv aws_s3_bucket.logs
+    aws_s3_bucket.audit_logs and the same for versioning.'
+  reference_docs: terraform-iac-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: no-destroy
+    command: '# task:no-destroy'
+    next_on: task_check
+    title: terraform plan no longer destroys or replaces any S3 bucket object
+    instruction: Terraform tracks objects by address. A moved block (from/to) or terraform state mv records that
+      an existing object has a new address. Press Check this task when you are done; the check reads the real workspace
+      state.
+    expected_output: terraform plan no longer destroys or replaces any S3 bucket object
+  - step: 2
+    task: renamed-in-state
+    command: '# task:renamed-in-state'
+    next_on: task_check
+    title: State holds the bucket and its versioning under the new audit_logs addresses, w…
+    instruction: 'There are two resources to move: the bucket and aws_s3_bucket_versioning. The old addresses must
+      be gone from the state afterwards. Press Check this task when you are done; the check reads the real workspace
+      state.'
+    expected_output: State holds the bucket and its versioning under the new audit_logs addresses, with the original
+      ids
+  - step: 3
+    task: converged
+    command: '# task:converged'
+    next_on: task_check
+    title: The original bucket still exists and plan is clean
+    instruction: 'A moved block is recorded by an apply; state mv edits the state at once. Finish with terraform
+      plan: it must show no changes. Press Check this task when you are done; the check reads the real workspace
+      state.'
+    expected_output: The original bucket still exists and plan is clean
+limitations:
+- 'A training model of Terraform 1.7 and the AWS provider, not the real binaries: a subset of the language, resource
+  types and CLI flags, and the AWS account is an in-session model.'

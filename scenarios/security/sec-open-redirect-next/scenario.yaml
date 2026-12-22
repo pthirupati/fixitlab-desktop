@@ -1,0 +1,163 @@
+title: 'Login redirects: close the open redirect without breaking deep links'
+slug: sec-open-redirect-next
+technology: security
+category: Fix
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: 'CONTEXT: Login redirects: close the open redirect without breaking deep links.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: Phishing mails use https://shop.acme.test/login?next=https://evil.example to land customers on a lookalike
+  page after a real login. Make safe_next keep the visitor on this site (browsers forgive backslashes, tabs and
+  protocol-relative URLs, so a naive startswith check fails), keep response headers free of CR/LF, and make the
+  partner allow-list match the real hostname, not a substring.
+
+
+  OBJECTIVE: Keep the post-login redirect on the site despite backslash, tab and protocol-relative tricks, stop
+  header injection, and match partner links by exact host.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: The browser behaviour the checks assume (dropping tabs/newlines, backslash as slash, protocol-relative
+  URLs) follows the WHATWG URL parsing rules for the common cases only. Your files run in the same sandbox as the
+  coding labs (a container with no network in production, an rlimit-bounded subprocess in development); if it is
+  unavailable the check fails closed instead of passing. Like every coding lab, the hidden cases live in the harness
+  file inside that sandbox, so code that reads its own sandbox could see them: that is cheating, and the grading
+  here is not designed to stop it.'
+objectives:
+- Normalise the next URL the way browsers do before judging it
+- Allow local deep links with queries and fragments
+- Block CR/LF in the Location header
+- Allow-list outbound partner hosts exactly
+initial_state: Phishing mails use https://shop.acme.test/login?next=https://evil.example to land customers on a
+  lookalike page after a real login. Make safe_next keep the visitor on this site (browsers forgive backslashes,
+  tabs and protocol-relative URLs, so a naive startswith check fails), keep response headers free of CR/LF, and
+  make the partner allow-list match the real hostname, not a substring.
+hints:
+- order: 1
+  cost: 0
+  content: 'Try the public cases: they show which spellings reach another site.'
+- order: 2
+  cost: 10
+  content: Browsers drop tabs and newlines inside a URL and treat a backslash like a slash, so compare after removing
+    control characters and replacing '\\' with '/'.
+- order: 3
+  cost: 25
+  content: 'Parse with urllib.parse.urlsplit: a scheme or a netloc means an absolute URL; ''//host'' has a netloc
+    and no scheme.'
+- order: 4
+  cost: 40
+  content: Accept only a path that starts with a single '/', or an http(s) URL whose hostname equals HOST and has
+    no username.
+- order: 5
+  cost: 60
+  content: Return '/' when the value contains \r, \n, %0d or %0a; for outbound links require scheme https and urlsplit(url).hostname.lower()
+    in PARTNERS.
+summary: Keep the post-login redirect on the site despite backslash, tab and protocol-relative tricks, stop header
+  injection, and match partner links by exact host.
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- secure-coding
+- open-redirect
+- owasp-a01
+- web
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- How browsers actually parse redirect targets
+- Why startswith('/') is not a fix
+- Exact host matching versus substring matching
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Login redirects: close the open redirect without breaking deep links'
+  description: Keep the post-login redirect on the site despite backslash, tab and protocol-relative tricks, stop
+    header injection, and match partner links by exact host.
+  background: Phishing mails use https://shop.acme.test/login?next=https://evil.example to land customers on a lookalike
+    page after a real login. Make safe_next keep the visitor on this site (browsers forgive backslashes, tabs and
+    protocol-relative URLs, so a naive startswith check fails), keep response headers free of CR/LF, and make the
+    partner allow-list match the real hostname, not a substring.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A redirect still leaves shop.acme.test, a header can be injected, or a legitimate deep link or
+      partner link is refused.
+solution:
+  summary: urlsplit after removing control characters and mapping backslashes; accept single-slash paths or same-HOST
+    URLs; refuse CR/LF and %0d/%0a; outbound_allowed requires https and hostname in PARTNERS.
+  files_changed: []
+  commands_run:
+  - urlsplit after removing control characters and mapping backslashes; accept single-slash paths or same-HOST URLs;
+    refuse CR/LF and %0d/%0a; outbound_allowed requires https and hostname in PARTNERS.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: safe_next never returns an off-site location (absolute, protocol-relative, backslash, sch…
+    instruction: Normalise first (drop control characters, turn backslashes into slashes), parse with urlsplit,
+      accept only a path that starts with a single / or an http(s) URL whose hostname equals HOST. Press Check this
+      task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: safe_next never returns an off-site location (absolute, protocol-relative, backslash, scheme
+      and userinfo tricks) and keeps local deep links intact
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: 'The 302 Location is built safely: CR/LF cannot inject headers and same-site absolute URLs…'
+    instruction: After validation, refuse (return '/') any value that still contains \r, \n or a percent-encoded
+      %0d/%0a. Press Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: 'The 302 Location is built safely: CR/LF cannot inject headers and same-site absolute URLs
+      still work'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: outbound_allowed matches the exact partner hostname over https, not a substring or lookal…
+    instruction: 'urlsplit(url): require scheme https and hostname.lower() in PARTNERS. Press Check this task when
+      you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: outbound_allowed matches the exact partner hostname over https, not a substring or lookalike
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- The browser behaviour the checks assume (dropping tabs/newlines, backslash as slash, protocol-relative URLs) follows
+  the WHATWG URL parsing rules for the common cases only.
+- 'Your files run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded
+  subprocess in development); if it is unavailable the check fails closed instead of passing. Like every coding
+  lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox could see
+  them: that is cheating, and the grading here is not designed to stop it.'

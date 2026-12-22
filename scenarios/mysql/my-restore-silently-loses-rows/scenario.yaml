@@ -1,0 +1,328 @@
+title: The restore 'succeeded' and 5 customers are gone
+slug: my-restore-silently-loses-rows
+technology: mysql
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: |-
+  CONTEXT: The restore 'succeeded' and 5 customers are gone. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for MySQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a MySQL server and MySQL-only syntax (ENGINE=InnoDB, ON DUPLICATE KEY, backticks) is not accepted.
+
+  SYMPTOM / STARTING STATE: The restore finished without a single error. A week later support cannot find 5 customers who exist in the backup. The restore checklist item 'row counts match' was ticked from a view that always says yes.
+
+  OBJECTIVE: Find why INSERT OR IGNORE dropped rows during a restore, restore every row, and write a verification view that would have caught it.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: A SQL-text dump; mysqldump output differs in syntax (backticks, ENGINE=, LOCK TABLES) but INSERT IGNORE hiding duplicate-key rows works the same way.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: treat ''no error'' as unproven: reconcile counts and checksums'
+initial_state: The restore finished without a single error. A week later support cannot find 5 customers who exist
+  in the backup. The restore checklist item 'row counts match' was ticked from a view that always says yes. solution.sql
+  contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT - Compare the number of INSERT rows in the dump with SELECT COUNT(*) after running it. Which customer
+    ids are missing?
+- order: 2
+  cost: 10
+  content: APPROACH - INSERT OR IGNORE silently skips any row that would violate a constraint. Which constraint
+    do the missing rows violate? Look at how email is declared.
+- order: 3
+  cost: 25
+  content: WHICH TOOL - COLLATE NOCASE makes 'ann@shop.test' equal to 'Ann@Shop.test' for UNIQUE. Production's index
+    was case-sensitive, so restoring into a NOCASE column is not the same schema.
+- order: 4
+  cost: 40
+  content: NARROW DOWN - Restore into the schema the backup came from, and use plain INSERT so any future conflict
+    stops the restore with an error instead of vanishing.
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - For the verification view, count the rows and add up the ids from the live tables in
+    a UNION ALL subquery and join it to backup_manifest on the table name.
+summary: Find why INSERT OR IGNORE dropped rows during a restore, restore every row, and write a verification view
+  that would have caught it.
+estimated_minutes: 30
+xp_reward: 210
+prerequisites:
+- Basic MySQL SQL literacy
+tags:
+- fix
+- hands-on
+- mysql
+- backup
+- restore
+- verification
+- collation
+linked_tutorial: mysql-dba-zero-hero
+what_you_will_learn:
+- 'Treat ''no error'' as unproven: reconcile counts and checksums'
+- Understand how INSERT OR IGNORE / INSERT IGNORE hides data loss
+- Restore into the schema the backup came from
+limitations:
+- A SQL-text dump; mysqldump output differs in syntax (backticks, ENGINE=, LOCK TABLES) but INSERT IGNORE hiding
+  duplicate-key rows works the same way.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The restore 'succeeded' and 5 customers are gone
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    solution.sql is the restore script: the dump, then a view restore_check. Two things are wrong:
+
+      1. The restore must load EVERY row of the dump (12 customers, 20 orders) into a schema equivalent to production's. The dump was taken from a database where email is UNIQUE but compared case-sensitively ('ann@shop.test' and 'Ann@Shop.test' were two customers). Find out which rows disappear and why, and correct the restore without deleting or editing any customer. A restore script must fail loudly when a row does not load, so it must not use INSERT OR IGNORE.
+      2. restore_check(table_name, expected_rows, actual_rows, expected_id_sum, actual_id_sum, ok) must compare backup_manifest with the tables AS THEY ARE NOW (live counts and sums of id), ok = 1 only when both match. It must go to ok = 0 when a row goes missing later.
+
+    Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: solution.sql
+    content: |
+      -- mysqldump-style logical backup (schema as it was in production)
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE);
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, total_cents INTEGER NOT NULL);
+      CREATE TABLE backup_manifest (table_name TEXT PRIMARY KEY, row_count INTEGER NOT NULL, id_sum INTEGER NOT NULL);
+
+      INSERT OR IGNORE INTO customers (id, email) VALUES
+        (1, 'ann@shop.test'),
+        (2, 'Ann@Shop.test'),
+        (3, 'bob@shop.test'),
+        (4, 'BOB@shop.test'),
+        (5, 'cy@shop.test'),
+        (6, 'dee@shop.test'),
+        (7, 'Dee@shop.test'),
+        (8, 'eli@shop.test'),
+        (9, 'fay@shop.test'),
+        (10, 'FAY@shop.test'),
+        (11, 'gus@shop.test'),
+        (12, 'hal@shop.test');
+
+      INSERT OR IGNORE INTO orders (id, customer_id, total_cents) VALUES
+        (1, 6, 1111),
+        (2, 11, 1222),
+        (3, 4, 1333),
+        (4, 9, 1444),
+        (5, 2, 1555),
+        (6, 7, 1666),
+        (7, 12, 1777),
+        (8, 5, 1888),
+        (9, 10, 1999),
+        (10, 3, 2110),
+        (11, 8, 2221),
+        (12, 1, 2332),
+        (13, 6, 2443),
+        (14, 11, 2554),
+        (15, 4, 2665),
+        (16, 9, 2776),
+        (17, 2, 2887),
+        (18, 7, 2998),
+        (19, 12, 3109),
+        (20, 5, 3220);
+
+      INSERT INTO backup_manifest VALUES ('customers', 12, 78), ('orders', 20, 210);
+
+      -- Verification that always says everything is fine (broken).
+      CREATE VIEW restore_check AS
+      SELECT table_name, row_count AS expected_rows, row_count AS actual_rows, id_sum AS expected_id_sum, id_sum AS actual_id_sum, 1 AS ok FROM backup_manifest;
+    readonly: false
+  visible_tests:
+  - name: all customers and orders are restored
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM customers') == 12 and scalar('SELECT COUNT(*) FROM orders') == 20, (scalar('SELECT COUNT(*) FROM customers'), scalar('SELECT COUNT(*) FROM orders'))
+  - name: the verification view passes after a correct restore
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT table_name, ok FROM restore_check ORDER BY table_name')
+      assert r == [('customers', 1), ('orders', 1)], r
+  hidden_tests:
+  - name: every customer id and email is exactly as backed up
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows('SELECT id, email FROM customers ORDER BY id')
+      assert got == [(1, 'ann@shop.test'), (2, 'Ann@Shop.test'), (3, 'bob@shop.test'), (4, 'BOB@shop.test'), (5, 'cy@shop.test'), (6, 'dee@shop.test'), (7, 'Dee@shop.test'), (8, 'eli@shop.test'), (9, 'fay@shop.test'), (10, 'FAY@shop.test'), (11, 'gus@shop.test'), (12, 'hal@shop.test')], got
+  - name: the verification view notices a missing row
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('DELETE FROM customers WHERE id = 4')
+      r = dict(rows('SELECT table_name, ok FROM restore_check'))
+      assert r == {'customers': 0, 'orders': 1}, r
+  - name: the verification view notices a changed id sum with the same count
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE orders SET id = 999 WHERE id = 1')
+      r = dict(rows('SELECT table_name, ok FROM restore_check'))
+      assert r['orders'] == 0, r
+  - name: expected and actual columns are the real numbers
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows("SELECT expected_rows, actual_rows, expected_id_sum, actual_id_sum FROM restore_check WHERE table_name = 'customers'")
+      assert r == [(12, 12, 78, 78)], r
+  - name: a manifest that expects more rows than exist makes ok = 0
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE backup_manifest SET row_count = 21 WHERE table_name = 'orders'")
+      r = dict(rows('SELECT table_name, ok FROM restore_check'))
+      assert r['orders'] == 0 and r['customers'] == 1, r
+  - name: the manifest was not edited to match
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT table_name, row_count FROM backup_manifest ORDER BY table_name') == [('customers', 12), ('orders', 20)]
+  - name: uniqueness of email is still enforced (exact match)
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO customers(email) VALUES ('ann@shop.test')")
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  -- mysqldump-style logical backup (schema as it was in production)
+  CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);
+  CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, total_cents INTEGER NOT NULL);
+  CREATE TABLE backup_manifest (table_name TEXT PRIMARY KEY, row_count INTEGER NOT NULL, id_sum INTEGER NOT NULL);
+
+  INSERT INTO customers (id, email) VALUES
+    (1, 'ann@shop.test'),
+    (2, 'Ann@Shop.test'),
+    (3, 'bob@shop.test'),
+    (4, 'BOB@shop.test'),
+    (5, 'cy@shop.test'),
+    (6, 'dee@shop.test'),
+    (7, 'Dee@shop.test'),
+    (8, 'eli@shop.test'),
+    (9, 'fay@shop.test'),
+    (10, 'FAY@shop.test'),
+    (11, 'gus@shop.test'),
+    (12, 'hal@shop.test');
+
+  INSERT INTO orders (id, customer_id, total_cents) VALUES
+    (1, 6, 1111),
+    (2, 11, 1222),
+    (3, 4, 1333),
+    (4, 9, 1444),
+    (5, 2, 1555),
+    (6, 7, 1666),
+    (7, 12, 1777),
+    (8, 5, 1888),
+    (9, 10, 1999),
+    (10, 3, 2110),
+    (11, 8, 2221),
+    (12, 1, 2332),
+    (13, 6, 2443),
+    (14, 11, 2554),
+    (15, 4, 2665),
+    (16, 9, 2776),
+    (17, 2, 2887),
+    (18, 7, 2998),
+    (19, 12, 3109),
+    (20, 5, 3220);
+
+  INSERT INTO backup_manifest VALUES ('customers', 12, 78), ('orders', 20, 210);
+
+  CREATE VIEW restore_check AS
+  SELECT m.table_name, m.row_count AS expected_rows, a.n AS actual_rows, m.id_sum AS expected_id_sum, a.s AS actual_id_sum,
+         CASE WHEN m.row_count = a.n AND m.id_sum = a.s THEN 1 ELSE 0 END AS ok
+  FROM backup_manifest m
+  JOIN (SELECT 'customers' AS t, COUNT(*) AS n, COALESCE(SUM(id), 0) AS s FROM customers
+        UNION ALL SELECT 'orders', COUNT(*), COALESCE(SUM(id), 0) FROM orders) a ON a.t = m.table_name;

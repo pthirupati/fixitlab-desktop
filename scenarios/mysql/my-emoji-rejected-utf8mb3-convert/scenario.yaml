@@ -1,0 +1,215 @@
+title: 'Reviews with an emoji are rejected: Incorrect string value'
+slug: my-emoji-rejected-utf8mb3-convert
+technology: mysql
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: Reviews with an emoji are rejected: Incorrect string value. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
+
+  SYMPTOM / STARTING STATE: Since the app started allowing emoji, inserting a review fails with ERROR 1366 (HY000): Incorrect string value for column 'body'. Older reviews with accented characters are fine. SHOW CREATE TABLE reviews says utf8mb3.
+
+  OBJECTIVE: Convert a utf8mb3 table to utf8mb4 so four-byte characters are stored, without losing rows or length limits.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: recognise ERROR 1366 as a character-set limit, not bad data'
+initial_state: 'Since the app started allowing emoji, inserting a review fails with ERROR 1366 (HY000): Incorrect
+  string value for column ''body''. Older reviews with accented characters are fine. SHOW CREATE TABLE reviews says
+  utf8mb3. solution.sql contains the starting point; the tests fail until you finish it.'
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Try the insert in the Console: ERROR 1366 (HY000): Incorrect string value for column ''body''.
+    Emoji are 4-byte UTF-8 characters; utf8mb3 stores at most 3 bytes per character.'
+- order: 2
+  cost: 10
+  content: 'APPROACH - SHOW COLUMNS FROM reviews and SHOW CREATE TABLE reviews: the table and its text columns are
+    utf8mb3. The server default (character_set_server) is already utf8mb4: only this table is stuck.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - Convert the table and its columns in one statement: ALTER TABLE reviews CONVERT TO CHARACTER
+    SET utf8mb4;'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - Do not recreate the table or copy the data around: the 3 existing rows must stay, and
+    body must still be VARCHAR(500) so a 600 character body is rejected.'
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - Verify with the same INSERT with an emoji, and with INSERT of a 600 character body, which
+    must fail with ERROR 1406. Write the statements in solution.sql and use Run to check each one.
+summary: Convert a utf8mb3 table to utf8mb4 so four-byte characters are stored, without losing rows or length limits.
+estimated_minutes: 20
+xp_reward: 150
+prerequisites:
+- Basic MySQL SQL literacy
+tags:
+- fix
+- hands-on
+- mysql
+- charset
+- utf8mb4
+- alter-table
+- collation
+linked_tutorial: mysql-dba-zero-hero
+what_you_will_learn:
+- Recognise ERROR 1366 as a character-set limit, not bad data
+- Convert a table and all its text columns with ALTER TABLE ... CONVERT TO CHARACTER SET
+- Keep length limits and keys intact while changing the character set
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+environment:
+  nodes:
+  - role: primary
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Reviews with an emoji are rejected: Incorrect string value'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run:
+  - ALTER TABLE reviews CONVERT TO CHARACTER SET utf8mb4;
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  instructions: |
+    Reproduce first in the Console: INSERT INTO reviews (author, body, rating) VALUES ('Kim', 'Great 😀', 5);
+
+    After your script:
+      - the emoji insert works;
+      - the 3 existing reviews are unchanged and there is no new junk row;
+      - body is still limited to 500 characters (a 600-character body is rejected with ERROR 1406 Data too long).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE reviews (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        author VARCHAR(40) CHARACTER SET utf8mb3 NOT NULL,
+        body VARCHAR(500) CHARACTER SET utf8mb3 NOT NULL,
+        rating TINYINT NOT NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
+      INSERT INTO reviews (author, body, rating) VALUES ('Zoe', 'Très bien, merci', 5), ('Omar', 'Good value', 4), ('Ines', 'Qualité correcte', 3);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- INSERT INTO reviews (author, body, rating) VALUES ('Kim', 'Great 😀', 5);   -- ERROR 1366
+    readonly: false
+  visible_tests:
+  - name: an emoji can be stored
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql_err("INSERT INTO reviews (author, body, rating) VALUES ('Kim', 'Great \U0001F600', 5)") is None
+  hidden_tests:
+  - name: the existing reviews are intact
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, author, body, rating FROM reviews WHERE id <= 3 ORDER BY id') == [(1,'Zoe','Très bien, merci',5),(2,'Omar','Good value',4),(3,'Ines','Qualité correcte',3)]
+  - name: exactly the 3 original rows remain (no helper table or copy)
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM reviews')[0][0] == 3
+      assert tables() == ['reviews']
+  - name: the 500 character limit is still enforced
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      e = sql_err("INSERT INTO reviews (author, body, rating) VALUES ('Kim', '" + 'x' * 600 + "', 5)")
+      assert e and e.startswith('ERROR 1406'), e
+  - name: a second emoji row works too
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql_err("INSERT INTO reviews (author, body, rating) VALUES ('Lee', '\U0001F44D thanks', 4)") is None
+  - name: the auto-increment key still works
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      sql("INSERT INTO reviews (author, body, rating) VALUES ('Max', 'ok', 4)")
+      assert rows('SELECT MAX(id) FROM reviews')[0][0] == 4
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  ALTER TABLE reviews CONVERT TO CHARACTER SET utf8mb4;

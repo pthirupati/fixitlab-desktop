@@ -1,0 +1,128 @@
+title: 'Security Review: MySQL on db-01 Exposed to the Whole Internet'
+slug: os-db-tier-exposed-to-internet
+technology: openstack
+category: Build
+difficulty: medium
+lab_mode: simulation
+simulation_type: openstack
+infrastructure_type: docker
+time_limit: 900
+max_score: 100
+is_free: true
+jira_priority: Critical
+dual_terminal: false
+description: 'CONTEXT: The cloud operations team has raised a ticket: Security Review: MySQL on db-01 Exposed to
+  the Whole Internet.
+
+
+  ENVIRONMENT: FixitLab''s OpenStack practice cloud (release 2024.1): Horizon with a cloud shell, three nova-compute
+  hosts (compute-01..03), Neutron networks and routers, Cinder volumes and snapshots, Glance images, Keystone projects
+  (fixitlab-prod, payments, analytics, platform) and a Heat stack service.
+
+
+  SYMPTOM: db-01 has floating IP 172.24.4.120 and security group db allows tcp/3306 from 0.0.0.0/0. app-01 on 10.0.0.0/24
+  needs MySQL; nobody outside should.
+
+
+  OBJECTIVE: Close MySQL to the Internet, keep the application subnet working, and remove the database''s public
+  address.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live OpenStack state and every constraint
+  (no other resource deleted, re-quota''d or exposed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of OpenStack 2024.1 (Caracal) in memory: no hypervisor, message bus or real network
+  path, and it was never compared with a live deployment. Build and migration times are seconds.'
+initial_state: db-01 has floating IP 172.24.4.120 and security group db allows tcp/3306 from 0.0.0.0/0. app-01 on
+  10.0.0.0/24 needs MySQL; nobody outside should.
+objectives:
+- List the rules of security group db
+- Remove the rule that opens 3306 to 0.0.0.0/0
+- Allow 3306 from the application subnet 10.0.0.0/24 only
+- Take the public floating IP off db-01
+hints:
+- order: 1
+  cost: 0
+  content: '`openstack security group rule list db` shows every rule with its remote range and ID.'
+- order: 2
+  cost: 10
+  content: The dangerous one is the 3306 rule whose IP range is 0.0.0.0/0, which means every address on the Internet.
+- order: 3
+  cost: 25
+  content: Simply deleting it would cut the application off too, so something narrower must replace it.
+- order: 4
+  cost: 40
+  content: The application servers live on 10.0.0.0/24; a database should also have no floating IP at all.
+- order: 5
+  cost: 60
+  content: Delete the world rule by ID, `security group rule create --protocol tcp --dst-port 3306 --remote-ip 10.0.0.0/24
+    db`, then `openstack server remove floating ip db-01 172.24.4.120`.
+tags:
+- openstack
+- hands-on
+- fix
+- graded
+- neutron
+- security-groups
+- hardening
+estimated_minutes: 15
+xp_reward: 140
+summary: Close MySQL to the Internet, keep the application subnet working, and remove the database's public address.
+what_you_will_learn:
+- Reading CIDR scope in security group rules
+- Least-privilege network access for a database tier
+- Removing an unnecessary public address
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: close-world
+    command: '# task:close-world'
+    next_on: task_check
+    title: No security group rule lets the Internet reach tcp/3306 on db-01
+    instruction: '`openstack security group rule list db` shows 3306 from 0.0.0.0/0. Delete that rule by its ID.
+      Press Check this task when you are done; the check reads the live cloud state.'
+    expected_output: No security group rule lets the Internet reach tcp/3306 on db-01
+  - step: 2
+    task: allow-app
+    command: '# task:allow-app'
+    next_on: task_check
+    title: app-01 (10.0.0.0/24) can still reach db-01 on tcp/3306
+    instruction: Add `openstack security group rule create --protocol tcp --dst-port 3306 --remote-ip 10.0.0.0/24
+      db` before or after the delete. Press Check this task when you are done; the check reads the live cloud state.
+    expected_output: app-01 (10.0.0.0/24) can still reach db-01 on tcp/3306
+  - step: 3
+    task: no-public-ip
+    command: '# task:no-public-ip'
+    next_on: task_check
+    title: db-01 has no floating IP
+    instruction: '`openstack server remove floating ip db-01 172.24.4.120` and release the address with `openstack
+      floating ip delete 172.24.4.120`. Press Check this task when you are done; the check reads the live cloud
+      state.'
+    expected_output: db-01 has no floating IP
+tasks:
+- id: task_1
+  title: 'Security Review: MySQL on db-01 Exposed to the Whole Internet'
+  description: Close MySQL to the Internet, keep the application subnet working, and remove the database's public
+    address.
+  background: db-01 has floating IP 172.24.4.120 and security group db allows tcp/3306 from 0.0.0.0/0. app-01 on
+    10.0.0.0/24 needs MySQL; nobody outside should.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 3306 is still reachable from the Internet, the app subnet lost access, or db-01 still has a floating
+      IP.
+solution:
+  summary: openstack security group rule delete <3306 rule id>; openstack security group rule create --protocol
+    tcp --dst-port 3306 --remote-ip 10.0.0.0/24 db; openstack server remove floating ip db-01 172.24.4.120.
+  files_changed: []
+  commands_run:
+  - openstack security group rule delete <3306 rule id>; openstack security group rule create --protocol tcp --dst-port
+    3306 --remote-ip 10.0.0.0/24 db; openstack server remove floating ip db-01 172.24.4.120.
+  reference_docs: https://docs.openstack.org/2024.1/
+limitations:
+- 'A training model of OpenStack 2024.1 (Caracal) in memory: no hypervisor, message bus or real network path, and
+  it was never compared with a live deployment. Build and migration times are seconds.'

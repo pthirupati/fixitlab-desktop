@@ -1,0 +1,152 @@
+title: FixitWorker Was Down After the Weekend Restart and Died on Its Own Overnight
+slug: win-service-recovery-actions
+technology: windows
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: windows
+time_limit: 1200
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The data-centre operations team has raised a ticket: FixitWorker Was Down After the Weekend
+  Restart and Died on Its Own Overnight.
+
+
+  ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS) and DC02, the
+  file server FS01, the application server WIN-SRV-APP01, DHCP01, the engineering workstation WS-ENG-04 and the
+  admin workstation ADMIN-WS01.
+
+
+  SYMPTOM: After the maintenance restart FixitWorker was not running until somebody started it by hand, and overnight
+  it crashed once (event 7034) and stayed down. The service start type is Manual and no recovery action is set.
+
+
+  OBJECTIVE: Make the queue worker start with the server and restart itself after a crash, then prove both by restarting
+  the server and waiting.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live server state and every constraint
+  (no collateral damage, no weakened security setting) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented
+  subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware. The worker is built to crash once,
+  about 40 seconds after it starts; the crash and the recovery restart are produced by the Service Control Manager
+  model as lab time passes.'
+initial_state: After the maintenance restart FixitWorker was not running until somebody started it by hand, and
+  overnight it crashed once (event 7034) and stayed down. The service start type is Manual and no recovery action
+  is set.
+objectives:
+- Read the service configuration, its failure actions and the 7034 event
+- Make the service start automatically at boot
+- Configure the first failure action to restart the service within 5 minutes
+- Restart the server and confirm the service comes up, crashes and is recovered by Windows
+hints:
+- order: 1
+  cost: 0
+  content: 'Two separate settings decide this: what happens at boot, and what happens when the process dies. Check
+    both.'
+- order: 2
+  cost: 10
+  content: Get-Service FixitWorker and sc.exe qc FixitWorker show START_TYPE; sc.exe qfailure FixitWorker shows
+    the failure actions (empty here).
+- order: 3
+  cost: 25
+  content: Set-Service -Name FixitWorker -StartupType Automatic fixes the first problem. The second needs sc.exe
+    failure with reset= and actions= restart/<milliseconds>.
+- order: 4
+  cost: 40
+  content: sc.exe failure FixitWorker reset= 86400 actions= restart/60000/restart/60000//0 restarts it after one
+    minute twice, then does nothing.
+- order: 5
+  cost: 60
+  content: 'Prove it: Restart-Computer -Force, then Start-Sleep 90 a couple of times and Get-Service FixitWorker;
+    the System log shows 7034, 7031 and 7036 in that order.'
+summary: Make the queue worker start with the server and restart itself after a crash, then prove both by restarting
+  the server and waiting.
+estimated_minutes: 20
+xp_reward: 160
+prerequisites:
+- Basic windows literacy
+tags:
+- fix
+- hands-on
+- windows
+- powershell
+- services
+- recovery
+- boot
+linked_tutorial: windows-server-zero-hero
+what_you_will_learn:
+- Start type versus recovery actions
+- Reading service control manager events 7034, 7031 and 7036
+- Proving a boot-time fix by restarting
+environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS) and DC02, the
+  file server FS01, the application server WIN-SRV-APP01, DHCP01, the engineering workstation WS-ENG-04 and the
+  admin workstation ADMIN-WS01.'
+tasks:
+- id: task_1
+  title: FixitWorker Was Down After the Weekend Restart and Died on Its Own Overnight
+  description: Make the queue worker start with the server and restart itself after a crash, then prove both by
+    restarting the server and waiting.
+  background: After the maintenance restart FixitWorker was not running until somebody started it by hand, and overnight
+    it crashed once (event 7034) and stayed down. The service start type is Manual and no recovery action is set.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The service is not automatic, no restart recovery action exists, the server was not restarted,
+      or the recovery restart has not been observed; the account or binary was changed.
+solution:
+  summary: Set-Service -Name FixitWorker -StartupType Automatic; sc.exe failure FixitWorker reset= 86400 actions=
+    restart/60000/restart/60000//0; Restart-Computer -Force; wait; Get-Service FixitWorker.
+  files_changed: []
+  commands_run:
+  - Set-Service -Name FixitWorker -StartupType Automatic; sc.exe failure FixitWorker reset= 86400 actions= restart/60000/restart/60000//0;
+    Restart-Computer -Force; wait; Get-Service FixitWorker.
+  reference_docs: windows-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Read the service's configuration, its failure actions and the 7034 event
+    instruction: Get-Service FixitWorker; sc.exe qc FixitWorker; sc.exe qfailure FixitWorker. Press Check this task
+      when you are done; the check reads the live server state.
+    expected_output: Read the service's configuration, its failure actions and the 7034 event
+  - step: 2
+    task: startup
+    command: '# task:startup'
+    next_on: task_check
+    title: FixitWorker starts automatically with the server
+    instruction: Set-Service -Name FixitWorker -StartupType Automatic (or sc.exe config FixitWorker start= delayed-auto).
+      Press Check this task when you are done; the check reads the live server state.
+    expected_output: FixitWorker starts automatically with the server
+  - step: 3
+    task: recovery
+    command: '# task:recovery'
+    next_on: task_check
+    title: The first failure action restarts the service within 5 minutes
+    instruction: sc.exe failure FixitWorker reset= 86400 actions= restart/60000/restart/60000//0. Press Check this
+      task when you are done; the check reads the live server state.
+    expected_output: The first failure action restarts the service within 5 minutes
+  - step: 4
+    task: proven
+    command: '# task:proven'
+    next_on: task_check
+    title: After a restart the service comes up by itself, crashes and is restarted by Win…
+    instruction: Restart-Computer -Force, then Start-Sleep 90 and Get-Service FixitWorker; the event log shows 7034
+      then 7031 then 7036. Press Check this task when you are done; the check reads the live server state.
+    expected_output: After a restart the service comes up by itself, crashes and is restarted by Windows
+limitations:
+- 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
+  of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+- The worker is built to crash once, about 40 seconds after it starts; the crash and the recovery restart are produced
+  by the Service Control Manager model as lab time passes.

@@ -1,0 +1,342 @@
+title: Normalize and Denormalize Entity State
+slug: react-normalize-entities
+technology: react
+category: Build
+description: 'CONTEXT: A team operating React frontends has raised a ticket for `Normalize and Denormalize
+  Entity State`. A customer-facing workflow is degraded and the on-call engineer (you) must diagnose and
+  resolve it. Business impact: reduced service reliability and blocked users until the underlying state
+  is repaired.
+
+  ENVIRONMENT: You are working in FixitLab''s offline React application. The architecture is a single
+  lab-primary node exposing components, hooks, router, and build output; treat it as the production host
+  for this incident. All tools run locally — no paid APIs or external cloud calls are required.
+
+  SYMPTOM / STARTING STATE: A React app stores authors-with-posts in normalized form (entities keyed by
+  id + an ordered id list). Implement normalizeAuthors, denormalizeAuthor, and a pure upsertPost update
+  — the data-layer logic behind a normalized store, with no mutation of existing state.
+
+  OBJECTIVE: Flatten a nested API payload into { entities, ids } normalized state; Rebuild (denormalize)
+  the nested shape for a single id on demand; Apply an immutable upsert that touches only the affected
+  entities. Acceptance criteria: the change is minimal and reversible, and success means all hidden tests
+  pass.
+
+  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
+  already on the host. Make the smallest configuration change that moves the system toward the objective
+  (edit the relevant components, hooks, router, and build output), changing one thing at a time. Check
+  your work continuously against the objective — success means all hidden tests pass.
+
+  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
+  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
+  once.
+
+  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
+  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
+  Never stack unverified changes.
+
+  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
+  marker files — the checker validates real system state.'
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+jira_priority: High
+time_limit: 1800
+max_score: 100
+is_free: true
+dual_terminal: false
+objectives:
+- Flatten a nested API payload into { entities, ids } normalized state
+- Rebuild (denormalize) the nested shape for a single id on demand
+- Apply an immutable upsert that touches only the affected entities
+initial_state: A React app stores authors-with-posts in normalized form (entities keyed by id + an ordered
+  id list). Implement normalizeAuthors, denormalizeAuthor, and a pure upsertPost update — the data-layer
+  logic behind a normalized store, with no mutation of existing state.
+solution_explanation: 'Normalization is how serious React/Redux apps keep large relational data fast and
+  consistent: instead
+
+  of deeply nested arrays, you store a flat lookup of entities by id plus an ordered list of ids. Three
+
+  pieces work together here. normalizeAuthors walks the nested payload and produces two slices — authors
+
+  { entities, ids } and posts { entities, ids } — where each author keeps only its postIds (the relation),
+
+  not the embedded post objects. denormalizeAuthor reverses this for one author id, rehydrating the nested
+
+  shape by looking each postId up in the posts slice (returning null for a missing author). upsertPost
+  is a
+
+  pure reducer-style update: inserting a new post adds it to posts.entities, appends its id to posts.ids
+  and
+
+  to the author''s postIds; editing an existing post merges fields without changing any id arrays. Every
+  step
+
+  returns NEW objects/arrays so the previous state is never mutated — the invariant that lets React and
+
+  reselect-style memoization detect exactly what changed.
+
+  '
+coding_spec:
+  language: javascript
+  entrypoint: solution.js
+  kind: implement
+  instructions: "Implement three pure functions over normalized author/post state. No DOM, no mutation\
+    \ of inputs.\n\nState shape (the \"store\"):\n  {\n    authors: { entities: { [id]: { id, name, postIds:\
+    \ number[] } }, ids: number[] },\n    posts:   { entities: { [id]: { id, authorId, title } },    \
+    \      ids: number[] }\n  }\n\n1) normalizeAuthors(authorList)\n   Input: [{ id, name, posts: [{ id,\
+    \ title }] }, ...]\n   Output: the store shape above.\n     - authors.ids preserves the input author\
+    \ order; each author keeps postIds (the post id list)\n       in the order its posts appeared, and\
+    \ does NOT keep the nested `posts` array.\n     - posts.ids preserves the order posts are encountered\
+    \ while walking authors in order.\n     - each stored post is { id, authorId, title } (authorId =\
+    \ the author it belonged to).\n\n2) denormalizeAuthor(store, authorId)\n   Return { id, name, posts:\
+    \ [{ id, title }] } for that author, with posts rebuilt from store.posts\n   in the author's postIds\
+    \ order. Return null if the author id is not present.\n   Each rebuilt post is { id, title } only.\
+    \ Do not mutate the store.\n\n3) upsertPost(store, post)   // post = { id, authorId, title }\n   Return\
+    \ a NEW store with the post inserted or updated, immutably:\n     - if a post with that id already\
+    \ exists: merge the new fields onto it; do NOT change any\n       ids arrays or postIds (the id arrays\
+    \ stay identical).\n     - if it is new: add it to posts.entities, append its id to posts.ids, and\
+    \ append its id to\n       the author's postIds (the author must already exist).\n   Never mutate\
+    \ the incoming store, its slices, its entities, or its arrays.\n\nClick Run to try it, then Check\
+    \ Solution to grade against all tests.\n"
+  files:
+  - path: solution.js
+    content: "function normalizeAuthors(authorList) {\n  // TODO: flatten into { authors: { entities,\
+      \ ids }, posts: { entities, ids } }\n  return { authors: { entities: {}, ids: [] }, posts: { entities:\
+      \ {}, ids: [] } };\n}\n\nfunction denormalizeAuthor(store, authorId) {\n  // TODO: rebuild { id,\
+      \ name, posts: [{ id, title }] }, or null if missing\n  return null;\n}\n\nfunction upsertPost(store,\
+      \ post) {\n  // TODO: return a NEW store with the post inserted or merged, immutably\n  return store;\n\
+      }\n"
+    readonly: false
+  visible_tests:
+  - name: normalize flattens authors and posts
+    code: "const store = normalizeAuthors([\n  { id: 1, name: 'Ann', posts: [{ id: 10, title: 'Hi' },\
+      \ { id: 11, title: 'Yo' }] },\n  { id: 2, name: 'Bob', posts: [{ id: 20, title: 'Sup' }] },\n]);\n\
+      assert(JSON.stringify(store.authors.ids) === JSON.stringify([1, 2]), JSON.stringify(store.authors.ids));\n\
+      assert(JSON.stringify(store.posts.ids) === JSON.stringify([10, 11, 20]), JSON.stringify(store.posts.ids));\n\
+      assert(JSON.stringify(store.authors.entities[1].postIds) === JSON.stringify([10, 11]), JSON.stringify(store.authors.entities[1].postIds));\n\
+      assert(store.authors.entities[1].posts === undefined, 'author should not keep nested posts');\n\
+      assert(store.posts.entities[20].authorId === 2, JSON.stringify(store.posts.entities[20]));\n"
+  - name: denormalize rebuilds one author
+    code: "const store = normalizeAuthors([\n  { id: 1, name: 'Ann', posts: [{ id: 10, title: 'Hi' },\
+      \ { id: 11, title: 'Yo' }] },\n]);\nconst ann = denormalizeAuthor(store, 1);\nassert(ann.id ===\
+      \ 1 && ann.name === 'Ann', JSON.stringify(ann));\nassert(JSON.stringify(ann.posts) === JSON.stringify([{\
+      \ id: 10, title: 'Hi' }, { id: 11, title: 'Yo' }]), JSON.stringify(ann.posts));\n"
+  hidden_tests:
+  - name: normalize handles authors with no posts
+    code: 'const store = normalizeAuthors([{ id: 5, name: ''Cy'', posts: [] }]);
+
+      assert(JSON.stringify(store.authors.entities[5].postIds) === JSON.stringify([]), JSON.stringify(store.authors.entities[5].postIds));
+
+      assert(store.posts.ids.length === 0, JSON.stringify(store.posts.ids));
+
+      '
+  - name: denormalize returns null for a missing author
+    code: 'const store = normalizeAuthors([{ id: 1, name: ''Ann'', posts: [] }]);
+
+      assert(denormalizeAuthor(store, 999) === null, ''expected null for missing author'');
+
+      '
+  - name: denormalize does not leak authorId into rebuilt posts
+    code: 'const store = normalizeAuthors([{ id: 1, name: ''Ann'', posts: [{ id: 10, title: ''Hi'' }]
+      }]);
+
+      const ann = denormalizeAuthor(store, 1);
+
+      assert(Object.keys(ann.posts[0]).sort().join('','') === ''id,title'', JSON.stringify(ann.posts[0]));
+
+      '
+  - name: upsert inserts a new post and updates relations
+    code: 'const store = normalizeAuthors([{ id: 1, name: ''Ann'', posts: [{ id: 10, title: ''Hi'' }]
+      }]);
+
+      const next = upsertPost(store, { id: 11, authorId: 1, title: ''New'' });
+
+      assert(JSON.stringify(next.posts.ids) === JSON.stringify([10, 11]), JSON.stringify(next.posts.ids));
+
+      assert(JSON.stringify(next.authors.entities[1].postIds) === JSON.stringify([10, 11]), JSON.stringify(next.authors.entities[1].postIds));
+
+      assert(next.posts.entities[11].title === ''New'', JSON.stringify(next.posts.entities[11]));
+
+      '
+  - name: upsert insert does not mutate the previous store
+    code: 'const store = normalizeAuthors([{ id: 1, name: ''Ann'', posts: [{ id: 10, title: ''Hi'' }]
+      }]);
+
+      upsertPost(store, { id: 11, authorId: 1, title: ''New'' });
+
+      assert(JSON.stringify(store.posts.ids) === JSON.stringify([10]), ''posts.ids mutated: '' + JSON.stringify(store.posts.ids));
+
+      assert(JSON.stringify(store.authors.entities[1].postIds) === JSON.stringify([10]), ''postIds mutated:
+      '' + JSON.stringify(store.authors.entities[1].postIds));
+
+      '
+  - name: upsert edit merges fields without touching id arrays
+    code: 'const store = normalizeAuthors([{ id: 1, name: ''Ann'', posts: [{ id: 10, title: ''Hi'' }]
+      }]);
+
+      const next = upsertPost(store, { id: 10, authorId: 1, title: ''Edited'' });
+
+      assert(next.posts.entities[10].title === ''Edited'', JSON.stringify(next.posts.entities[10]));
+
+      assert(JSON.stringify(next.posts.ids) === JSON.stringify([10]), JSON.stringify(next.posts.ids));
+
+      assert(JSON.stringify(next.authors.entities[1].postIds) === JSON.stringify([10]), JSON.stringify(next.authors.entities[1].postIds));
+
+      '
+  - name: upsert edit does not mutate the previous entity
+    code: 'const store = normalizeAuthors([{ id: 1, name: ''Ann'', posts: [{ id: 10, title: ''Hi'' }]
+      }]);
+
+      upsertPost(store, { id: 10, authorId: 1, title: ''Edited'' });
+
+      assert(store.posts.entities[10].title === ''Hi'', ''previous entity mutated: '' + JSON.stringify(store.posts.entities[10]));
+
+      '
+  - name: upsert returns a new store and new posts slice
+    code: 'const store = normalizeAuthors([{ id: 1, name: ''Ann'', posts: [{ id: 10, title: ''Hi'' }]
+      }]);
+
+      const next = upsertPost(store, { id: 11, authorId: 1, title: ''New'' });
+
+      assert(next !== store, ''returned the same store reference'');
+
+      assert(next.posts !== store.posts, ''reused the posts slice'');
+
+      assert(next.posts.entities !== store.posts.entities, ''reused the posts.entities object'');
+
+      '
+  - name: full round trip after an insert
+    code: 'let store = normalizeAuthors([{ id: 1, name: ''Ann'', posts: [{ id: 10, title: ''Hi'' }] }]);
+
+      store = upsertPost(store, { id: 11, authorId: 1, title: ''Yo'' });
+
+      const ann = denormalizeAuthor(store, 1);
+
+      assert(JSON.stringify(ann.posts) === JSON.stringify([{ id: 10, title: ''Hi'' }, { id: 11, title:
+      ''Yo'' }]), JSON.stringify(ann.posts));
+
+      '
+  - name: posts order follows author walk order across authors
+    code: "const store = normalizeAuthors([\n  { id: 1, name: 'Ann', posts: [{ id: 10, title: 'a' }] },\n\
+      \  { id: 2, name: 'Bob', posts: [{ id: 20, title: 'b' }, { id: 21, title: 'c' }] },\n  { id: 3,\
+      \ name: 'Cy', posts: [{ id: 30, title: 'd' }] },\n]);\nassert(JSON.stringify(store.posts.ids) ===\
+      \ JSON.stringify([10, 20, 21, 30]), JSON.stringify(store.posts.ids));\n"
+  timeout: 8
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT — what to observe and why:
+
+    Do not touch anything yet. First observe the symptom: normalize and denormalize entity state is not
+    behaving as the scenario objectives require. This lab is about normalize and denormalize entity state
+    — how normalize and denormalize entity state behaves in a React frontends environment. Read the objectives
+    and the current state, and note precisely what looks wrong versus healthy before you form any theory.'
+- order: 2
+  cost: 10
+  content: 'APPROACH — the troubleshooting method:
+
+    Work from evidence, not guesses. For normalize and denormalize entity state problems the reliable
+    method is: (1) reproduce/observe the failure, (2) narrow from the whole system down to the one component
+    that owns the symptom, (3) change exactly one thing, (4) re-check. Execute the maintenance in small,
+    reversible steps, taking a snapshot or backup first if the change is risky.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — the diagnostic command(s):
+
+    Open `solution.js`, read the instructions, and run the visible tests to see which assertion fails
+    first.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — isolate the subsystem:
+
+    1. From the evidence above, decide which single part of normalize and denormalize entity state is
+    at fault.
+
+    2. Re-run the most relevant of components, hooks, router, and build output focused on just that part
+    to confirm it.
+
+    3. State a one-line hypothesis: the smallest change that would move the state from ''normalize and
+    denormalize entity state is not behaving as the scenario objectives require'' toward ''all hidden
+    tests pass''.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
+
+    1. Edit `solution.js` with the smallest correct change.
+
+    2. Re-run visible tests, then Check Solution (includes hidden tests).
+
+    3. Confirm every test passes.
+
+    WHY: coding labs grade against hidden test cases, not marker files.'
+summary: Complete the normalize and denormalize entity state react lab and verify success with the checker
+estimated_minutes: 30
+xp_reward: 100
+prerequisites:
+- Basic react literacy
+tags:
+- do
+- hands-on
+- react
+linked_tutorial: react-frontend-zero-hero
+what_you_will_learn:
+- Flatten a nested API payload into { entities, ids } normalized state
+- Rebuild (denormalize) the nested shape for a single id on demand
+- Apply an immutable upsert that touches only the affected entities
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab React application
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - react
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Normalize and Denormalize Entity State
+  description: Restore healthy behavior for Normalize and Denormalize Entity State by investigating the
+    failure, applying the smallest safe fix, and validating the outcome.
+  background: 'This react lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
+      submit again.
+solution:
+  summary: The solution passes all hidden tests by implementing the required behavior in code.
+  files_changed: []
+  commands_run: []
+  reference_docs: react-fundamentals
+guided_mode:
+  enabled: true
+  steps:
+  - step: 1
+    title: Inspect current state
+    instruction: Run a read-only diagnostic before changing anything.
+    command: check.sh
+    expected_output: Output shows the current failure mode
+    explanation: Evidence-first troubleshooting avoids guessing.
+    next_on: command_success
+  - step: 2
+    title: Apply the minimal fix
+    instruction: Make one reversible change aligned with the objectives.
+    command: '# your fix command here'
+    expected_output: State moves toward the objective
+    explanation: Small changes make rollback easy if the hypothesis was wrong.
+    next_on: command_success
+  - step: 3
+    title: Verify with the grader
+    instruction: Run the same verification the checker uses.
+    command: check.sh
+    expected_output: all hidden tests pass
+    explanation: The lab passes only when real state is healthy.
+    next_on: command_success

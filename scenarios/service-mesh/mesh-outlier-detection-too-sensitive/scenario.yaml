@@ -1,0 +1,172 @@
+title: Outlier Detection Ejects Every Healthy Pod After One Error
+slug: mesh-outlier-detection-too-sensitive
+technology: service-mesh
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: ratings works for a while and then every call returns `503 UH no healthy upstream`. One pod
+  is really broken, the others only had a single hiccup. Tune outlier detection so the broken pod is ejected but
+  healthy pods stay in the pool and at least 85% of calls succeed.
+
+
+  ENVIRONMENT: FixitLab''s service-mesh console: Istio-style manifests you edit and apply, kubectl/istioctl/curl
+  equivalents and a deterministic model of sidecar and gateway routing, mTLS and authorization over a small shop
+  cluster.
+
+
+  SYMPTOM: ratings works for a while, then every call is 503 UH.
+
+
+  OBJECTIVE: Outlier detection ejects healthy pods after one error and ends in 503 UH; tune it so only the broken
+  pod is ejected.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl
+  analyze` codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.
+  Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature). Requests are sequences of synthetic probes with a reproducible weighted-choice
+  sequence; latencies are scripted numbers; load balancing is round-robin. Whether an undefined subset shows as
+  `NR` or `NC` in the access log depends on the Istio version; the lab uses `NR`.'
+objectives:
+- Read the outlier settings
+- Explain how all endpoints get ejected
+- Tune threshold and cap
+- Verify the broken pod is ejected
+initial_state: ratings works for a while, then every call is 503 UH.
+hints:
+- order: 1
+  cost: 0
+  content: UH means every endpoint is ejected or unhealthy.
+- order: 2
+  cost: 10
+  content: consecutive5xxErrors counts errors in a row before ejection.
+- order: 3
+  cost: 25
+  content: maxEjectionPercent limits how many endpoints may be ejected at once.
+- order: 4
+  cost: 40
+  content: One of the pods is permanently broken; it must still be ejected.
+- order: 5
+  cost: 60
+  content: Raise the threshold so a single hiccup is tolerated, and cap ejection below 100%. The file to edit is
+    outlier.yaml.
+summary: Outlier detection ejects healthy pods after one error and ends in 503 UH; tune it so only the broken pod
+  is ejected.
+estimated_minutes: 30
+xp_reward: 170
+prerequisites:
+- Basic Kubernetes networking literacy
+tags:
+- fix
+- hands-on
+- service-mesh
+- istio
+- kubernetes
+- outlierdetection
+- resilience
+linked_tutorial: kubernetes-deep-zero-hero
+what_you_will_learn:
+- Outlier detection
+- Ejection caps
+- UH diagnosis
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab service-mesh lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - kubectl
+  - istioctl
+  - linkerd
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Outlier Detection Ejects Every Healthy Pod After One Error
+  description: Outlier detection ejects healthy pods after one error and ends in 503 UH; tune it so only the broken
+    pod is ejected.
+  background: ratings works for a while, then every call is 503 UH.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The success rate is below 85%, the broken pod is not ejected or healthy pods are ejected.
+solution:
+  summary: 'Use consecutive5xxErrors: 5 and maxEjectionPercent: 50; apply (the file is outlier.yaml).'
+  files_changed: []
+  commands_run:
+  - 'Use consecutive5xxErrors: 5 and maxEjectionPercent: 50; apply (the file is outlier.yaml).'
+  reference_docs: istio-traffic-management
+consoles:
+- mesh
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: success
+    command: '# task:success'
+    next_on: task_check
+    title: At least 85% of 60 calls succeed
+    instruction: UH means every endpoint of the cluster is ejected. Press Check this task when you are done; the
+      check reads the live state of the environment.
+    expected_output: At least 85% of 60 calls succeed
+  - step: 2
+    task: bad_out
+    command: '# task:bad_out'
+    next_on: task_check
+    title: The broken pod is ejected after a few failures
+    instruction: Outlier detection must stay enabled. Press Check this task when you are done; the check reads the
+      live state of the environment.
+    expected_output: The broken pod is ejected after a few failures
+  - step: 3
+    task: healthy_in
+    command: '# task:healthy_in'
+    next_on: task_check
+    title: Healthy pods are never ejected
+    instruction: consecutive5xxErrors counts consecutive errors; maxEjectionPercent caps how many hosts can be out.
+      Press Check this task when you are done; the check reads the live state of the environment.
+    expected_output: Healthy pods are never ejected
+  - step: 4
+    task: all
+    command: '# task:all'
+    next_on: task_check
+    title: Success rate, ejection of the bad pod and healthy pool all hold
+    instruction: Re-run `curl --count 60`. Press Check this task when you are done; the check reads the live state
+      of the environment.
+    expected_output: Success rate, ejection of the bad pod and healthy pool all hold
+limitations:
+- 'This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl analyze`
+  codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.'
+- 'Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature).'
+- Requests are sequences of synthetic probes with a reproducible weighted-choice sequence; latencies are scripted
+  numbers; load balancing is round-robin. Whether an undefined subset shows as `NR` or `NC` in the access log depends
+  on the Istio version; the lab uses `NR`.
+scenario_type: fix

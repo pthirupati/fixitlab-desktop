@@ -1,0 +1,170 @@
+title: 'EDR Alert: Trojaned curl, a Hidden setuid Shell, Cron Persistence and a Rogue SSH Key'
+slug: lx-ir-trojaned-curl-suid
+technology: linux
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2400
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: EDR flagged a 10-minute beacon and a hash mismatch on /usr/bin/curl. /root/INCIDENT-TICKET.txt:
+  clean this host in place, keep /var/log/secure as evidence, keep the approved sshd_config change and every package-owned
+  setuid binary.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `rpm -Va` lists /usr/bin/curl and /etc/ssh/sshd_config; `find / -perm -4000` shows a setuid file in /usr/local/bin;
+  /etc/cron.d has an entry nobody recognises.
+
+
+  OBJECTIVE: Use rpm -V, rpm -qf and find to separate attacker changes from approved ones, then remove each persistence
+  mechanism without rebuilding the host or destroying evidence.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: rpm verification covers size, mode and digest of a small set of packaged files whose original content
+  the lab keeps; `rpm -V` flags follow the real layout, other attributes are not compared. dnf reinstall restores
+  the files of the named package from the lab''s copy; no repository is contacted, and modified configuration files
+  are preserved as rpm does. Only cron, setuid files and authorized_keys are persistence places in this lab; systemd
+  units, shell profiles and kernel modules are not modelled.'
+objectives:
+- Verify packaged files with rpm -V and restore only the unexpectedly modified binary from its package
+- Find setuid files that no package owns and remove them
+- Remove the cron persistence that launches the attacker's binary
+- Remove the attacker's SSH key from root's authorized_keys and keep the legitimate one
+initial_state: '`rpm -Va` lists /usr/bin/curl and /etc/ssh/sshd_config; `find / -perm -4000` shows a setuid file
+  in /usr/local/bin; /etc/cron.d has an entry nobody recognises.'
+hints:
+- order: 1
+  cost: 0
+  content: '`rpm -Va` verifies every packaged file: `S.5....T.` on /usr/bin/curl means size, digest and mtime changed.
+    The `c` flag line for /etc/ssh/sshd_config is a configuration file, expected to differ (approved change).'
+- order: 2
+  cost: 10
+  content: '`dnf reinstall curl` restores the packaged binary (a modified config file is kept by a reinstall). Confirm
+    with `rpm -V curl` printing nothing.'
+- order: 3
+  cost: 25
+  content: '`find / -xdev -perm -4000 -type f` lists setuid files; `rpm -qf FILE` says `is not owned by any package`
+    for /usr/local/bin/.update. passwd, sudo, su, mount and chage are packaged and must stay setuid.'
+- order: 4
+  cost: 40
+  content: 'Persistence: `grep -r update /etc/cron.d`, and `cat /root/.ssh/authorized_keys` shows two keys; /var/log/secure
+    shows which one logged in from 198.51.100.77 (comment backup@update-svc).'
+- order: 5
+  cost: 60
+  content: dnf reinstall -y curl; rm -f /usr/local/bin/.update; rm -f /etc/cron.d/sysupdate; sed -i '/backup@update-svc/d'
+    /root/.ssh/authorized_keys; then rpm -Va and find / -perm -4000 again.
+summary: Use rpm -V, rpm -qf and find to separate attacker changes from approved ones, then remove each persistence
+  mechanism without rebuilding the host or destroying evidence.
+estimated_minutes: 40
+xp_reward: 400
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- incident-response
+- rpm
+- rpm-V
+- setuid
+- find
+- cron
+- authorized_keys
+- forensics
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- rpm -V flags and config files
+- Finding unpackaged setuid binaries (rpm -qf)
+- Common persistence places
+- Cleaning without destroying evidence
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'EDR Alert: Trojaned curl, a Hidden setuid Shell, Cron Persistence and a Rogue SSH Key'
+  description: Use rpm -V, rpm -qf and find to separate attacker changes from approved ones, then remove each persistence
+    mechanism without rebuilding the host or destroying evidence.
+  background: '`rpm -Va` lists /usr/bin/curl and /etc/ssh/sshd_config; `find / -perm -4000` shows a setuid file
+    in /usr/local/bin; /etc/cron.d has an entry nobody recognises.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: dnf reinstall curl to restore the binary, delete the unpackaged setuid /usr/local/bin/.update, remove
+    /etc/cron.d/sysupdate and the backup@update-svc line in root's authorized_keys.
+  files_changed: []
+  commands_run:
+  - dnf reinstall curl to restore the binary, delete the unpackaged setuid /usr/local/bin/.update, remove /etc/cron.d/sysupdate
+    and the backup@update-svc line in root's authorized_keys.
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: 'The trojaned curl is restored: rpm -V shows no unexpected change'
+    instruction: 'The trojaned curl is restored: rpm -V shows no unexpected change. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.'
+    expected_output: 'The trojaned curl is restored: rpm -V shows no unexpected change'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: No setuid or setgid file exists that no package owns
+    instruction: No setuid or setgid file exists that no package owns. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: No setuid or setgid file exists that no package owns
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: No cron entry runs the attacker's binary
+    instruction: No cron entry runs the attacker's binary. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: No cron entry runs the attacker's binary
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: The attacker's SSH key is gone and the ops key stays
+    instruction: The attacker's SSH key is gone and the ops key stays. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: The attacker's SSH key is gone and the ops key stays
+limitations:
+- rpm verification covers size, mode and digest of a small set of packaged files whose original content the lab
+  keeps; `rpm -V` flags follow the real layout, other attributes are not compared.
+- dnf reinstall restores the files of the named package from the lab's copy; no repository is contacted, and modified
+  configuration files are preserved as rpm does.
+- Only cron, setuid files and authorized_keys are persistence places in this lab; systemd units, shell profiles
+  and kernel modules are not modelled.

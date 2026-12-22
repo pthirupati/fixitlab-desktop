@@ -1,0 +1,173 @@
+title: worker-3 Is NotReady and Its Pods Are Stuck Terminating
+slug: k8s-node-notready-kubelet
+technology: kubernetes
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1500
+max_score: 100
+is_free: true
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: worker-3 Is NotReady and Its Pods Are Stuck Terminating.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
+  CoreDNS, an NGINX ingress controller, and the shop namespace with a toolbox pod (curl, wget, nslookup) for testing
+  from inside the cluster. kubectl and ssh <node> work in the lab terminal; YAML can be edited in the Manifest editor.
+
+
+  SYMPTOM: worker-3 went NotReady overnight. Its pods are stuck in Terminating and replacements run on other nodes.
+  You can reach the node over ssh (systemctl, journalctl).
+
+
+  OBJECTIVE: Trace a NotReady node to its stopped container runtime, restart the runtime and kubelet in the right
+  order, and leave the cluster clean.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime,
+  so what a container does when it starts is decided from a small per-image contract (listening port, health paths,
+  required environment and files, memory working set). Timings are instant; `kubectl top` and port-forward are not
+  available.'
+initial_state: worker-3 went NotReady overnight. Its pods are stuck in Terminating and replacements run on other
+  nodes. You can reach the node over ssh (systemctl, journalctl).
+objectives:
+- Read the node's conditions and taints
+- Find out why the kubelet is not running
+- Restore the container runtime, then the kubelet
+- Confirm the node is Ready, nothing is stuck Terminating and the service is healthy
+hints:
+- order: 1
+  cost: 0
+  content: 'kubectl describe node worker-3: the Ready condition says what the control plane knows, and the taints
+    explain why pods are being moved.'
+- order: 2
+  cost: 10
+  content: 'The node stopped posting status, which means the kubelet is not running. Ask the node: ssh worker-3
+    systemctl status kubelet.'
+- order: 3
+  cost: 25
+  content: journalctl -u kubelet gives the reason for the failure; the message mentions a socket that does not exist.
+- order: 4
+  cost: 40
+  content: The kubelet needs its container runtime. Check ssh worker-3 systemctl status containerd, and think about
+    the order of repairs.
+- order: 5
+  cost: 60
+  content: ssh worker-3 systemctl start containerd, then ssh worker-3 systemctl restart kubelet. When the kubelet
+    is back it completes the pending pod deletions.
+summary: Trace a NotReady node to its stopped container runtime, restart the runtime and kubelet in the right order,
+  and leave the cluster clean.
+estimated_minutes: 25
+xp_reward: 220
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- node
+- notready
+- kubelet
+- containerd
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- How a dead container runtime takes a node NotReady
+- Reading kubelet logs over ssh
+- Why stuck Terminating pods resolve when the kubelet returns
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: worker-3 Is NotReady and Its Pods Are Stuck Terminating
+  description: Trace a NotReady node to its stopped container runtime, restart the runtime and kubelet in the right
+    order, and leave the cluster clean.
+  background: worker-3 went NotReady overnight. Its pods are stuck in Terminating and replacements run on other
+    nodes. You can reach the node over ssh (systemctl, journalctl).
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: containerd or the kubelet is not running, worker-3 is NotReady or was deleted, pods are still
+      stuck Terminating, other nodes were cordoned, or orders-api is not healthy.
+solution:
+  summary: ssh worker-3 systemctl start containerd; ssh worker-3 systemctl restart kubelet; node returns Ready,
+    stuck Terminating pods disappear, orders-api has 3 healthy replicas.
+  files_changed: []
+  commands_run:
+  - ssh worker-3 systemctl start containerd; ssh worker-3 systemctl restart kubelet; node returns Ready, stuck Terminating
+    pods disappear, orders-api has 3 healthy replicas.
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: runtime
+    command: '# task:runtime'
+    next_on: task_check
+    title: The container runtime (containerd) is running on worker-3
+    instruction: 'kubectl describe node worker-3 shows the kubelet stopped posting status. ssh worker-3 systemctl
+      status kubelet and journalctl -u kubelet say it cannot reach containerd: start containerd first. Press Check
+      this task when you are done; the check reads the live cluster state.'
+    expected_output: The container runtime (containerd) is running on worker-3
+  - step: 2
+    task: ready
+    command: '# task:ready'
+    next_on: task_check
+    title: The kubelet runs again and worker-3 reports Ready
+    instruction: ssh worker-3 systemctl restart kubelet (it refuses to start while containerd is down), then kubectl
+      get nodes. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: The kubelet runs again and worker-3 reports Ready
+  - step: 3
+    task: clean
+    command: '# task:clean'
+    next_on: task_check
+    title: No pod is stuck Terminating, worker-3 is schedulable and orders-api has 3 healt…
+    instruction: The node's kubelet finishes the pending deletions once it is back. kubectl get pods -A shows nothing
+      in Terminating. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: No pod is stuck Terminating, worker-3 is schedulable and orders-api has 3 healthy replicas
+  - step: 4
+    task: serve
+    command: '# task:serve'
+    next_on: task_check
+    title: http://orders-api.shop/ answers 200
+    instruction: kubectl exec -n shop deploy/toolbox -- curl -s http://orders-api.shop/ Press Check this task when
+      you are done; the check reads the live cluster state.
+    expected_output: http://orders-api.shop/ answers 200
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small per-image contract (listening port, health paths, required
+  environment and files, memory working set). Timings are instant; `kubectl top` and port-forward are not available.'

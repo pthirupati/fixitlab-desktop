@@ -1,0 +1,133 @@
+title: Drain compute-01 for Maintenance Without Downtime
+slug: os-drain-compute-live-migrate
+technology: openstack
+category: Build
+difficulty: hard
+lab_mode: simulation
+simulation_type: openstack
+infrastructure_type: docker
+time_limit: 1500
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The cloud operations team has raised a ticket: Drain compute-01 for Maintenance Without Downtime.
+
+
+  ENVIRONMENT: FixitLab''s OpenStack practice cloud (release 2024.1): Horizon with a cloud shell, three nova-compute
+  hosts (compute-01..03), Neutron networks and routers, Cinder volumes and snapshots, Glance images, Keystone projects
+  (fixitlab-prod, payments, analytics, platform) and a Heat stack service.
+
+
+  SYMPTOM: compute-01 hosts web-01, web-02 and cache-01 (16 GiB). compute-02 has 16 GiB free and compute-03 has
+  32 GiB free. New instances currently prefer compute-01, which has the most free RAM.
+
+
+  OBJECTIVE: Disable compute-01 with a reason, live-migrate its three servers to hosts with enough free memory with
+  no downtime, and prove new work lands elsewhere.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live OpenStack state and every constraint
+  (no other resource deleted, re-quota''d or exposed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of OpenStack 2024.1 (Caracal) in memory: no hypervisor, message bus or real network
+  path, and it was never compared with a live deployment. Build and migration times are seconds.'
+initial_state: compute-01 hosts web-01, web-02 and cache-01 (16 GiB). compute-02 has 16 GiB free and compute-03
+  has 32 GiB free. New instances currently prefer compute-01, which has the most free RAM.
+objectives:
+- Check hypervisor capacity before choosing destinations
+- Disable nova-compute on compute-01 with a reason
+- Live-migrate all three servers off compute-01 (no stop, reboot or rebuild)
+- Launch canary-01 and confirm it lands on another host
+- Keep compute-02 and compute-03 enabled
+hints:
+- order: 1
+  cost: 0
+  content: '`openstack hypervisor list` shows used and total RAM per host; plan where each server fits.'
+- order: 2
+  cost: 10
+  content: 'Disabling the service stops new placements but leaves running servers alone: it is the first step of
+    a drain.'
+- order: 3
+  cost: 25
+  content: '`--disable-reason` is only valid together with --disable, and the reason is what the next operator will
+    read.'
+- order: 4
+  cost: 40
+  content: cache-01 needs 16 GiB. Moving other servers first can leave a destination without room for it.
+- order: 5
+  cost: 60
+  content: '`openstack server migrate --live-migration --host compute-03 cache-01`, then the two web servers to
+    compute-02, then launch canary-01.'
+tags:
+- openstack
+- hands-on
+- fix
+- graded
+- nova
+- live-migration
+- maintenance
+estimated_minutes: 25
+xp_reward: 210
+summary: Disable compute-01 with a reason, live-migrate its three servers to hosts with enough free memory with
+  no downtime, and prove new work lands elsewhere.
+what_you_will_learn:
+- 'Draining a compute host: disable, then migrate'
+- Checking destination capacity for live migration
+- Why stop/start is not a substitute for live migration
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: disable
+    command: '# task:disable'
+    next_on: task_check
+    title: nova-compute on compute-01 is disabled with a reason
+    instruction: '`openstack compute service set --disable --disable-reason "firmware CHG-5001" compute-01 nova-compute`.
+      Press Check this task when you are done; the check reads the live cloud state.'
+    expected_output: nova-compute on compute-01 is disabled with a reason
+  - step: 2
+    task: migrate
+    command: '# task:migrate'
+    next_on: task_check
+    title: web-01, web-02 and cache-01 run on other hosts and are ACTIVE
+    instruction: '`openstack hypervisor list` for free RAM, then `openstack server migrate --live-migration --host
+      <dest> <server>`. cache-01 (16 GiB) only fits where 16 GiB are free. Press Check this task when you are done;
+      the check reads the live cloud state.'
+    expected_output: web-01, web-02 and cache-01 run on other hosts and are ACTIVE
+  - step: 3
+    task: canary
+    command: '# task:canary'
+    next_on: task_check
+    title: canary-01 is ACTIVE on a host other than compute-01 while compute-01 is drained
+    instruction: Launch canary-01 after disabling compute-01; check its host with `openstack server show`. Press
+      Check this task when you are done; the check reads the live cloud state.
+    expected_output: canary-01 is ACTIVE on a host other than compute-01 while compute-01 is drained
+tasks:
+- id: task_1
+  title: Drain compute-01 for Maintenance Without Downtime
+  description: Disable compute-01 with a reason, live-migrate its three servers to hosts with enough free memory
+    with no downtime, and prove new work lands elsewhere.
+  background: compute-01 hosts web-01, web-02 and cache-01 (16 GiB). compute-02 has 16 GiB free and compute-03 has
+    32 GiB free. New instances currently prefer compute-01, which has the most free RAM.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: compute-01 is not disabled with a reason, a server is still on it, canary-01 is missing or on
+      compute-01, or a server was stopped, rebooted or rebuilt.
+solution:
+  summary: openstack compute service set --disable --disable-reason "firmware CHG-5001" compute-01 nova-compute;
+    openstack server migrate --live-migration --host compute-03 cache-01; --host compute-02 for web-01 and web-02;
+    openstack server create canary-01.
+  files_changed: []
+  commands_run:
+  - openstack compute service set --disable --disable-reason "firmware CHG-5001" compute-01 nova-compute; openstack
+    server migrate --live-migration --host compute-03 cache-01; --host compute-02 for web-01 and web-02; openstack
+    server create canary-01.
+  reference_docs: https://docs.openstack.org/2024.1/
+limitations:
+- 'A training model of OpenStack 2024.1 (Caracal) in memory: no hypervisor, message bus or real network path, and
+  it was never compared with a live deployment. Build and migration times are seconds.'

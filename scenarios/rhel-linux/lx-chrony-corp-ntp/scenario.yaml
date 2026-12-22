@@ -1,0 +1,169 @@
+title: 'Kerberos Says Clock Skew Too Great: chronyd Off and Pointing at a Blocked Pool'
+slug: lx-chrony-corp-ntp
+technology: rhel-linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: Logins fail with ''Clock skew too great'': this host is about 7 minutes slow. chronyd is
+  stopped, and its configuration uses the public pool, which the egress firewall blocks. /root/TIME-TICKET.txt lists
+  the corporate sources.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `timedatectl` says NTP service inactive and clock not synchronized; `chronyc tracking` cannot talk to
+  the daemon.
+
+
+  OBJECTIVE: Point chrony at the corporate NTP servers, start and enable chronyd, make it re-read the config and
+  step the clock.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: chrony is modelled by its configuration (server/pool/makestep/allow/driftfile), a table of reachable
+  sources and a clock offset; there is no real network or clock. chronyc supports sources, tracking and makestep;
+  other subcommands report that they are not modelled. timedatectl shows the NTP service state and synchronisation
+  derived from chronyd; time zone and RTC settings are fixed text.'
+objectives:
+- Replace the blocked public pool with the two corporate servers in /etc/chrony.conf
+- Start chronyd now and enable it at boot
+- Confirm with chronyc sources that a corporate server is selected
+- Correct the 7 minute offset with a makestep
+initial_state: '`timedatectl` says NTP service inactive and clock not synchronized; `chronyc tracking` cannot talk
+  to the daemon.'
+hints:
+- order: 1
+  cost: 0
+  content: '`timedatectl` and `systemctl status chronyd` show the daemon is not running. `cat /etc/chrony.conf`:
+    the only source is `pool 2.rhel.pool.ntp.org`.'
+- order: 2
+  cost: 10
+  content: Replace it with `server ntp1.corp.example iburst` and `server ntp2.corp.example iburst`; keep driftfile,
+    rtcsync and the rest. Do not add an `allow` line.
+- order: 3
+  cost: 25
+  content: '`systemctl enable --now chronyd` starts and enables it. chronyd reads its config only at start, so restart
+    it after any later edit; `chronyc sources` should then show ^* next to a corporate server.'
+- order: 4
+  cost: 40
+  content: A 412 second error is far over the default slew limit. Either add `makestep 1.0 3` to chrony.conf before
+    starting, or run `chronyc makestep` once a source is selected; check `chronyc tracking`.
+- order: 5
+  cost: 60
+  content: sed -i '/^pool /d' /etc/chrony.conf; add `server ntp1.corp.example iburst`, `server ntp2.corp.example
+    iburst` and `makestep 1.0 3`; systemctl enable --now chronyd; chronyc sources; chronyc tracking (chronyc makestep
+    steps the clock too once a source is selected).
+summary: Point chrony at the corporate NTP servers, start and enable chronyd, make it re-read the config and step
+  the clock.
+estimated_minutes: 25
+xp_reward: 250
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- chrony
+- chronyd
+- chronyc
+- ntp
+- timedatectl
+- makestep
+- time-sync
+linked_tutorial: rhel-linux-zero-hero
+what_you_will_learn:
+- chrony.conf directives
+- Why a daemon must be restarted to re-read config
+- chronyc sources and tracking
+- Stepping vs slewing the clock
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Kerberos Says Clock Skew Too Great: chronyd Off and Pointing at a Blocked Pool'
+  description: Point chrony at the corporate NTP servers, start and enable chronyd, make it re-read the config and
+    step the clock.
+  background: '`timedatectl` says NTP service inactive and clock not synchronized; `chronyc tracking` cannot talk
+    to the daemon.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Delete the pool line, add server ntp1.corp.example and ntp2.corp.example (iburst) and makestep 1.0 3
+    to chrony.conf, then systemctl enable --now chronyd (chronyc makestep also steps the clock once a source is
+    selected).
+  files_changed: []
+  commands_run:
+  - Delete the pool line, add server ntp1.corp.example and ntp2.corp.example (iburst) and makestep 1.0 3 to chrony.conf,
+    then systemctl enable --now chronyd (chronyc makestep also steps the clock once a source is selected).
+  reference_docs: rhel-linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: chrony.conf names ntp1.corp.example and ntp2.corp.example and no public pool
+    instruction: chrony.conf names ntp1.corp.example and ntp2.corp.example and no public pool. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: chrony.conf names ntp1.corp.example and ntp2.corp.example and no public pool
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: chronyd is running and enabled
+    instruction: chronyd is running and enabled. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: chronyd is running and enabled
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: chronyc sources shows a corporate server selected (^*)
+    instruction: chronyc sources shows a corporate server selected (^*). Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
+    expected_output: chronyc sources shows a corporate server selected (^*)
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: The clock offset is under one second
+    instruction: The clock offset is under one second. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: The clock offset is under one second
+limitations:
+- chrony is modelled by its configuration (server/pool/makestep/allow/driftfile), a table of reachable sources and
+  a clock offset; there is no real network or clock.
+- chronyc supports sources, tracking and makestep; other subcommands report that they are not modelled.
+- timedatectl shows the NTP service state and synchronisation derived from chronyd; time zone and RTC settings are
+  fixed text.

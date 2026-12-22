@@ -1,0 +1,253 @@
+title: 'Debezium cannot create its slot: logical decoding needs wal_level = logical (and free slots)'
+slug: pg-logical-slot-needs-wal-level-logical
+technology: postgresql
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: Debezium cannot create its slot: logical decoding needs wal_level = logical (and free slots). A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
+
+  SYMPTOM / STARTING STATE: The CDC connector fails at start: SELECT pg_create_logical_replication_slot('debezium', 'pgoutput') answers 'logical decoding requires wal_level >= logical'. Both existing slots belong to streaming standbys that must keep running.
+
+  OBJECTIVE: Raise wal_level, max_replication_slots and max_wal_senders in postgresql.conf, restart, then create the logical slot the CDC tool needs.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: know the prerequisites of logical decoding (wal_level, slots, walsenders)'
+initial_state: 'The CDC connector fails at start: SELECT pg_create_logical_replication_slot(''debezium'', ''pgoutput'')
+  answers ''logical decoding requires wal_level >= logical''. Both existing slots belong to streaming standbys that
+  must keep running. solution.sql contains the starting point; the tests fail until you finish it.'
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT - SELECT pg_create_logical_replication_slot('debezium', 'pgoutput'); says logical decoding requires
+    wal_level >= logical. SHOW wal_level; is replica.
+- order: 2
+  cost: 10
+  content: 'APPROACH - wal_level, max_replication_slots and max_wal_senders are all postmaster settings: change
+    them in postgresql.conf (open in the editor) and restart the server once.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - Even with wal_level fixed the next error is ''all replication slots are in use'': both
+    slots are taken by standbys, max_replication_slots is 2. Set max_replication_slots = 4 and max_wal_senders =
+    4.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - Restart: \! systemctl restart postgresql   (the standbys reconnect). Then SELECT pg_create_logical_replication_slot(''debezium'',
+    ''pgoutput'');'
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - Verify with SELECT slot_name, slot_type, plugin, active FROM pg_replication_slots; and
+    SELECT name, setting, pending_restart FROM pg_settings WHERE name IN ('wal_level','max_replication_slots','max_wal_senders');
+    Write the statements in solution.sql and use Run to check each one.
+summary: Raise wal_level, max_replication_slots and max_wal_senders in postgresql.conf, restart, then create the
+  logical slot the CDC tool needs.
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic PostgreSQL SQL literacy
+tags:
+- fix
+- hands-on
+- postgresql
+- logical-replication
+- wal_level
+- replication-slots
+- cdc
+- restart
+linked_tutorial: postgresql-dba-zero-hero
+what_you_will_learn:
+- Know the prerequisites of logical decoding (wal_level, slots, walsenders)
+- Change several postmaster settings in one controlled restart
+- Create and verify a logical replication slot
+limitations:
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
+environment:
+  nodes:
+  - role: primary
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Debezium cannot create its slot: logical decoding needs wal_level = logical (and free slots)'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - postgresql.conf
+  - solution.sql
+  commands_run:
+  - wal_level = logical
+  - max_replication_slots = 4
+  - max_wal_senders = 4
+  - shared_buffers = 256MB
+  - \! systemctl restart postgresql
+  - SELECT pg_create_logical_replication_slot('debezium', 'pgoutput');
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  instructions: |
+    SHOW wal_level; SHOW max_replication_slots; SHOW max_wal_senders; SELECT * FROM pg_replication_slots;
+
+    After your script:
+      - wal_level is logical in the RUNNING server, with max_replication_slots of at least 4 and max_wal_senders of at least 4 (two standbys, the CDC connector and spare);
+      - a logical slot named debezium using the pgoutput plugin exists;
+      - the standby slots standby1 and standby2 still exist and are active;
+      - shared_buffers is unchanged and no restart is pending.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. postgresql.conf is a configuration file the modelled server reads when it restarts or reloads.
+  files:
+  - path: schema.sql
+    content: |
+      UPDATE pg_catalog.pg_settings SET setting = 'replica' WHERE name = 'wal_level';
+      UPDATE pg_catalog.pg_settings SET setting = '2' WHERE name = 'max_replication_slots';
+      UPDATE pg_catalog.pg_settings SET setting = '2' WHERE name = 'max_wal_senders';
+      UPDATE pg_catalog.pg_settings SET setting = '32768' WHERE name = 'shared_buffers';
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, total_cents INTEGER);
+      INSERT INTO orders VALUES (1, 100);
+      INSERT INTO pg_catalog.pg_replication_slots (slot_name, slot_type, active, active_pid, restart_lsn) VALUES ('standby1', 'physical', 1, 5120, '0/3000000'), ('standby2', 'physical', 1, 5121, '0/3000000');
+      INSERT INTO pg_catalog.pg_stat_replication (pid, usename, application_name, client_addr, state, sync_state) VALUES (5120, 'replicator', 'standby1', '10.0.9.4', 'streaming', 'async'), (5121, 'replicator', 'standby2', '10.0.9.5', 'streaming', 'async');
+    readonly: true
+  - path: postgresql.conf
+    content: |
+      # PostgreSQL configuration (FixitLab lab copy)
+      wal_level = replica
+      max_replication_slots = 2
+      max_wal_senders = 2
+      shared_buffers = 256MB
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- SELECT pg_create_logical_replication_slot('debezium', 'pgoutput');   -- what does the server answer?
+    readonly: false
+  visible_tests:
+  - name: the slot exists
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT slot_type, plugin FROM pg_replication_slots WHERE slot_name = 'debezium'") == [('logical', 'pgoutput')]
+  hidden_tests:
+  - name: wal_level is logical and running
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql('SHOW wal_level')[0][0] == 'logical'
+  - name: enough slots and senders
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert int(sql('SHOW max_replication_slots')[0][0]) >= 4 and int(sql('SHOW max_wal_senders')[0][0]) >= 4
+  - name: the standby slots survived
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT slot_name, active FROM pg_replication_slots WHERE slot_type = 'physical' ORDER BY slot_name") == [('standby1', 1), ('standby2', 1)]
+  - name: no restart is pending
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM pg_settings WHERE pending_restart = 1')[0][0] == 0
+  - name: shared_buffers was kept
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql('SHOW shared_buffers')[0][0] == '256MB'
+  - name: the server is running
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert engine.down is None, engine.log[-3:]
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  -- postgresql.conf
+  # PostgreSQL configuration (FixitLab lab copy)
+  wal_level = logical
+  max_replication_slots = 4
+  max_wal_senders = 4
+  shared_buffers = 256MB
+
+
+  -- solution.sql
+  \! systemctl restart postgresql
+  SELECT pg_create_logical_replication_slot('debezium', 'pgoutput');

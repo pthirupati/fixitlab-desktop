@@ -1,0 +1,157 @@
+title: 'vLLM Preempts Requests Under Load: KV Cache Too Small'
+slug: inf-kv-cache-oom-under-load
+technology: ai-infra
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+time_limit: 1200
+max_score: 100
+is_free: false
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: vLLM Preempts Requests Under Load: KV Cache Too Small.
+
+
+  ENVIRONMENT: A GPU inference server you reach through the lab terminal (typed commands) and a Files tab for its
+  configuration files: vLLM or Triton under systemd or Kubernetes, model weights under /models, NVIDIA H100 80GB
+  cards. A live checklist shows each task as the service reaches that state.
+
+
+  SYMPTOM: The 8B chat service starts fine but p95 latency explodes at 64 concurrent chats (1k prompt + 256 output
+  tokens) and the log fills with preemption warnings.
+
+
+  OBJECTIVE: Size the KV cache for 64 concurrent chats and verify with a benchmark; a reranker on the same GPU must
+  stay up.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live state of the node and every constraint
+  (production workloads untouched, existing settings kept, nothing hidden) must hold. The checklist updates as you
+  work and each task can be checked on its own; nothing is checked by a marker file, and one-command shortcuts that
+  skip the diagnosis fail a constraint.
+
+
+  LIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure
+  is computed by a small deterministic model from the node state, never measured; do not use these numbers to size
+  or tune real hardware. The benchmark is a closed-form model: concurrency x tokens versus the KV tokens the engine
+  reported and --max-num-seqs; throughput and latency are illustrative, not measured. Lowering --max-num-seqs to
+  48 would stop preemption but queue 16 requests; the ticket asks for all 64 to run.'
+initial_state: The 8B chat service starts fine but p95 latency explodes at 64 concurrent chats (1k prompt + 256
+  output tokens) and the log fills with preemption warnings.
+objectives:
+- Reproduce the problem with the benchmark
+- Size the KV cache for 64 concurrent chats
+- 'Benchmark again: no preemptions, nothing waiting'
+hints:
+- order: 1
+  cost: 0
+  content: 'Run llm-bench at concurrency 64 with 1024 prompt and 256 output tokens: it reports running, waiting
+    and preemptions.'
+- order: 2
+  cost: 10
+  content: 64 chats of 1280 tokens need 81,920 tokens of KV cache at once; the server prints how many tokens it
+    holds.
+- order: 3
+  cost: 25
+  content: 'Cache size follows --gpu-memory-utilization: the unit asks for only 30% of the card.'
+- order: 4
+  cost: 40
+  content: The reranker holds about 12 GiB of GPU 0, so utilisation can rise but not to 0.90+.
+- order: 5
+  cost: 60
+  content: GPU_MEM_UTIL=0.60 in /etc/vllm/vllm.env; restart vllm; run the benchmark again.
+summary: Size the KV cache for 64 concurrent chats and verify with a benchmark; a reranker on the same GPU must
+  stay up.
+estimated_minutes: 20
+xp_reward: 170
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- ai-infra
+- inference
+- llm
+- vllm
+- kv-cache
+- batching
+what_you_will_learn:
+- Preemption and its cause
+- Sizing KV cache for a concurrency target
+- Sharing a GPU with another tenant
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'vLLM Preempts Requests Under Load: KV Cache Too Small'
+  description: Size the KV cache for 64 concurrent chats and verify with a benchmark; a reranker on the same GPU
+    must stay up.
+  background: The 8B chat service starts fine but p95 latency explodes at 64 concurrent chats (1k prompt + 256 output
+    tokens) and the log fills with preemption warnings.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The KV cache holds fewer than 81,920 tokens, max_num_seqs is below 64, or the benchmark still
+      shows preemptions or waiting requests.
+solution:
+  summary: Raise GPU_MEM_UTIL (for example 0.60) in /etc/vllm/vllm.env; systemctl restart vllm; llm-bench --concurrency
+    64 --prompt-tokens 1024 --output-tokens 256.
+  files_changed: []
+  commands_run:
+  - Raise GPU_MEM_UTIL (for example 0.60) in /etc/vllm/vllm.env; systemctl restart vllm; llm-bench --concurrency
+    64 --prompt-tokens 1024 --output-tokens 256.
+  reference_docs: gpu-fundamentals
+consoles:
+- gpu
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Reproduce the problem with the benchmark
+    instruction: llm-bench --concurrency 64 --prompt-tokens 1024 --output-tokens 256 Press Check this task when
+      you are done; the check reads the live state of the node.
+    expected_output: Reproduce the problem with the benchmark
+  - step: 2
+    task: config
+    command: '# task:config'
+    next_on: task_check
+    title: Size the KV cache for 64 concurrent chats
+    instruction: KV tokens come from (utilisation x VRAM - weights - activation peak); the reranker holds 12 GiB
+      so utilisation cannot exceed what the card has free. Press Check this task when you are done; the check reads
+      the live state of the node.
+    expected_output: Size the KV cache for 64 concurrent chats
+  - step: 3
+    task: verify
+    command: '# task:verify'
+    next_on: task_check
+    title: 'Benchmark again: no preemptions, nothing waiting'
+    instruction: systemctl restart vllm; llm-bench ... Press Check this task when you are done; the check reads
+      the live state of the node.
+    expected_output: 'Benchmark again: no preemptions, nothing waiting'
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- 'The benchmark is a closed-form model: concurrency x tokens versus the KV tokens the engine reported and --max-num-seqs;
+  throughput and latency are illustrative, not measured.'
+- Lowering --max-num-seqs to 48 would stop preemption but queue 16 requests; the ticket asks for all 64 to run.

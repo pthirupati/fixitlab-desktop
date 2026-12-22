@@ -1,0 +1,232 @@
+title: The orders page sorts thousands of rows on every request
+slug: sq-index-filter-and-sort
+technology: sqlite
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1200
+max_score: 100
+is_free: true
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The orders page sorts thousands of rows on every request. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  SYMPTOM / STARTING STATE: The customer orders page is slow. EXPLAIN QUERY PLAN shows the query finds the customer through idx_orders_customer and then builds a temporary b-tree to sort what it found.
+
+  OBJECTIVE: Make the 'open orders for a customer, newest first' query use an index for both filtering and ordering.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: SQLite's planner differs from MySQL/PostgreSQL in cost details; the column-order rule is the same.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: read EXPLAIN QUERY PLAN and recognise a temporary sort'
+initial_state: The customer orders page is slow. EXPLAIN QUERY PLAN shows the query finds the customer through idx_orders_customer
+  and then builds a temporary b-tree to sort what it found. solution.sql contains the starting point; the tests
+  fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT - Run the query under EXPLAIN QUERY PLAN and read each line. Which line is the sort, and which
+    line is the lookup?
+- order: 2
+  cost: 10
+  content: APPROACH - A b-tree index keeps rows ordered by its columns, left to right. A sort can be skipped when
+    the rows come out of the index already in the order the query asks for.
+- order: 3
+  cost: 25
+  content: WHICH TOOL - Equality columns go first, then the column you ORDER BY. Think about which two columns are
+    compared with '=' in the WHERE clause.
+- order: 4
+  cost: 40
+  content: NARROW DOWN - The index key you want is (customer_id, status, created_at). SQLite can walk it backwards
+    for DESC, so you do not have to declare DESC.
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - CREATE INDEX idx_orders_cust_status_created ON orders(customer_id, status, created_at);  Then
+    re-run the EXPLAIN.
+summary: Make the 'open orders for a customer, newest first' query use an index for both filtering and ordering.
+estimated_minutes: 20
+xp_reward: 140
+prerequisites:
+- Basic SQLite SQL literacy
+tags:
+- fix
+- hands-on
+- sqlite
+- index
+- query-plan
+- sorting
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Read EXPLAIN QUERY PLAN and recognise a temporary sort
+- 'Order composite index columns: equality columns first, ordering column last'
+- Prove an optimisation did not change results or data
+limitations:
+- SQLite's planner differs from MySQL/PostgreSQL in cost details; the column-order rule is the same.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The orders page sorts thousands of rows on every request
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    The page runs exactly this query (customer 42 here, any customer in production):
+
+      SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10;
+
+    Today it uses idx_orders_customer and then 'USE TEMP B-TREE FOR ORDER BY'. Run it with EXPLAIN QUERY PLAN in the editor to see that.
+
+    Add the index (or indexes) so the same query is answered by walking an index in order: no temporary sort, and the plan must search on BOTH customer_id and status. Do not change the data or the query, and do not index every column - every index slows down inserts.
+
+    schema.sql is the read-only fixture (40,000 orders). Write your statements in solution.sql.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE orders (
+        id INTEGER PRIMARY KEY,
+        customer_id INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        total_cents INTEGER NOT NULL
+      );
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 40000)
+      SELECT n, 1 + (n * 7919 + n / 7) % 500,
+             CASE (n * 13 + n / 11) % 5 WHEN 0 THEN 'open' WHEN 1 THEN 'paid' ELSE 'shipped' END,
+             datetime('2026-01-01', '+' || n || ' minutes'),
+             1000 + (n * 31) % 9000
+      FROM seq;
+      CREATE INDEX idx_orders_customer ON orders(customer_id);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- schema.sql has already created and filled `orders`.
+      -- Try:  EXPLAIN QUERY PLAN SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10;
+      -- then add the missing index below.
+    readonly: false
+  visible_tests:
+  - name: the query no longer sorts
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'TEMP B-TREE' not in plan("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10"), plan("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10")
+  - name: the plan searches on customer_id and status
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10")
+      assert 'customer_id=? AND status=?' in p, p
+  hidden_tests:
+  - name: same rows as a full scan
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      got = rows("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10")
+      want = rows("SELECT id, created_at, total_cents FROM orders NOT INDEXED WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10")
+      assert len(got) == 10 and got == want, (got[:2], want[:2])
+  - name: another customer and status behave the same
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 7 AND status = 'paid' ORDER BY created_at DESC LIMIT 10")
+      assert 'TEMP B-TREE' not in p and 'USING INDEX' in p, p
+  - name: no data was changed
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM orders') == 40000
+      assert scalar('SELECT SUM(total_cents) FROM orders') == 219752000
+  - name: new rows are still found through the index
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO orders(customer_id, status, created_at, total_cents) VALUES (42, 'open', '2099-01-01 00:00:00', 1)")
+      r = rows("SELECT id, created_at, total_cents FROM orders WHERE customer_id = 42 AND status = 'open' ORDER BY created_at DESC LIMIT 10")
+      assert r[0][1] == '2099-01-01 00:00:00', r[:1]
+  - name: it did not index every column
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len(indexes('orders')) <= 3, indexes('orders')
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE INDEX idx_orders_cust_status_created ON orders(customer_id, status, created_at);

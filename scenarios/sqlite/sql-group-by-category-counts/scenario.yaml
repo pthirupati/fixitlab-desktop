@@ -1,0 +1,232 @@
+title: Count Orders Per Category
+slug: sql-group-by-category-counts
+technology: sqlite
+category: Build
+description: 'CONTEXT: A team operating SQLite has raised a ticket for `Count Orders Per Category`. A
+  customer-facing workflow is degraded and the on-call engineer (you) must diagnose and resolve it. Business
+  impact: reduced service reliability and blocked users until the underlying state is repaired.
+
+  ENVIRONMENT: You are working in FixitLab''s offline SQLite database file. The architecture is a single
+  lab-primary node exposing sqlite3 CLI, schema, WAL mode, and pragmas; treat it as the production host
+  for this incident. All tools run locally — no paid APIs or external cloud calls are required.
+
+  SYMPTOM / STARTING STATE: report_busy_categories(conn) should return (category, order_count) for every
+  category that has 2 or more orders, ordered by count descending then category ascending. The starter
+  returns an empty list — write the grouped query.
+
+  OBJECTIVE: Aggregate rows into one row per group with GROUP BY; Count rows in each group with COUNT(*);
+  Filter whole groups with HAVING (not WHERE). Acceptance criteria: the change is minimal and reversible,
+  and success means all hidden tests pass.
+
+  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
+  already on the host. Make the smallest configuration change that moves the system toward the objective
+  (edit the relevant sqlite3 CLI, schema, WAL mode, and pragmas), changing one thing at a time. Check
+  your work continuously against the objective — success means all hidden tests pass.
+
+  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
+  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
+  once.
+
+  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
+  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
+  Never stack unverified changes.
+
+  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
+  marker files — the checker validates real system state.'
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+jira_priority: Medium
+time_limit: 1200
+max_score: 100
+is_free: true
+dual_terminal: false
+objectives:
+- Aggregate rows into one row per group with GROUP BY
+- Count rows in each group with COUNT(*)
+- Filter whole groups with HAVING (not WHERE)
+initial_state: report_busy_categories(conn) should return (category, order_count) for every category that
+  has 2 or more orders, ordered by count descending then category ascending. The starter returns an empty
+  list — write the grouped query.
+solution_explanation: 'GROUP BY category collapses all rows sharing a category into a single group;
+
+  COUNT(*) reports how many rows fell into each group. WHERE filters individual rows
+
+  BEFORE grouping, so a per-group condition like "at least 2 orders" must use HAVING,
+
+  which filters AFTER aggregation. Ordering by the count descending, then category,
+
+  gives a stable busiest-first report.
+
+  '
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: implement
+  instructions: "Implement solution(conn): return (category, order_count) for each category that\nhas\
+    \ 2 OR MORE orders. Order by order_count descending, then category ascending.\n\n  orders(id INTEGER,\
+    \ category TEXT, amount REAL)\n\nUse GROUP BY and a HAVING clause. Return conn.execute(...).fetchall().\n\
+    Click Run to try it, then Check Solution to grade against all tests.\n"
+  files:
+  - path: solution.py
+    content: "def solution(conn):\n    # TODO: count orders per category, keep only categories with >=\
+      \ 2 orders,\n    # order by count desc then category asc.\n    return conn.execute(\n        \"\
+      SELECT category, COUNT(*) FROM orders WHERE 0 GROUP BY category\"\n    ).fetchall()\n"
+    readonly: false
+  visible_tests:
+  - name: counts and filters groups
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
+      \ orders(id INTEGER, category TEXT, amount REAL);\n  INSERT INTO orders VALUES (1,'books',10);\n\
+      \  INSERT INTO orders VALUES (2,'books',12);\n  INSERT INTO orders VALUES (3,'books',8);\n  INSERT\
+      \ INTO orders VALUES (4,'toys',5);\n  INSERT INTO orders VALUES (5,'toys',6);\n  INSERT INTO orders\
+      \ VALUES (6,'food',9);\n''')\nassert solution(conn) == [('books',3),('toys',2)], solution(conn)\n"
+  - name: single-order categories are excluded
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
+      \ orders(id INTEGER, category TEXT, amount REAL);\n  INSERT INTO orders VALUES (1,'a',1);\n  INSERT\
+      \ INTO orders VALUES (2,'b',1);\n  INSERT INTO orders VALUES (3,'c',1);\n''')\nassert solution(conn)\
+      \ == [], solution(conn)\n"
+  hidden_tests:
+  - name: ties on count break by category ascending
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
+      \ orders(id INTEGER, category TEXT, amount REAL);\n  INSERT INTO orders VALUES (1,'zoo',1);\n  INSERT\
+      \ INTO orders VALUES (2,'zoo',1);\n  INSERT INTO orders VALUES (3,'art',1);\n  INSERT INTO orders\
+      \ VALUES (4,'art',1);\n''')\nassert solution(conn) == [('art',2),('zoo',2)], solution(conn)\n"
+  - name: exactly two qualifies, count is accurate
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
+      \ orders(id INTEGER, category TEXT, amount REAL);\n  INSERT INTO orders VALUES (1,'x',1);\n  INSERT\
+      \ INTO orders VALUES (2,'x',1);\n  INSERT INTO orders VALUES (3,'y',1);\n  INSERT INTO orders VALUES\
+      \ (4,'y',1);\n  INSERT INTO orders VALUES (5,'y',1);\n  INSERT INTO orders VALUES (6,'y',1);\n''')\n\
+      assert solution(conn) == [('y',4),('x',2)], solution(conn)\n"
+  - name: empty table returns nothing
+    code: 'import sqlite3
+
+      conn = sqlite3.connect(":memory:")
+
+      conn.executescript(''CREATE TABLE orders(id INTEGER, category TEXT, amount REAL);'')
+
+      assert solution(conn) == [], solution(conn)
+
+      '
+  - name: filtering happens per group not per row
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
+      \ orders(id INTEGER, category TEXT, amount REAL);\n  INSERT INTO orders VALUES (1,'solo',1);\n \
+      \ INSERT INTO orders VALUES (2,'pair',1);\n  INSERT INTO orders VALUES (3,'pair',1);\n''')\nrows\
+      \ = solution(conn)\nassert rows == [('pair',2)], rows\n"
+  timeout: 8
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT — what to observe and why:
+
+    Do not touch anything yet. First observe the symptom: count orders per category is not behaving as
+    the scenario objectives require. This lab is about count orders per category — how count orders per
+    category behaves in a SQLite environment. Read the objectives and the current state, and note precisely
+    what looks wrong versus healthy before you form any theory.'
+- order: 2
+  cost: 10
+  content: 'APPROACH — the troubleshooting method:
+
+    Work from evidence, not guesses. For count orders per category problems the reliable method is: (1)
+    reproduce/observe the failure, (2) narrow from the whole system down to the one component that owns
+    the symptom, (3) change exactly one thing, (4) re-check. Execute the maintenance in small, reversible
+    steps, taking a snapshot or backup first if the change is risky.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — the diagnostic command(s):
+
+    Open `solution.py`, read the instructions, and run the visible tests to see which assertion fails
+    first.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — isolate the subsystem:
+
+    1. From the evidence above, decide which single part of count orders per category is at fault.
+
+    2. Re-run the most relevant of sqlite3 CLI, schema, WAL mode, and pragmas focused on just that part
+    to confirm it.
+
+    3. State a one-line hypothesis: the smallest change that would move the state from ''count orders
+    per category is not behaving as the scenario objectives require'' toward ''all hidden tests pass''.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
+
+    1. Edit `solution.py` with the smallest correct change.
+
+    2. Re-run visible tests, then Check Solution (includes hidden tests).
+
+    3. Confirm every test passes.
+
+    WHY: coding labs grade against hidden test cases, not marker files.'
+summary: Complete the count orders per category sqlite lab and verify success with the checker
+estimated_minutes: 20
+xp_reward: 100
+prerequisites:
+- Basic sqlite literacy
+tags:
+- do
+- hands-on
+- sqlite
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Aggregate rows into one row per group with GROUP BY
+- Count rows in each group with COUNT(*)
+- Filter whole groups with HAVING (not WHERE)
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQLite database file
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - sqlite
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Count Orders Per Category
+  description: Restore healthy behavior for Count Orders Per Category by investigating the failure, applying
+    the smallest safe fix, and validating the outcome.
+  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
+      submit again.
+solution:
+  summary: The solution passes all hidden tests by implementing the required behavior in code.
+  files_changed: []
+  commands_run: []
+  reference_docs: sqlite-fundamentals
+guided_mode:
+  enabled: true
+  steps:
+  - step: 1
+    title: Inspect current state
+    instruction: Run a read-only diagnostic before changing anything.
+    command: check.sh
+    expected_output: Output shows the current failure mode
+    explanation: Evidence-first troubleshooting avoids guessing.
+    next_on: command_success
+  - step: 2
+    title: Apply the minimal fix
+    instruction: Make one reversible change aligned with the objectives.
+    command: '# your fix command here'
+    expected_output: State moves toward the objective
+    explanation: Small changes make rollback easy if the hypothesis was wrong.
+    next_on: command_success
+  - step: 3
+    title: Verify with the grader
+    instruction: Run the same verification the checker uses.
+    command: check.sh
+    expected_output: all hidden tests pass
+    explanation: The lab passes only when real state is healthy.
+    next_on: command_success

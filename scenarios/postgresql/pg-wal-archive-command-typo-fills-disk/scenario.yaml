@@ -1,0 +1,263 @@
+title: 'pg_wal is 53 GB: the archiver has been failing for six days on a path typo'
+slug: pg-wal-archive-command-typo-fills-disk
+technology: postgresql
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: |-
+  CONTEXT: pg_wal is 53 GB: the archiver has been failing for six days on a path typo. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
+
+  SYMPTOM / STARTING STATE: The data disk is 91% full because pg_wal keeps every segment that was not archived. pg_stat_archiver shows failed_count 4,812 and a last_failed_wal; the log says cp cannot create regular file in /mnt/archve.
+
+  OBJECTIVE: Read pg_stat_archiver and the server log, fix archive_command in postgresql.conf, reload, and confirm the archiver drains the backlog without disabling archiving.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: diagnose WAL archiving failures from pg_stat_archiver and the server log'
+initial_state: The data disk is 91% full because pg_wal keeps every segment that was not archived. pg_stat_archiver
+  shows failed_count 4,812 and a last_failed_wal; the log says cp cannot create regular file in /mnt/archve. solution.sql
+  contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT - SELECT * FROM pg_stat_archiver; failed_count is 4812 and last_archived_time is 6 days ago. \!
+    tail -n 6 /var/log/postgresql/postgresql-16-main.log shows the failing command and the cp error.
+- order: 2
+  cost: 10
+  content: 'APPROACH - The error says cp cannot create /mnt/archve/...: look at archive_command in postgresql.conf
+    and compare the two directories in the command (/mnt/archive in the test, /mnt/archve in the cp).'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - Fix the typo in postgresql.conf: archive_command = ''test ! -f /mnt/archive/%f && cp %p
+    /mnt/archive/%f'' (both occurrences of the directory must agree).'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - archive_command has context sighup: apply it with SELECT pg_reload_conf(); no restart.
+    Do not set it to /bin/true: that makes the errors stop while every WAL file is thrown away.'
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - Verify with SELECT * FROM pg_stat_archiver; (last_archived_time recent, archived_count
+    growing) and check the log again. Write the statements in solution.sql and use Run to check each one.
+summary: Read pg_stat_archiver and the server log, fix archive_command in postgresql.conf, reload, and confirm the
+  archiver drains the backlog without disabling archiving.
+estimated_minutes: 30
+xp_reward: 230
+prerequisites:
+- Basic PostgreSQL SQL literacy
+tags:
+- fix
+- hands-on
+- postgresql
+- wal
+- archive_command
+- pg_stat_archiver
+- disk
+- reload
+linked_tutorial: postgresql-dba-zero-hero
+what_you_will_learn:
+- Diagnose WAL archiving failures from pg_stat_archiver and the server log
+- Fix archive_command in the configuration and apply it with a reload
+- Avoid 'fixes' that silence the error and lose the WAL (/bin/true, archive_mode off)
+limitations:
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
+environment:
+  nodes:
+  - role: primary
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'pg_wal is 53 GB: the archiver has been failing for six days on a path typo'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - postgresql.conf
+  - solution.sql
+  commands_run:
+  - archive_mode = on
+  - archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archive/%f'
+  - wal_level = replica
+  - max_wal_senders = 10
+  - SELECT pg_reload_conf();
+  - SELECT * FROM pg_stat_archiver;
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: postgresql
+  instructions: |
+    Read SELECT * FROM pg_stat_archiver; and the log: `\! tail -n 6 /var/log/postgresql/postgresql-16-main.log`. postgresql.conf is open in the editor; archive_command is applied by a reload (SELECT pg_reload_conf();), no restart.
+
+    After your script:
+      - archive_command copies to /mnt/archive/%f (the correct directory) and is not a command that hides the failure (such as /bin/true);
+      - archive_mode is still on and wal_level is still replica;
+      - the archiver is working again: pg_stat_archiver.last_archived_time is recent and the WAL backlog (__lab.server_state wal_bytes) fell below 10 GB.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. postgresql.conf is a configuration file the modelled server reads when it restarts or reloads.
+  files:
+  - path: schema.sql
+    content: |
+      UPDATE pg_catalog.pg_settings SET setting = 'on' WHERE name = 'archive_mode';
+      UPDATE pg_catalog.pg_settings SET setting = 'replica' WHERE name = 'wal_level';
+      UPDATE pg_catalog.pg_settings SET setting = 'test ! -f /mnt/archive/%f && cp %p /mnt/archve/%f' WHERE name = 'archive_command';
+      UPDATE pg_catalog.pg_stat_archiver SET archived_count = 8120, last_archived_wal = '000000010000000000000041', last_archived_time = now() - interval '6 days',
+             failed_count = 4812, last_failed_wal = '000000010000000000000042', last_failed_time = now() - interval '20 seconds';
+      UPDATE __lab.server_state SET v = '53000000000' WHERE k = 'wal_bytes';
+      CREATE TABLE ticket (id INTEGER PRIMARY KEY, note TEXT);
+      INSERT INTO ticket VALUES (1, 'INC-5230: pg_wal is 53 GB and growing, disk 91 percent');
+      LAB LOG 'LOG:  archive command failed with exit code 1';
+      LAB LOG 'DETAIL:  The failed archive command was: test ! -f /mnt/archive/000000010000000000000042 && cp pg_wal/000000010000000000000042 /mnt/archve/000000010000000000000042';
+      LAB LOG 'cp: cannot create regular file ''/mnt/archve/000000010000000000000042'': No such file or directory';
+      LAB LOG 'WARNING:  archiving write-ahead log file "000000010000000000000042" failed too many times, will try again later';
+      CREATE TEMP TRIGGER archive_command_fixed AFTER UPDATE OF setting ON pg_catalog.pg_settings
+      WHEN NEW.name = 'archive_command' AND NEW.setting LIKE '%cp %p /mnt/archive/%f%'
+      BEGIN
+        UPDATE pg_catalog.pg_stat_archiver SET archived_count = archived_count + 60, last_archived_wal = '00000001000000000000009E', last_archived_time = now();
+        UPDATE __lab.server_state SET v = '2000000000' WHERE k = 'wal_bytes';
+      END;
+    readonly: true
+  - path: postgresql.conf
+    content: |
+      # PostgreSQL configuration (FixitLab lab copy)
+      archive_mode = on
+      archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archve/%f'
+      wal_level = replica
+      max_wal_senders = 10
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- SELECT * FROM pg_stat_archiver;
+      -- \! tail -n 6 /var/log/postgresql/postgresql-16-main.log
+    readonly: false
+  visible_tests:
+  - name: the archiver is archiving again
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT __age(last_archived_time) < 600 FROM pg_stat_archiver")[0][0] == 1, rows('SELECT * FROM pg_stat_archiver')
+  - name: the command targets /mnt/archive
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      v = sql("SELECT setting FROM pg_settings WHERE name = 'archive_command'")[0][0]
+      assert '/mnt/archive/%f' in v and 'archve' not in v, v
+  hidden_tests:
+  - name: the WAL backlog drained
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert int(rows("SELECT v FROM __lab.server_state WHERE k = 'wal_bytes'")[0][0]) < 10 * 1024 ** 3
+  - name: archiving was not switched off
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'archive_mode'")[0][0] == 'on'
+  - name: wal_level was not lowered
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'wal_level'")[0][0] == 'replica'
+  - name: the command really copies the file
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      v = sql("SELECT setting FROM pg_settings WHERE name = 'archive_command'")[0][0]
+      assert 'cp %p /mnt/archive/%f' in v and v != '/bin/true', v
+  - name: the file and the running setting agree
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'archve' not in FILES['postgresql.conf'] and '/mnt/archive/%f' in FILES['postgresql.conf']
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  -- postgresql.conf
+  # PostgreSQL configuration (FixitLab lab copy)
+  archive_mode = on
+  archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archive/%f'
+  wal_level = replica
+  max_wal_senders = 10
+
+
+  -- solution.sql
+  SELECT pg_reload_conf();
+  SELECT * FROM pg_stat_archiver;

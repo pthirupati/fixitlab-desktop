@@ -1,0 +1,145 @@
+title: Database Latency Spiked Overnight
+slug: dellemc-host-io-limit-noisy-neighbor
+technology: dellemc
+category: Capacity & performance
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: dellemc
+infrastructure_type: docker
+time_limit: 1500
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: Set a host I/O limit of about 30000 IOPS on SG_batch.
+estimated_minutes: 25
+xp_reward: 250
+prerequisites:
+- Basic storage concepts (volumes, LUNs, hosts, replication)
+tags:
+- dellemc
+- host-io-limit
+- performance
+- powermax
+- slo
+what_you_will_learn:
+- Host I/O limits
+- Reading array utilization
+- Protecting production from batch
+description: 'CONTEXT: Ticket STG-5501: since a batch workload (SG_batch) started at midnight the database response
+  time is several times its target.
+
+
+  IMPACT: The database SLA is being missed.
+
+
+  ENVIRONMENT: FixitLab''s training Unisphere for PowerMax 10.2 with one PowerMax 2500 array (000297900123) and
+  a remote DR array (000297900456). Storage pool SRP_1 (10 TB usable); storage groups SG_web_prod (Diamond) and
+  SG_db_prod (Platinum); hosts web01 and db01 behind port groups PG_web and PG_db with fabric zones to four front-end
+  ports; SnapVX snapshots of SG_db_prod; SRDF group RDFG-10 (asynchronous) to the DR host dr01. Work in the Unisphere
+  console. Nothing here touches real storage.
+
+
+  SYMPTOM: SG_db_prod shows a response time several times its service-level target and the array is above its IOPS
+  budget. A new batch workload started at midnight.
+
+
+  OBJECTIVE: SG_db_prod meets its response-time target with the batch job still running.
+
+
+  TASK: Work through the checklist in order in the Unisphere console. Press Check to verify against the live array;
+  each checklist item turns green on its own as the array reaches that state. RULES: Do not throttle SG_db_prod
+  or SG_web_prod. The batch job must keep running. LIMITATIONS: A training model of Unisphere for PowerMax and a
+  PowerMax array, not Dell software: capacity, masking, replication and performance are modelled state, not real
+  data paths. ''Rescan host'', ''Write data'', ''Advance time'' and the link/corruption controls stand in for host
+  actions and the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro
+  and NVMe-oF are not modelled.'
+initial_state: SG_db_prod shows a response time several times its service-level target and the array is above its
+  IOPS budget. A new batch workload started at midnight.
+objectives:
+- SG_batch has a host I/O limit that still lets it run
+- SG_db_prod meets its service-level response time
+hints:
+- order: 1
+  cost: 10
+  content: 'Where to look: Open Performance: which group demands the most IOPS and what is the array utilization?
+    Above about 80% of the IOPS budget every group slows down. The noisy group is a Bronze batch workload.'
+- order: 2
+  cost: 20
+  content: 'Step by step: A host I/O limit caps a storage group''s delivered IOPS without stopping it. Storage groups
+    > SG_batch > Set I/O limit: pick a cap between 5000 and 40000 IOPS (30000 brings the array to about 70%).'
+- order: 3
+  cost: 40
+  content: 'Full solution: Set a host I/O limit of about 30000 IOPS on SG_batch. Check Performance: SG_db_prod should
+    meet its response time.'
+guided_mode:
+  enabled: true
+  authored: true
+  steps:
+  - step: 1
+    title: Cap the batch storage group without stopping it
+    instruction: Cap the batch storage group without stopping it. Press Check this task when you are done; the check
+      reads the live array state.
+    command: '# task:limit'
+    task: limit
+    expected_output: SG_batch has a host I/O limit that still lets it run
+    next_on: task_check
+  - step: 2
+    title: Check the database latency against its service level
+    instruction: Check the database latency against its service level. Press Check this task when you are done;
+      the check reads the live array state.
+    command: '# task:latency'
+    task: latency
+    expected_output: SG_db_prod meets its service-level response time
+    next_on: task_check
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab PowerMax simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated Unisphere for PowerMax
+  pre_installed:
+  - unisphere
+tasks:
+- id: task_1
+  title: SG_batch has a host I/O limit that still lets it run
+  description: Cap the batch storage group without stopping it
+  background: Set a host I/O limit of about 30000 IOPS on SG_batch.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: SG_batch has a host I/O limit that still lets it run.'
+- id: task_2
+  title: SG_db_prod meets its service-level response time
+  description: Check the database latency against its service level
+  background: Set a host I/O limit of about 30000 IOPS on SG_batch.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: SG_db_prod meets its service-level response time.'
+solution:
+  summary: Set a host I/O limit of about 30000 IOPS on SG_batch.
+  files_changed: []
+  commands_run:
+  - Set a host I/O limit of about 30000 IOPS on SG_batch.
+  reference_docs: dellemc-fundamentals
+consoles:
+- dellemc
+- terminal
+lab_servers:
+- id: powermax-array
+  role: primary
+  hostname: 000297900123
+  persona: dellemc
+  appears_in:
+  - dellemc
+limitations:
+- 'Simulation of Unisphere for PowerMax and a PowerMax array, not Dell software: capacity, masking, replication
+  and performance are modelled state, not real data paths.'
+- '''Rescan host'', ''Write data'', ''Advance time'' and the link/corruption controls stand in for host actions
+  and the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro and NVMe-oF
+  are not modelled.'

@@ -1,0 +1,165 @@
+title: Snapshot the students/enrollments database
+slug: academy-sqlite-045-production-backup-5
+technology: sqlite
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: 'CONTEXT: Snapshot the students/enrollments database. A team runs this service on SQLite
+  and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+
+  ENVIRONMENT: FixitLab SQL editor on a real SQLite engine. You write one SQL script; Check Solution runs
+  it on a fresh database and tests the resulting tables, rows, indexes and query plans.
+
+
+  SYMPTOM / STARTING STATE: No restorable copy exists before the migration.
+
+
+  OBJECTIVE: The live database has students (20 rows) and enrollments (60 rows). Before a risky migration,
+  take a snapshot inside the same connection:
+
+
+  VERIFY: Check Solution passes every visible and hidden test. Any correct SQL passes — the grader checks
+  behaviour, not wording.
+
+  '
+objectives:
+- Complete solution.sql so the visible tests pass
+- Pass Check Solution (hidden tests assert real behaviour)
+- Understand why each constraint, index or pragma is needed
+initial_state: No restorable copy exists before the migration. solution.sql contains the starting point;
+  the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT — ATTACH DATABASE <file> AS <alias> gives the connection a second schema.
+- order: 2
+  cost: 10
+  content: 'APPROACH — Qualify tables with the alias: backup.mytable vs main.mytable.'
+- order: 3
+  cost: 25
+  content: WHICH TOOL — CREATE TABLE backup.t (...) first, so primary keys are preserved (CREATE TABLE
+    AS drops them).
+- order: 4
+  cost: 40
+  content: NARROW DOWN — INSERT INTO backup.t SELECT * FROM main.t copies the rows.
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — Verify: PRAGMA backup.integrity_check returns ''ok''.'
+summary: Complete the backup workflows — production lab sqlite lab and verify success with the checker
+estimated_minutes: 20
+xp_reward: 100
+prerequisites:
+- Basic sqlite literacy
+tags:
+- fix
+- hands-on
+- sqlite
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Day-2 backup workflows work completes safely in this environment
+- Changes are verified with before/after checks
+- The system remains stable for dependent teams
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQLite database file
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Snapshot the students/enrollments database
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: This lab is graded against a real SQLite engine, not a script of expected commands.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing — re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: impl
+  instructions: "The live database has students (20 rows) and enrollments (60 rows). Before a risky migration,\
+    \ take a\nsnapshot inside the same connection:\n\n  1. ATTACH DATABASE ':memory:' AS backup   (on\
+    \ a real host this would be a file path)\n  2. create both tables in the backup schema WITH their\
+    \ primary keys\n  3. copy every row\n\nThe grader compares row contents (EXCEPT both ways), the primary\
+    \ keys, and\nPRAGMA backup.integrity_check. On a real file you would also use VACUUM INTO or .backup.\n\
+    \nEdit solution.sql, then Check Solution to grade it.\n"
+  files:
+  - path: solution.sql
+    content: "CREATE TABLE students (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL,\n  email TEXT\
+      \ NOT NULL\n);\nCREATE TABLE enrollments (\n  id INTEGER PRIMARY KEY,\n  student_id INTEGER NOT\
+      \ NULL,\n  amount INTEGER NOT NULL,\n  status TEXT NOT NULL DEFAULT 'pending',\n  created_at TEXT\
+      \ NOT NULL\n);\nINSERT INTO students(name, email) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT\
+      \ i+1 FROM n WHERE i < 20) SELECT 'student-' || i, 'student' || i || '@example.test' FROM n;\nINSERT\
+      \ INTO enrollments(student_id, amount, status, created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION\
+      \ ALL SELECT i+1 FROM n WHERE i < 60) SELECT (i % 20) + 1, (i * 37) % 1000, CASE i % 3 WHEN 0 THEN\
+      \ 'pending' WHEN 1 THEN 'active' ELSE 'dropped' END, datetime('2024-01-01', '+' || i || ' minutes')\
+      \ FROM n;\n\n-- TODO: ATTACH a database named 'backup' and copy both tables (structure + rows) into\
+      \ it.\n"
+    readonly: false
+  visible_tests:
+  - name: a database named backup is attached
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nnames = [r[1] for r in rows('PRAGMA database_list')]\nassert\
+      \ 'backup' in names, names"
+  - name: row counts match
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('SELECT COUNT(*) FROM backup.students') ==\
+      \ scalar('SELECT COUNT(*) FROM main.students')\nassert scalar('SELECT COUNT(*) FROM backup.enrollments')\
+      \ == scalar('SELECT COUNT(*) FROM main.enrollments')"
+  hidden_tests:
+  - name: backup rows are identical, not just the same count
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nfor t in ('students', 'enrollments'):\n    a = scalar(f'SELECT\
+      \ COUNT(*) FROM (SELECT * FROM main.{t} EXCEPT SELECT * FROM backup.{t})')\n    b = scalar(f'SELECT\
+      \ COUNT(*) FROM (SELECT * FROM backup.{t} EXCEPT SELECT * FROM main.{t})')\n    assert a == 0 and\
+      \ b == 0, (t, a, b)"
+  - name: backup keeps the primary keys
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\npk = [r for r in rows('PRAGMA backup.table_info(enrollments)')\
+      \ if r[5]]\nassert pk, 'no primary key in backup'"
+  - name: backup passes integrity_check
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('PRAGMA backup.integrity_check') == 'ok'"
+  - name: backup is an independent copy
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\ndb.execute('DELETE FROM main.enrollments')\nassert scalar('SELECT\
+      \ COUNT(*) FROM backup.enrollments') == 60"
+  - name: live data untouched by the backup
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('SELECT COUNT(*) FROM main.students') == 20"
+  timeout: 8
+solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nCREATE\
+  \ TABLE students (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL,\n  email TEXT NOT NULL\n);\nCREATE\
+  \ TABLE enrollments (\n  id INTEGER PRIMARY KEY,\n  student_id INTEGER NOT NULL,\n  amount INTEGER NOT\
+  \ NULL,\n  status TEXT NOT NULL DEFAULT 'pending',\n  created_at TEXT NOT NULL\n);\nINSERT INTO students(name,\
+  \ email) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 20) SELECT 'student-'\
+  \ || i, 'student' || i || '@example.test' FROM n;\nINSERT INTO enrollments(student_id, amount, status,\
+  \ created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 60) SELECT (i %\
+  \ 20) + 1, (i * 37) % 1000, CASE i % 3 WHEN 0 THEN 'pending' WHEN 1 THEN 'active' ELSE 'dropped' END,\
+  \ datetime('2024-01-01', '+' || i || ' minutes') FROM n;\nATTACH DATABASE ':memory:' AS backup;\nCREATE\
+  \ TABLE backup.students (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL);\nCREATE TABLE\
+  \ backup.enrollments (id INTEGER PRIMARY KEY, student_id INTEGER NOT NULL, amount INTEGER NOT NULL,\
+  \ status TEXT NOT NULL, created_at TEXT NOT NULL);\nINSERT INTO backup.students SELECT * FROM main.students;\n\
+  INSERT INTO backup.enrollments SELECT * FROM main.enrollments;\n"

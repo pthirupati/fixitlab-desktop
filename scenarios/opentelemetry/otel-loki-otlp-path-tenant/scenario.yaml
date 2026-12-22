@@ -1,0 +1,152 @@
+title: 'Loki Rejects Every Log Batch: 404, then 401'
+slug: otel-loki-otlp-path-tenant
+technology: Opentelemetry
+category: Core Skills
+difficulty: medium
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1200
+max_score: 100
+is_free: true
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Logs stopped reaching Loki after the migration to Loki''s native OTLP endpoint. The Collector
+  log shows the exporter failing; it will show a second, different error as soon as the first one is fixed. Make
+  all four services'' logs arrive for the shop tenant.
+
+
+  ENVIRONMENT: FixitLab''s OpenTelemetry console: a Collector configuration (collector.yaml), the per-service SDK
+  environment (services.yaml) and read-only backends (traces, metrics, logs) fed by a deterministic synthetic workload
+  of 60 shop requests.
+
+
+  SYMPTOM: No logs reach Loki after the migration to its native OTLP endpoint.
+
+
+  OBJECTIVE: A two-stage exporter failure: the OTLP HTTP path (404) and then the multi-tenant header (401).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated
+  against the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry
+  is a deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are
+  not byte-identical. Only the components and options the model knows are reproduced (see `otelcol components`);
+  other valid contrib components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all). Timing is scripted: SDK batch
+  delays, batch/tail-sampling waits and the memory spike are deterministic numbers, not measured; retry queues,
+  exporter back-pressure and real memory use are not modelled. Tempo, Prometheus and Loki are models: the viewers
+  and the curl-able APIs (search, query, query_range) return their documented JSON shapes for those endpoints only;
+  Jaeger and Zipkin UIs are not modelled and the trace viewer is this console''s own. The SDK side is the OTEL_*
+  environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides, auto-instrumentation specifics
+  and declarative file configuration are only modelled where a lab needs them (propagators, samplers, protocol/endpoint,
+  semantic-convention opt-in, temporality, metric views). The Loki backend is a model: it checks the request path,
+  the X-Scope-OrgID header and the signal type, nothing else.'
+objectives:
+- Read the exporter error
+- Fix the OTLP path
+- Add the tenant header
+- Verify logs of all services
+initial_state: No logs reach Loki after the migration to its native OTLP endpoint.
+hints:
+- order: 1
+  cost: 0
+  content: '`kubectl logs deploy/otel-collector` shows the exporter failure with the URL it called.'
+- order: 2
+  cost: 10
+  content: 'The otlphttp exporter appends /v1/logs to its endpoint: the base endpoint must include where Loki serves
+    OTLP.'
+- order: 3
+  cost: 25
+  content: environment.txt says Loki serves OTLP under /otlp; after that fix the error changes to an authentication
+    one.
+- order: 4
+  cost: 40
+  content: 'A multi-tenant Loki wants the tenant in the X-Scope-OrgID header, set under headers: of the exporter.'
+- order: 5
+  cost: 60
+  content: 'Set endpoint http://loki:3100/otlp and headers X-Scope-OrgID: shop on the otlphttp/loki exporter. The
+    file to edit is collector.yaml.'
+estimated_minutes: 20
+xp_reward: 130
+summary: 'A two-stage exporter failure: the OTLP HTTP path (404) and then the multi-tenant header (401).'
+tags:
+- fix
+- hands-on
+- opentelemetry
+- collector
+- observability
+- loki
+- exporters
+- otlphttp
+what_you_will_learn:
+- otlphttp endpoint and /v1/<signal>
+- Multi-tenant headers
+- Staged failures
+consoles:
+- otel
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: url
+    command: '# task:url'
+    next_on: task_check
+    title: Loki no longer answers 404 to the exporter
+    instruction: The otlphttp exporter appends /v1/logs to its endpoint; environment.txt says where Loki serves
+      OTLP. Press Check this task when you are done; the check reads the live state of the environment.
+    expected_output: Loki no longer answers 404 to the exporter
+  - step: 2
+    task: tenant
+    command: '# task:tenant'
+    next_on: task_check
+    title: Loki accepts the write (tenant header)
+    instruction: A multi-tenant Loki reads the tenant from the X-Scope-OrgID header; `headers:` is an exporter setting.
+      Press Check this task when you are done; the check reads the live state of the environment.
+    expected_output: Loki accepts the write (tenant header)
+  - step: 3
+    task: logs
+    command: '# task:logs'
+    next_on: task_check
+    title: Logs of all four services and every payment ERROR line are stored
+    instruction: Check `backend logs --severity ERROR` and `backend summary`. Press Check this task when you are
+      done; the check reads the live state of the environment.
+    expected_output: Logs of all four services and every payment ERROR line are stored
+tasks:
+- id: task_1
+  title: 'Loki Rejects Every Log Batch: 404, then 401'
+  description: 'A two-stage exporter failure: the OTLP HTTP path (404) and then the multi-tenant header (401).'
+  background: No logs reach Loki after the migration to its native OTLP endpoint.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The exporter still gets 404/401/403, or logs of a service are missing.
+solution:
+  summary: 'otlphttp/loki: endpoint http://loki:3100/otlp and headers: {X-Scope-OrgID: shop}; apply collector.yaml.'
+  files_changed: []
+  commands_run:
+  - 'otlphttp/loki: endpoint http://loki:3100/otlp and headers: {X-Scope-OrgID: shop}; apply collector.yaml.'
+  reference_docs: opentelemetry-collector
+limitations:
+- 'This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated against
+  the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry is a
+  deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are not byte-identical.'
+- Only the components and options the model knows are reproduced (see `otelcol components`); other valid contrib
+  components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all).
+- 'Timing is scripted: SDK batch delays, batch/tail-sampling waits and the memory spike are deterministic numbers,
+  not measured; retry queues, exporter back-pressure and real memory use are not modelled.'
+- 'Tempo, Prometheus and Loki are models: the viewers and the curl-able APIs (search, query, query_range) return
+  their documented JSON shapes for those endpoints only; Jaeger and Zipkin UIs are not modelled and the trace viewer
+  is this console''s own.'
+- 'The SDK side is the OTEL_* environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides,
+  auto-instrumentation specifics and declarative file configuration are only modelled where a lab needs them (propagators,
+  samplers, protocol/endpoint, semantic-convention opt-in, temporality, metric views).'
+- 'The Loki backend is a model: it checks the request path, the X-Scope-OrgID header and the signal type, nothing
+  else.'
+scenario_type: fix

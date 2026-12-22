@@ -1,0 +1,157 @@
+title: 'Image-scan gate: scan what you ship, fail on HIGH/CRITICAL, keep ignores honest'
+slug: dso-image-scan-gate-threshold
+technology: devsecops-supplychain
+category: Fix
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Image-scan gate: scan what you ship, fail on HIGH/CRITICAL, keep ignores honest.
+
+
+  ENVIRONMENT: FixitLab''s DevSecOps workbench: a small repository with a GitHub-Actions-style workflow, scanner
+  configuration and supply-chain policy files in an editor, and a console that runs the pipeline model with deterministic
+  stub scanners. Offline and synthetic: real YAML grammar, real flag semantics, nothing executed for real.
+
+
+  TICKET: Trivy runs, but on a public image instead of the one just built, with severity LOW, exit-code 0 and ignore-unfixed
+  on, and .trivyignore waves two fixable CVEs through. Make the scan a real gate on the built image, clean the ignore
+  file, upgrade the base image to the patched one, and make sure an unfixed CRITICAL is not silently hidden.
+
+
+  OBJECTIVE: Scan the image you ship, fail on HIGH and CRITICAL, keep ignores honest, and do not let ignore-unfixed
+  hide an unfixed CRITICAL.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: The image catalog, CVE ids and fixed/unfixed flags are synthetic; trivy-action''s inputs (image-ref,
+  severity, exit-code, ignore-unfixed, trivyignores) follow the real action''s semantics for this subset. The pipeline,
+  the scanners, the registries and every package or image are a deterministic synthetic model (real YAML grammar,
+  real flag semantics, no network, nothing executed for real); versions, CVE ids and digests are invented for the
+  lab.'
+objectives:
+- Scan the image that was just built
+- Set severity HIGH,CRITICAL and exit-code 1
+- Upgrade the base image instead of ignoring fixable CVEs
+- Keep .trivyignore justified and expiring
+initial_state: Trivy runs, but on a public image instead of the one just built, with severity LOW, exit-code 0 and
+  ignore-unfixed on, and .trivyignore waves two fixable CVEs through. Make the scan a real gate on the built image,
+  clean the ignore file, upgrade the base image to the patched one, and make sure an unfixed CRITICAL is not silently
+  hidden.
+hints:
+- order: 1
+  cost: 0
+  content: 'Run `ci run`: it is green although the base image is vulnerable.'
+- order: 2
+  cost: 10
+  content: The scan targets a public image (python:3.12-slim), has severity LOW and exit-code '0'.
+- order: 3
+  cost: 25
+  content: image-ref must be the tag you built; severity HIGH,CRITICAL; exit-code '1'; the scan must come before
+    docker push.
+- order: 4
+  cost: 40
+  content: 'The base image has a patched tag: registry.acme.test/base/python:3.11.9. Remove the two fixable CVEs
+    from .trivyignore.'
+- order: 5
+  cost: 60
+  content: 'ignore-unfixed: true hides unfixed CRITICAL findings for everyone. Remove it; a genuine exception goes
+    in .trivyignore with `# reason: ... until: YYYY-MM-DD`.'
+estimated_minutes: 25
+xp_reward: 200
+summary: Scan the image you ship, fail on HIGH and CRITICAL, keep ignores honest, and do not let ignore-unfixed
+  hide an unfixed CRITICAL.
+tags:
+- devsecops
+- hands-on
+- supply-chain
+- ci-cd
+- image-scanning
+- trivy
+what_you_will_learn:
+- Scan what you ship
+- Thresholds and exit codes
+- Exception hygiene
+consoles:
+- secops
+dual_terminal: false
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: 'The vulnerable base image fails the build: the built image is scanned, HIGH and CRITICAL …'
+    instruction: 'image-ref: registry.acme.test/shop/api:${{ github.sha }}; severity: HIGH,CRITICAL; exit-code:
+      ''1''; empty or honest .trivyignore. Press Check this task when you are done; the check runs your files against
+      the lab''s hidden cases.'
+    expected_output: 'The vulnerable base image fails the build: the built image is scanned, HIGH and CRITICAL count,
+      exit-code 1, and nothing is pushed'
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Fixable CVEs are fixed by a patched base image, the ignore file only holds justified unfi…
+    instruction: FROM registry.acme.test/base/python:3.11.9; remove CVE-2026-2001/2002 from .trivyignore. Press
+      Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: Fixable CVEs are fixed by a patched base image, the ignore file only holds justified unfixed
+      CVEs with a future expiry, and the pipeline passes
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: A new image with a fixable HIGH, or an unfixed CRITICAL, also fails the gate while a clea…
+    instruction: 'Remove ignore-unfixed: true (it hides unfixed CRITICALs); keep severity HIGH,CRITICAL. Press Check
+      this task when you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: A new image with a fixable HIGH, or an unfixed CRITICAL, also fails the gate while a clean
+      image passes
+tasks:
+- id: task_1
+  title: 'Image-scan gate: scan what you ship, fail on HIGH/CRITICAL, keep ignores honest'
+  description: Scan the image you ship, fail on HIGH and CRITICAL, keep ignores honest, and do not let ignore-unfixed
+    hide an unfixed CRITICAL.
+  background: Trivy runs, but on a public image instead of the one just built, with severity LOW, exit-code 0 and
+    ignore-unfixed on, and .trivyignore waves two fixable CVEs through. Make the scan a real gate on the built image,
+    clean the ignore file, upgrade the base image to the patched one, and make sure an unfixed CRITICAL is not silently
+    hidden.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The built image is not scanned, the threshold is wrong, ignores hide fixable findings, or a new
+      vulnerable image passes.
+solution:
+  summary: 'image-ref: the built tag; severity HIGH,CRITICAL; exit-code ''1''; FROM ...:3.11.9; empty or justified
+    .trivyignore; no ignore-unfixed.'
+  files_changed: []
+  commands_run:
+  - 'image-ref: the built tag; severity HIGH,CRITICAL; exit-code ''1''; FROM ...:3.11.9; empty or justified .trivyignore;
+    no ignore-unfixed.'
+  reference_docs: devsecops-supplychain
+limitations:
+- The image catalog, CVE ids and fixed/unfixed flags are synthetic; trivy-action's inputs (image-ref, severity,
+  exit-code, ignore-unfixed, trivyignores) follow the real action's semantics for this subset.
+- The pipeline, the scanners, the registries and every package or image are a deterministic synthetic model (real
+  YAML grammar, real flag semantics, no network, nothing executed for real); versions, CVE ids and digests are invented
+  for the lab.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []

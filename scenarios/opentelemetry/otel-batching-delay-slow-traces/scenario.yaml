@@ -1,0 +1,154 @@
+title: Traces Show Up in Tempo a Minute and a Half Late
+slug: otel-batching-delay-slow-traces
+technology: Opentelemetry
+category: Core Skills
+difficulty: medium
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1200
+max_score: 100
+is_free: true
+infrastructure_type: docker
+jira_priority: Medium
+description: 'CONTEXT: During incidents the on-call engineer sees traces only after a minute or more, and spans
+  of payment are sometimes not there at all. Two batching settings pile up: one in the Collector and one in a single
+  service. Bring every service under 15 seconds from span end to Tempo without turning batching off.
+
+
+  ENVIRONMENT: FixitLab''s OpenTelemetry console: a Collector configuration (collector.yaml), the per-service SDK
+  environment (services.yaml) and read-only backends (traces, metrics, logs) fed by a deterministic synthetic workload
+  of 60 shop requests.
+
+
+  SYMPTOM: Traces show up in Tempo after more than a minute; payment spans are often missing.
+
+
+  OBJECTIVE: Two batching delays (SDK and Collector) make traces appear late or never: bring every service under
+  the 15 s objective.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated
+  against the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry
+  is a deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are
+  not byte-identical. Only the components and options the model knows are reproduced (see `otelcol components`);
+  other valid contrib components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all). Timing is scripted: SDK batch
+  delays, batch/tail-sampling waits and the memory spike are deterministic numbers, not measured; retry queues,
+  exporter back-pressure and real memory use are not modelled. Tempo, Prometheus and Loki are models: the viewers
+  and the curl-able APIs (search, query, query_range) return their documented JSON shapes for those endpoints only;
+  Jaeger and Zipkin UIs are not modelled and the trace viewer is this console''s own. The SDK side is the OTEL_*
+  environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides, auto-instrumentation specifics
+  and declarative file configuration are only modelled where a lab needs them (propagators, samplers, protocol/endpoint,
+  semantic-convention opt-in, temporality, metric views).'
+objectives:
+- Measure the delay per service
+- Fix the Collector batch processor
+- Fix the SDK batch span processor delay
+- Keep batching on
+initial_state: Traces show up in Tempo after more than a minute; payment spans are often missing.
+hints:
+- order: 1
+  cost: 0
+  content: '`backend traces` right after a request shows nothing for a long time; compare payment with the other
+    services.'
+- order: 2
+  cost: 10
+  content: The batch processor in collector.yaml has a timeout and a send_batch_size.
+- order: 3
+  cost: 25
+  content: payment's Deployment sets OTEL_BSP_SCHEDULE_DELAY, the SDK-side batch span processor interval, to a very
+    large value.
+- order: 4
+  cost: 40
+  content: A timeout of a few seconds is normal; removing the processor altogether is not what is asked.
+- order: 5
+  cost: 60
+  content: Set the batch timeout to about 2s (send_batch_size 8192) in collector.yaml and delete the OTEL_BSP_SCHEDULE_DELAY
+    override of payment.
+estimated_minutes: 20
+xp_reward: 130
+summary: 'Two batching delays (SDK and Collector) make traces appear late or never: bring every service under the
+  15 s objective.'
+tags:
+- fix
+- hands-on
+- opentelemetry
+- collector
+- observability
+- batch
+- latency
+- sdk
+what_you_will_learn:
+- Batch processor timeout and size
+- OTEL_BSP_SCHEDULE_DELAY
+- Telemetry freshness objectives
+consoles:
+- otel
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: collector
+    command: '# task:collector'
+    next_on: task_check
+    title: frontend, checkout and inventory spans appear within 15 s
+    instruction: The batch processor flushes after `timeout` or `send_batch_size` items, whichever comes first.
+      Press Check this task when you are done; the check reads the live state of the environment.
+    expected_output: frontend, checkout and inventory spans appear within 15 s
+  - step: 2
+    task: payment
+    command: '# task:payment'
+    next_on: task_check
+    title: payment spans appear within 15 s
+    instruction: 'payment''s SDK has its own batch span processor schedule: OTEL_BSP_SCHEDULE_DELAY. Press Check
+      this task when you are done; the check reads the live state of the environment.'
+    expected_output: payment spans appear within 15 s
+  - step: 3
+    task: all
+    command: '# task:all'
+    next_on: task_check
+    title: Every service is under 15 s and batching is still on
+    instruction: A batch timeout of a few seconds is normal; zero batching is not the answer. Press Check this task
+      when you are done; the check reads the live state of the environment.
+    expected_output: Every service is under 15 s and batching is still on
+tasks:
+- id: task_1
+  title: Traces Show Up in Tempo a Minute and a Half Late
+  description: 'Two batching delays (SDK and Collector) make traces appear late or never: bring every service under
+    the 15 s objective.'
+  background: Traces show up in Tempo after more than a minute; payment spans are often missing.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A service's spans still take over 15 s, or the batch processor was removed.
+solution:
+  summary: 'In collector.yaml set batch timeout: 2s and send_batch_size: 8192; remove OTEL_BSP_SCHEDULE_DELAY from
+    payment in services.yaml; apply both.'
+  files_changed: []
+  commands_run:
+  - 'In collector.yaml set batch timeout: 2s and send_batch_size: 8192; remove OTEL_BSP_SCHEDULE_DELAY from payment
+    in services.yaml; apply both.'
+  reference_docs: opentelemetry-collector
+limitations:
+- 'This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated against
+  the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry is a
+  deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are not byte-identical.'
+- Only the components and options the model knows are reproduced (see `otelcol components`); other valid contrib
+  components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all).
+- 'Timing is scripted: SDK batch delays, batch/tail-sampling waits and the memory spike are deterministic numbers,
+  not measured; retry queues, exporter back-pressure and real memory use are not modelled.'
+- 'Tempo, Prometheus and Loki are models: the viewers and the curl-able APIs (search, query, query_range) return
+  their documented JSON shapes for those endpoints only; Jaeger and Zipkin UIs are not modelled and the trace viewer
+  is this console''s own.'
+- 'The SDK side is the OTEL_* environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides,
+  auto-instrumentation specifics and declarative file configuration are only modelled where a lab needs them (propagators,
+  samplers, protocol/endpoint, semantic-convention opt-in, temporality, metric views).'
+scenario_type: fix

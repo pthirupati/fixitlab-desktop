@@ -1,0 +1,165 @@
+title: 'etl01 Gets 403 From Cloud Storage: IAM and Access Scopes'
+slug: gcp-vm-sa-storage-access
+technology: gcp
+category: Build
+difficulty: medium
+lab_mode: simulation
+simulation_type: gcp
+infrastructure_type: docker
+time_limit: 1080
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The cloud operations team has raised a ticket: etl01 Gets 403 From Cloud Storage: IAM and
+  Access Scopes.
+
+
+  ENVIRONMENT: FixitLab''s Google Cloud Console and Cloud Shell for project fixitlab-prod-247319: VPC vpc-prod with
+  subnet-us-central1, firewall rules, Compute Engine instance web01 (Debian 12, tag web), persistent disks, Cloud
+  Storage, IAM and Cloud Monitoring. Everything runs locally; no real Google Cloud account is used.
+
+
+  SYMPTOM: gsutil ls gs://fixitlab-customer-exports on etl01 returns 403. The VM runs as etl-sa with only logging
+  and monitoring scopes, and etl-sa has no role on the bucket.
+
+
+  OBJECTIVE: Open the two independent gates that block etl-sa from reading the exports bucket: a bucket-level IAM
+  role and the VM''s access scopes.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live project state and every constraint
+  (least privilege kept, nothing else disturbed, no resource deleted and re-created) must hold. The checklist updates
+  as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of a Google Cloud project, not the real platform: it was never compared with a live
+  project, settings apply instantly, and quotas, billing and propagation delays are not modelled.'
+initial_state: gsutil ls gs://fixitlab-customer-exports on etl01 returns 403. The VM runs as etl-sa with only logging
+  and monitoring scopes, and etl-sa has no role on the bucket.
+objectives:
+- Reproduce the failure and read the message
+- Grant etl-sa roles/storage.objectViewer on the bucket only
+- Stop etl01, add a Cloud Storage scope, start it again
+- Verify the listing from the VM
+hints:
+- order: 1
+  cost: 0
+  content: Run the command over SSH first and read which gate it complains about.
+- order: 2
+  cost: 10
+  content: 'Two things must both allow the call: the service account''s IAM permissions and the VM''s access scopes.'
+- order: 3
+  cost: 25
+  content: Grant the role on the bucket's Permissions tab, not on the project, and never storage.admin.
+- order: 4
+  cost: 40
+  content: 'Scopes can only be edited while the VM is stopped: stop, change the scopes, start.'
+- order: 5
+  cost: 60
+  content: gcloud compute instances set-service-account etl01 --scopes=devstorage.read_only (after stopping), then
+    gsutil ls again.
+summary: 'Open the two independent gates that block etl-sa from reading the exports bucket: a bucket-level IAM role
+  and the VM''s access scopes.'
+estimated_minutes: 18
+xp_reward: 160
+prerequisites:
+- Basic Google Cloud console and gcloud familiarity
+tags:
+- fix
+- hands-on
+- gcp
+- google-cloud
+- iam
+- service-account
+- scopes
+- storage
+linked_tutorial: gcp-cloud-zero-hero
+what_you_will_learn:
+- IAM and access scopes both gate a VM's API calls
+- Granting a role on a resource instead of the project
+- Editing scopes of a stopped VM
+environment:
+  nodes:
+  - role: primary
+    os: Debian GNU/Linux 12
+    hostname: web01
+    ip: 10.128.0.4
+    specs: e2-medium (2 vCPU / 4 GiB)
+  pre_installed:
+  - gcp-console
+  credentials:
+  - user: admin@fixitlab.io
+    password: lab123
+tasks:
+- id: task_1
+  title: 'etl01 Gets 403 From Cloud Storage: IAM and Access Scopes'
+  description: 'Open the two independent gates that block etl-sa from reading the exports bucket: a bucket-level
+    IAM role and the VM''s access scopes.'
+  background: gsutil ls gs://fixitlab-customer-exports on etl01 returns 403. The VM runs as etl-sa with only logging
+    and monitoring scopes, and etl-sa has no role on the bucket.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: etl-sa still lacks a bucket role or etl01 lacks a storage scope, a project-level role was used,
+      or the listing was not re-run on the running VM.
+solution:
+  summary: gcloud storage buckets add-iam-policy-binding gs://fixitlab-customer-exports --member=serviceAccount:etl-sa@fixitlab-prod-247319.iam.gserviceaccount.com
+    --role=roles/storage.objectViewer; stop etl01; gcloud compute instances set-service-account etl01 --scopes=devstorage.read_only;
+    start etl01; gsutil ls.
+  files_changed: []
+  commands_run:
+  - gcloud storage buckets add-iam-policy-binding gs://fixitlab-customer-exports --member=serviceAccount:etl-sa@fixitlab-prod-247319.iam.gserviceaccount.com
+    --role=roles/storage.objectViewer; stop etl01; gcloud compute instances set-service-account etl01 --scopes=devstorage.read_only;
+    start etl01; gsutil ls.
+  reference_docs: gcp-fundamentals
+consoles:
+- gcp
+- terminal
+lab_servers:
+- id: web01
+  role: primary
+  hostname: web01
+  persona: gcp
+  appears_in:
+  - gcp
+  - terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: reproduce
+    command: '# task:reproduce'
+    next_on: task_check
+    title: SSH to etl01 and run gsutil ls gs://fixitlab-customer-exports
+    instruction: 'VM instances > SSH, command: gsutil ls gs://fixitlab-customer-exports. Note which message you
+      get. Press Check this task when you are done; the check reads the live project state.'
+    expected_output: SSH to etl01 and run gsutil ls gs://fixitlab-customer-exports
+  - step: 2
+    task: iam
+    command: '# task:iam'
+    next_on: task_check
+    title: Grant etl-sa roles/storage.objectViewer on that bucket only
+    instruction: Cloud Storage > bucket > Permissions > Grant access (gcloud storage buckets add-iam-policy-binding).
+      Press Check this task when you are done; the check reads the live project state.
+    expected_output: Grant etl-sa roles/storage.objectViewer on that bucket only
+  - step: 3
+    task: scopes
+    command: '# task:scopes'
+    next_on: task_check
+    title: Give etl01 an access scope that includes Cloud Storage (stop it first)
+    instruction: Stop the VM, edit access scopes (gcloud compute instances set-service-account etl01 --scopes=devstorage.read_only),
+      then start it. Press Check this task when you are done; the check reads the live project state.
+    expected_output: Give etl01 an access scope that includes Cloud Storage (stop it first)
+  - step: 4
+    task: verify
+    command: '# task:verify'
+    next_on: task_check
+    title: gsutil ls on the bucket works from etl01
+    instruction: Run the same command again on the running VM. Press Check this task when you are done; the check
+      reads the live project state.
+    expected_output: gsutil ls on the bucket works from etl01
+limitations:
+- 'A training model of a Google Cloud project, not the real platform: it was never compared with a live project,
+  settings apply instantly, and quotas, billing and propagation delays are not modelled.'

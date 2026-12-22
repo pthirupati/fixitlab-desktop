@@ -1,0 +1,156 @@
+title: 'vLLM Pod Restarts Forever: Probes Kill It While It Loads the Model'
+slug: inf-k8s-startup-probe
+technology: ai-infra
+category: Fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+time_limit: 1500
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: vLLM Pod Restarts Forever: Probes Kill It While It
+  Loads the Model.
+
+
+  ENVIRONMENT: A GPU inference server you reach through the lab terminal (typed commands) and a Files tab for its
+  configuration files: vLLM or Triton under systemd or Kubernetes, model weights under /models, NVIDIA H100 80GB
+  cards. A live checklist shows each task as the service reaches that state.
+
+
+  SYMPTOM: vllm-70b in namespace llm never becomes Ready; the container restarts about every minute. The engine
+  itself is healthy when left alone.
+
+
+  OBJECTIVE: Make the pod''s probes fit the model''s load time without removing health checking.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live state of the node and every constraint
+  (production workloads untouched, existing settings kept, nothing hidden) must hold. The checklist updates as you
+  work and each task can be checked on its own; nothing is checked by a marker file, and one-command shortcuts that
+  skip the diagnosis fail a constraint.
+
+
+  LIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure
+  is computed by a small deterministic model from the node state, never measured; do not use these numbers to size
+  or tune real hardware. Load time = weights / 1.2 GiB/s + 35 s + 20 s for CUDA graphs: a lab constant, not a measurement;
+  kubelet probe restarts are computed, not timed. One node, one deployment; HTTP probes are evaluated against the
+  modelled engine start.'
+initial_state: vllm-70b in namespace llm never becomes Ready; the container restarts about every minute. The engine
+  itself is healthy when left alone.
+objectives:
+- Read the pod's events and logs
+- Give the pod a probe window longer than the model load
+- Apply it and confirm the pod is Running and Ready without restarts
+hints:
+- order: 1
+  cost: 0
+  content: kubectl describe pod shows 'Liveness probe failed' followed by 'will be restarted'. The logs show the
+    engine still loading.
+- order: 2
+  cost: 10
+  content: 'A liveness probe starts counting after initialDelaySeconds and gives up after failureThreshold failures:
+    that window is shorter than the load.'
+- order: 3
+  cost: 25
+  content: The log reports the weights being loaded; the load takes roughly a minute and a half here. The window
+    must exceed it with margin.
+- order: 4
+  cost: 40
+  content: A startupProbe holds the other probes off until the container has started once, and its window can be
+    generous without slowing later failure detection.
+- order: 5
+  cost: 60
+  content: Add a startupProbe (periodSeconds 10, failureThreshold 30) or raise the liveness initialDelaySeconds;
+    kubectl apply the file and watch the pod.
+summary: Make the pod's probes fit the model's load time without removing health checking.
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- ai-infra
+- inference
+- llm
+- kubernetes
+- probes
+- vllm
+what_you_will_learn:
+- Startup, liveness and readiness probes
+- Computing a probe window from load time
+- Why liveness must not be removed
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'vLLM Pod Restarts Forever: Probes Kill It While It Loads the Model'
+  description: Make the pod's probes fit the model's load time without removing health checking.
+  background: vllm-70b in namespace llm never becomes Ready; the container restarts about every minute. The engine
+    itself is healthy when left alone.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The probe window is shorter than the load time, the liveness probe was removed, or the pod is
+      not Ready.
+solution:
+  summary: Edit /srv/k8s/vllm-70b.yaml to add a startupProbe (or lengthen the liveness delay); kubectl apply -f
+    it.
+  files_changed: []
+  commands_run:
+  - Edit /srv/k8s/vllm-70b.yaml to add a startupProbe (or lengthen the liveness delay); kubectl apply -f it.
+  reference_docs: gpu-fundamentals
+consoles:
+- gpu
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Read the pod's events and logs
+    instruction: kubectl -n llm describe pod <pod>; kubectl -n llm logs <pod>. Press Check this task when you are
+      done; the check reads the live state of the node.
+    expected_output: Read the pod's events and logs
+  - step: 2
+    task: probes
+    command: '# task:probes'
+    next_on: task_check
+    title: Give the pod a probe window longer than the model load
+    instruction: 'Edit /srv/k8s/vllm-70b.yaml: a startupProbe (failureThreshold x periodSeconds) or a longer liveness
+      initialDelaySeconds. Press Check this task when you are done; the check reads the live state of the node.'
+    expected_output: Give the pod a probe window longer than the model load
+  - step: 3
+    task: ready
+    command: '# task:ready'
+    next_on: task_check
+    title: Apply it and confirm the pod is Running and Ready with no restarts
+    instruction: kubectl apply -f /srv/k8s/vllm-70b.yaml; kubectl -n llm get pods. Press Check this task when you
+      are done; the check reads the live state of the node.
+    expected_output: Apply it and confirm the pod is Running and Ready with no restarts
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- 'Load time = weights / 1.2 GiB/s + 35 s + 20 s for CUDA graphs: a lab constant, not a measurement; kubelet probe
+  restarts are computed, not timed.'
+- One node, one deployment; HTTP probes are evaluated against the modelled engine start.

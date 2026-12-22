@@ -1,0 +1,531 @@
+title: 'Data leakage: the metric that is too good to be true'
+slug: ml-train-val-split
+technology: ai-ml
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 2100
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: Data leakage: the metric that is too good to be true. A team that ships ML and LLM features
+  has raised a ticket and the engineer on call (you) fixes it in the Python editor.
+
+
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs
+  (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD
+  marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part
+  changes nothing.
+
+
+  SYMPTOM / STARTING STATE: The churn model reports 0.99 validation accuracy and ~0.55 in production.
+
+
+  OBJECTIVE: Churn data has 6 monthly snapshots per customer. The pipeline splits by ROW and fits the scaler on
+  ALL rows, so a memorising model sees every test customer during training.
+
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt
+  in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
+
+
+  VERIFY: Check Solution runs every visible and hidden test against what your code or prompt actually produces.
+  Any correct solution passes; the grader checks outputs, not wording.
+
+
+  LIMITATIONS: The data is synthetic and the model is a 1-nearest-neighbour stub, so the numbers show the mechanism,
+  not a real churn benchmark. There is no time-based split here; a real churn model usually also needs one.
+
+  '
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: The churn model reports 0.99 validation accuracy and ~0.55 in production. solution.py is runnable;
+  the tests fail until you fix it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT — Compare the two numbers Run prints. A memorising model (1-NN) cannot score 0.99 on customers
+    it has never seen, so the 0.99 means it HAS seen them.
+- order: 2
+  cost: 10
+  content: APPROACH — Ask what a 'row' is here. Six rows belong to one customer and are near-copies. A random row
+    split puts siblings on both sides, which is leakage by identity.
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — Two separate leaks: (1) the unit of the split must be the customer, not the row; (2) the
+    scaler''s mean/std were computed from rows that end up in the test set.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — Order matters: split first, then fit_scaler on the TRAIN rows, then apply_scaler to train
+    and test with those same statistics.'
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION — Shuffle sorted(customer ids) with LCG(seed), take round(n * test_fraction) as test, filter
+    rows by membership, scale with train stats. leak_check is a set intersection of customer_id values.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: "Churn data has 6 monthly snapshots per customer. The pipeline splits by ROW and fits the scaler\
+    \ on ALL rows, so a memorising model sees every test customer during training.\nFix solution.py:\n  prepare(rows,\
+    \ test_fraction=0.25, seed=7): split BY CUSTOMER (all of a customer's rows on one side). Test customers = round(n_customers\
+    \ * test_fraction), chosen by shuffling the sorted customer ids with LCG(seed). Fit the scaler on the TRAIN\
+    \ rows only and apply it to both sides. Return train_rows, test_rows, train_X, train_y, test_X, test_y, scaler.\
+    \ Do not mutate `rows`.\n  leak_check(train_rows, test_rows): sorted customer_ids that appear in both.\nClick\
+    \ Run to see the 1-NN accuracy of your pipeline next to the original leaky one, then Check Solution.\nClick\
+    \ Run to try it, then Check Solution to grade.\n"
+  files:
+  - path: solution.py
+    content: "\"\"\"Churn model: validation accuracy is 0.99 but production accuracy is ~0.55. Find the leak.\n\n\
+      Edit the functions in this section. Run prints the numbers the grader cares about.\n\"\"\"\n\nFEATURES = [\"\
+      usage\", \"tenure_months\", \"tickets\"]\n\n\ndef fit_scaler(rows):\n    \"\"\"Return (means, stds) per feature,\
+      \ population std (divide by n). A constant column gets std 1.0.\"\"\"\n    cols = list(zip(*[[r[f] for f in\
+      \ FEATURES] for r in rows]))\n    means = [sum(c) / len(c) for c in cols]\n    stds = [(sum((v - m) ** 2 for\
+      \ v in c) / len(c)) ** 0.5 or 1.0 for c, m in zip(cols, means)]\n    return means, stds\n\n\ndef apply_scaler(rows,\
+      \ scaler):\n    means, stds = scaler\n    return [[(r[f] - m) / s for f, m, s in zip(FEATURES, means, stds)]\
+      \ for r in rows]\n\n\ndef leak_check(train_rows, test_rows):\n    \"\"\"Return the sorted customer_ids present\
+      \ in BOTH train_rows and test_rows.\"\"\"\n    return []\n\n\ndef prepare(rows, test_fraction=0.25, seed=7):\n\
+      \    \"\"\"Split `rows` into train/test and standardise the features.\n\n    Must return a dict with: train_rows,\
+      \ test_rows, train_X, train_y, test_X, test_y, scaler.\n    \"\"\"\n    scaler = fit_scaler(rows)\n    order\
+      \ = list(range(len(rows)))\n    g = LCG(seed)\n    order = g.shuffle(order)\n    cut = int(len(rows) * (1\
+      \ - test_fraction))\n    train_rows = [rows[i] for i in order[:cut]]\n    test_rows = [rows[i] for i in order[cut:]]\n\
+      \    return {\"train_rows\": train_rows, \"test_rows\": test_rows,\n            \"train_X\": apply_scaler(train_rows,\
+      \ scaler), \"train_y\": [r[\"churned\"] for r in train_rows],\n            \"test_X\": apply_scaler(test_rows,\
+      \ scaler), \"test_y\": [r[\"churned\"] for r in test_rows],\n            \"scaler\": scaler}\n\n\n# ==========================================================================\n\
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)\n# ==========================================================================\n\
+      class LCG:\n    \"\"\"Tiny deterministic generator (same numbers on every machine; no `random` module state).\"\
+      \"\"\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def rand(self):\n\
+      \        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def\
+      \ shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n   \
+      \         j = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return\
+      \ items\n\nFEATURES = [\"usage\", \"tenure_months\", \"tickets\"]\n\n\ndef make_rows():\n    \"\"\"60 customers\
+      \ x 6 monthly snapshots. A customer's snapshots are near-copies of each other, and churn is a noisy\n    function\
+      \ of usage: the only way to score ~99% is to have SEEN the same customer in training.\"\"\"\n    g = LCG(11)\n\
+      \    rows = []\n    for cid in range(1, 61):\n        usage, tenure, tickets = g.rand(), 1 + int(g.rand()\
+      \ * 60), int(g.rand() * 10)\n        churn = 1 if usage > 0.5 else 0\n        if g.rand() < 0.30:\n      \
+      \      churn = 1 - churn\n        for month in range(6):\n            rows.append({\"customer_id\": cid, \"\
+      month\": month,\n                         \"usage\": round(usage + (g.rand() - 0.5) * 0.02, 4),\n        \
+      \                 \"tenure_months\": tenure + month,\n                         \"tickets\": tickets + (1 if\
+      \ g.rand() < 0.1 else 0),\n                         \"churned\": churn})\n    return g.shuffle(rows)\n\n\n\
+      def knn1_accuracy(train_X, train_y, test_X, test_y):\n    \"\"\"1-nearest-neighbour: a model that memorises.\
+      \ Its score on a test set is a leakage detector.\"\"\"\n    hits = 0\n    for x, y in zip(test_X, test_y):\n\
+      \        best, label = None, None\n        for tx, ty in zip(train_X, train_y):\n            d = sum((a -\
+      \ b) ** 2 for a, b in zip(x, tx))\n            if best is None or d < best:\n                best, label =\
+      \ d, ty\n        hits += (label == y)\n    return hits / len(test_y)\n\n\ndef leaky_accuracy(rows):\n    \"\
+      \"\"What the broken pipeline reports: scale on everything, split by ROW.\"\"\"\n    cols = list(zip(*[[r[f]\
+      \ for f in FEATURES] for r in rows]))\n    mu = [sum(c) / len(c) for c in cols]\n    sd = [(sum((v - m) **\
+      \ 2 for v in c) / len(c)) ** 0.5 or 1.0 for c, m in zip(cols, mu)]\n    X = [[(r[f] - m) / s for f, m, s in\
+      \ zip(FEATURES, mu, sd)] for r in rows]\n    y = [r[\"churned\"] for r in rows]\n    cut = int(len(rows) *\
+      \ 0.75)\n    return knn1_accuracy(X[:cut], y[:cut], X[cut:], y[cut:])\n\n\nif __name__ == \"__main__\":\n\
+      \    rows = make_rows()\n    out = prepare(rows)\n    shared = leak_check(out[\"train_rows\"], out[\"test_rows\"\
+      ])\n    print(\"customers on both sides of the split:\", len(shared))\n    acc = knn1_accuracy(out[\"train_X\"\
+      ], out[\"train_y\"], out[\"test_X\"], out[\"test_y\"])\n    print(\"1-NN accuracy with YOUR prepare():   \
+      \  %.2f\" % acc)\n    print(\"1-NN accuracy of the original pipeline: %.2f  <- too good to be true\" % leaky_accuracy(rows))\n"
+    readonly: false
+  visible_tests:
+  - name: no customer is on both sides of the split
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nFEATURES
+      = ["usage", "tenure_months", "tickets"]\n\n\ndef make_rows():\n    """60 customers x 6 monthly snapshots.
+      A customer\''s snapshots are near-copies of each other, and churn is a noisy\n    function of usage: the only
+      way to score ~99% is to have SEEN the same customer in training."""\n    g = LCG(11)\n    rows = []\n    for
+      cid in range(1, 61):\n        usage, tenure, tickets = g.rand(), 1 + int(g.rand() * 60), int(g.rand() * 10)\n        churn
+      = 1 if usage > 0.5 else 0\n        if g.rand() < 0.30:\n            churn = 1 - churn\n        for month in
+      range(6):\n            rows.append({"customer_id": cid, "month": month,\n                         "usage":
+      round(usage + (g.rand() - 0.5) * 0.02, 4),\n                         "tenure_months": tenure + month,\n                         "tickets":
+      tickets + (1 if g.rand() < 0.1 else 0),\n                         "churned": churn})\n    return g.shuffle(rows)\n\n\ndef
+      knn1_accuracy(train_X, train_y, test_X, test_y):\n    """1-nearest-neighbour: a model that memorises. Its
+      score on a test set is a leakage detector."""\n    hits = 0\n    for x, y in zip(test_X, test_y):\n        best,
+      label = None, None\n        for tx, ty in zip(train_X, train_y):\n            d = sum((a - b) ** 2 for a,
+      b in zip(x, tx))\n            if best is None or d < best:\n                best, label = d, ty\n        hits
+      += (label == y)\n    return hits / len(test_y)\n\n\ndef leaky_accuracy(rows):\n    """What the broken pipeline
+      reports: scale on everything, split by ROW."""\n    cols = list(zip(*[[r[f] for f in FEATURES] for r in rows]))\n    mu
+      = [sum(c) / len(c) for c in cols]\n    sd = [(sum((v - m) ** 2 for v in c) / len(c)) ** 0.5 or 1.0 for c,
+      m in zip(cols, mu)]\n    X = [[(r[f] - m) / s for f, m, s in zip(FEATURES, mu, sd)] for r in rows]\n    y
+      = [r["churned"] for r in rows]\n    cut = int(len(rows) * 0.75)\n    return knn1_accuracy(X[:cut], y[:cut],
+      X[cut:], y[cut:])\n'', W.__dict__)
+
+      out = prepare(W.make_rows())
+
+      both = {r["customer_id"] for r in out["train_rows"]} & {r["customer_id"] for r in out["test_rows"]}
+
+      assert not both, "customers on both sides: %s" % sorted(both)[:5]
+
+      '
+  - name: leak_check reports the shared customers
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nFEATURES
+      = ["usage", "tenure_months", "tickets"]\n\n\ndef make_rows():\n    """60 customers x 6 monthly snapshots.
+      A customer\''s snapshots are near-copies of each other, and churn is a noisy\n    function of usage: the only
+      way to score ~99% is to have SEEN the same customer in training."""\n    g = LCG(11)\n    rows = []\n    for
+      cid in range(1, 61):\n        usage, tenure, tickets = g.rand(), 1 + int(g.rand() * 60), int(g.rand() * 10)\n        churn
+      = 1 if usage > 0.5 else 0\n        if g.rand() < 0.30:\n            churn = 1 - churn\n        for month in
+      range(6):\n            rows.append({"customer_id": cid, "month": month,\n                         "usage":
+      round(usage + (g.rand() - 0.5) * 0.02, 4),\n                         "tenure_months": tenure + month,\n                         "tickets":
+      tickets + (1 if g.rand() < 0.1 else 0),\n                         "churned": churn})\n    return g.shuffle(rows)\n\n\ndef
+      knn1_accuracy(train_X, train_y, test_X, test_y):\n    """1-nearest-neighbour: a model that memorises. Its
+      score on a test set is a leakage detector."""\n    hits = 0\n    for x, y in zip(test_X, test_y):\n        best,
+      label = None, None\n        for tx, ty in zip(train_X, train_y):\n            d = sum((a - b) ** 2 for a,
+      b in zip(x, tx))\n            if best is None or d < best:\n                best, label = d, ty\n        hits
+      += (label == y)\n    return hits / len(test_y)\n\n\ndef leaky_accuracy(rows):\n    """What the broken pipeline
+      reports: scale on everything, split by ROW."""\n    cols = list(zip(*[[r[f] for f in FEATURES] for r in rows]))\n    mu
+      = [sum(c) / len(c) for c in cols]\n    sd = [(sum((v - m) ** 2 for v in c) / len(c)) ** 0.5 or 1.0 for c,
+      m in zip(cols, mu)]\n    X = [[(r[f] - m) / s for f, m, s in zip(FEATURES, mu, sd)] for r in rows]\n    y
+      = [r["churned"] for r in rows]\n    cut = int(len(rows) * 0.75)\n    return knn1_accuracy(X[:cut], y[:cut],
+      X[cut:], y[cut:])\n'', W.__dict__)
+
+      a = [{"customer_id": 4}, {"customer_id": 9}, {"customer_id": 2}]
+
+      b = [{"customer_id": 9}, {"customer_id": 3}, {"customer_id": 2}]
+
+      assert leak_check(a, b) == [2, 9], leak_check(a, b)
+
+      '
+  hidden_tests:
+  - name: every row lands in exactly one side
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nFEATURES
+      = ["usage", "tenure_months", "tickets"]\n\n\ndef make_rows():\n    """60 customers x 6 monthly snapshots.
+      A customer\''s snapshots are near-copies of each other, and churn is a noisy\n    function of usage: the only
+      way to score ~99% is to have SEEN the same customer in training."""\n    g = LCG(11)\n    rows = []\n    for
+      cid in range(1, 61):\n        usage, tenure, tickets = g.rand(), 1 + int(g.rand() * 60), int(g.rand() * 10)\n        churn
+      = 1 if usage > 0.5 else 0\n        if g.rand() < 0.30:\n            churn = 1 - churn\n        for month in
+      range(6):\n            rows.append({"customer_id": cid, "month": month,\n                         "usage":
+      round(usage + (g.rand() - 0.5) * 0.02, 4),\n                         "tenure_months": tenure + month,\n                         "tickets":
+      tickets + (1 if g.rand() < 0.1 else 0),\n                         "churned": churn})\n    return g.shuffle(rows)\n\n\ndef
+      knn1_accuracy(train_X, train_y, test_X, test_y):\n    """1-nearest-neighbour: a model that memorises. Its
+      score on a test set is a leakage detector."""\n    hits = 0\n    for x, y in zip(test_X, test_y):\n        best,
+      label = None, None\n        for tx, ty in zip(train_X, train_y):\n            d = sum((a - b) ** 2 for a,
+      b in zip(x, tx))\n            if best is None or d < best:\n                best, label = d, ty\n        hits
+      += (label == y)\n    return hits / len(test_y)\n\n\ndef leaky_accuracy(rows):\n    """What the broken pipeline
+      reports: scale on everything, split by ROW."""\n    cols = list(zip(*[[r[f] for f in FEATURES] for r in rows]))\n    mu
+      = [sum(c) / len(c) for c in cols]\n    sd = [(sum((v - m) ** 2 for v in c) / len(c)) ** 0.5 or 1.0 for c,
+      m in zip(cols, mu)]\n    X = [[(r[f] - m) / s for f, m, s in zip(FEATURES, mu, sd)] for r in rows]\n    y
+      = [r["churned"] for r in rows]\n    cut = int(len(rows) * 0.75)\n    return knn1_accuracy(X[:cut], y[:cut],
+      X[cut:], y[cut:])\n\n'', W.__dict__)
+
+      rows = W.make_rows()
+
+      out = prepare(rows)
+
+      assert len(out["train_rows"]) + len(out["test_rows"]) == len(rows)
+
+      assert len(out["train_X"]) == len(out["train_y"]) == len(out["train_rows"])
+
+      assert len(out["test_X"]) == len(out["test_y"]) == len(out["test_rows"])
+
+      keys = [(r["customer_id"], r["month"]) for r in out["train_rows"] + out["test_rows"]]
+
+      assert len(set(keys)) == len(rows), "rows duplicated or dropped"
+
+      '
+  - name: the scaler is fitted on the train rows only
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('class LCG:\\n    \"\"\"Tiny deterministic\
+      \ generator (same numbers on every machine; no `random` module state).\"\"\"\\n    def __init__(self, seed):\\\
+      n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\\n    def rand(self):\\n        self.s = (1103515245\
+      \ * self.s + 12345) & 0x7FFFFFFF\\n        return self.s / 2147483648.0\\n    def shuffle(self, items):\\\
+      n        items = list(items)\\n        for i in range(len(items) - 1, 0, -1):\\n            j = int(self.rand()\
+      \ * (i + 1))\\n            items[i], items[j] = items[j], items[i]\\n        return items\\n\\nFEATURES =\
+      \ [\"usage\", \"tenure_months\", \"tickets\"]\\n\\n\\ndef make_rows():\\n    \"\"\"60 customers x 6 monthly\
+      \ snapshots. A customer\\'s snapshots are near-copies of each other, and churn is a noisy\\n    function of\
+      \ usage: the only way to score ~99% is to have SEEN the same customer in training.\"\"\"\\n    g = LCG(11)\\\
+      n    rows = []\\n    for cid in range(1, 61):\\n        usage, tenure, tickets = g.rand(), 1 + int(g.rand()\
+      \ * 60), int(g.rand() * 10)\\n        churn = 1 if usage > 0.5 else 0\\n        if g.rand() < 0.30:\\n   \
+      \         churn = 1 - churn\\n        for month in range(6):\\n            rows.append({\"customer_id\": cid,\
+      \ \"month\": month,\\n                         \"usage\": round(usage + (g.rand() - 0.5) * 0.02, 4),\\n  \
+      \                       \"tenure_months\": tenure + month,\\n                         \"tickets\": tickets\
+      \ + (1 if g.rand() < 0.1 else 0),\\n                         \"churned\": churn})\\n    return g.shuffle(rows)\\\
+      n\\n\\ndef knn1_accuracy(train_X, train_y, test_X, test_y):\\n    \"\"\"1-nearest-neighbour: a model that\
+      \ memorises. Its score on a test set is a leakage detector.\"\"\"\\n    hits = 0\\n    for x, y in zip(test_X,\
+      \ test_y):\\n        best, label = None, None\\n        for tx, ty in zip(train_X, train_y):\\n          \
+      \  d = sum((a - b) ** 2 for a, b in zip(x, tx))\\n            if best is None or d < best:\\n            \
+      \    best, label = d, ty\\n        hits += (label == y)\\n    return hits / len(test_y)\\n\\n\\ndef leaky_accuracy(rows):\\\
+      n    \"\"\"What the broken pipeline reports: scale on everything, split by ROW.\"\"\"\\n    cols = list(zip(*[[r[f]\
+      \ for f in FEATURES] for r in rows]))\\n    mu = [sum(c) / len(c) for c in cols]\\n    sd = [(sum((v - m)\
+      \ ** 2 for v in c) / len(c)) ** 0.5 or 1.0 for c, m in zip(cols, mu)]\\n    X = [[(r[f] - m) / s for f, m,\
+      \ s in zip(FEATURES, mu, sd)] for r in rows]\\n    y = [r[\"churned\"] for r in rows]\\n    cut = int(len(rows)\
+      \ * 0.75)\\n    return knn1_accuracy(X[:cut], y[:cut], X[cut:], y[cut:])\\n\\n', W.__dict__)\nout = prepare(W.make_rows())\n\
+      cols = list(zip(*out[\"train_X\"]))\nfor c in cols:\n    m = sum(c) / len(c)\n    s = (sum((v - m) ** 2 for\
+      \ v in c) / len(c)) ** 0.5\n    assert abs(m) < 1e-9 and abs(s - 1) < 1e-9, (\"train columns must be standardised\
+      \ on train stats\", m, s)\ntcols = list(zip(*out[\"test_X\"]))\nassert any(abs(sum(c) / len(c)) > 1e-6 for\
+      \ c in tcols), \"test columns have exactly zero mean: the scaler saw the test set\"\n"
+  - name: test customers = round(n * test_fraction)
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('class LCG:\\n    \"\"\"Tiny deterministic\
+      \ generator (same numbers on every machine; no `random` module state).\"\"\"\\n    def __init__(self, seed):\\\
+      n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\\n    def rand(self):\\n        self.s = (1103515245\
+      \ * self.s + 12345) & 0x7FFFFFFF\\n        return self.s / 2147483648.0\\n    def shuffle(self, items):\\\
+      n        items = list(items)\\n        for i in range(len(items) - 1, 0, -1):\\n            j = int(self.rand()\
+      \ * (i + 1))\\n            items[i], items[j] = items[j], items[i]\\n        return items\\n\\nFEATURES =\
+      \ [\"usage\", \"tenure_months\", \"tickets\"]\\n\\n\\ndef make_rows():\\n    \"\"\"60 customers x 6 monthly\
+      \ snapshots. A customer\\'s snapshots are near-copies of each other, and churn is a noisy\\n    function of\
+      \ usage: the only way to score ~99% is to have SEEN the same customer in training.\"\"\"\\n    g = LCG(11)\\\
+      n    rows = []\\n    for cid in range(1, 61):\\n        usage, tenure, tickets = g.rand(), 1 + int(g.rand()\
+      \ * 60), int(g.rand() * 10)\\n        churn = 1 if usage > 0.5 else 0\\n        if g.rand() < 0.30:\\n   \
+      \         churn = 1 - churn\\n        for month in range(6):\\n            rows.append({\"customer_id\": cid,\
+      \ \"month\": month,\\n                         \"usage\": round(usage + (g.rand() - 0.5) * 0.02, 4),\\n  \
+      \                       \"tenure_months\": tenure + month,\\n                         \"tickets\": tickets\
+      \ + (1 if g.rand() < 0.1 else 0),\\n                         \"churned\": churn})\\n    return g.shuffle(rows)\\\
+      n\\n\\ndef knn1_accuracy(train_X, train_y, test_X, test_y):\\n    \"\"\"1-nearest-neighbour: a model that\
+      \ memorises. Its score on a test set is a leakage detector.\"\"\"\\n    hits = 0\\n    for x, y in zip(test_X,\
+      \ test_y):\\n        best, label = None, None\\n        for tx, ty in zip(train_X, train_y):\\n          \
+      \  d = sum((a - b) ** 2 for a, b in zip(x, tx))\\n            if best is None or d < best:\\n            \
+      \    best, label = d, ty\\n        hits += (label == y)\\n    return hits / len(test_y)\\n\\n\\ndef leaky_accuracy(rows):\\\
+      n    \"\"\"What the broken pipeline reports: scale on everything, split by ROW.\"\"\"\\n    cols = list(zip(*[[r[f]\
+      \ for f in FEATURES] for r in rows]))\\n    mu = [sum(c) / len(c) for c in cols]\\n    sd = [(sum((v - m)\
+      \ ** 2 for v in c) / len(c)) ** 0.5 or 1.0 for c, m in zip(cols, mu)]\\n    X = [[(r[f] - m) / s for f, m,\
+      \ s in zip(FEATURES, mu, sd)] for r in rows]\\n    y = [r[\"churned\"] for r in rows]\\n    cut = int(len(rows)\
+      \ * 0.75)\\n    return knn1_accuracy(X[:cut], y[:cut], X[cut:], y[cut:])\\n\\n', W.__dict__)\nrows = W.make_rows()\n\
+      for frac, want in ((0.25, 15), (0.5, 30), (0.1, 6)):\n    out = prepare(rows, test_fraction=frac)\n    got\
+      \ = len({r[\"customer_id\"] for r in out[\"test_rows\"]})\n    assert got == want, (frac, got, want)\n"
+  - name: the split is deterministic per seed and changes with the seed
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nFEATURES
+      = ["usage", "tenure_months", "tickets"]\n\n\ndef make_rows():\n    """60 customers x 6 monthly snapshots.
+      A customer\''s snapshots are near-copies of each other, and churn is a noisy\n    function of usage: the only
+      way to score ~99% is to have SEEN the same customer in training."""\n    g = LCG(11)\n    rows = []\n    for
+      cid in range(1, 61):\n        usage, tenure, tickets = g.rand(), 1 + int(g.rand() * 60), int(g.rand() * 10)\n        churn
+      = 1 if usage > 0.5 else 0\n        if g.rand() < 0.30:\n            churn = 1 - churn\n        for month in
+      range(6):\n            rows.append({"customer_id": cid, "month": month,\n                         "usage":
+      round(usage + (g.rand() - 0.5) * 0.02, 4),\n                         "tenure_months": tenure + month,\n                         "tickets":
+      tickets + (1 if g.rand() < 0.1 else 0),\n                         "churned": churn})\n    return g.shuffle(rows)\n\n\ndef
+      knn1_accuracy(train_X, train_y, test_X, test_y):\n    """1-nearest-neighbour: a model that memorises. Its
+      score on a test set is a leakage detector."""\n    hits = 0\n    for x, y in zip(test_X, test_y):\n        best,
+      label = None, None\n        for tx, ty in zip(train_X, train_y):\n            d = sum((a - b) ** 2 for a,
+      b in zip(x, tx))\n            if best is None or d < best:\n                best, label = d, ty\n        hits
+      += (label == y)\n    return hits / len(test_y)\n\n\ndef leaky_accuracy(rows):\n    """What the broken pipeline
+      reports: scale on everything, split by ROW."""\n    cols = list(zip(*[[r[f] for f in FEATURES] for r in rows]))\n    mu
+      = [sum(c) / len(c) for c in cols]\n    sd = [(sum((v - m) ** 2 for v in c) / len(c)) ** 0.5 or 1.0 for c,
+      m in zip(cols, mu)]\n    X = [[(r[f] - m) / s for f, m, s in zip(FEATURES, mu, sd)] for r in rows]\n    y
+      = [r["churned"] for r in rows]\n    cut = int(len(rows) * 0.75)\n    return knn1_accuracy(X[:cut], y[:cut],
+      X[cut:], y[cut:])\n\n'', W.__dict__)
+
+      rows = W.make_rows()
+
+      ids = lambda o: sorted({r["customer_id"] for r in o["test_rows"]})
+
+      assert ids(prepare(rows, seed=7)) == ids(prepare(rows, seed=7))
+
+      assert ids(prepare(rows, seed=7)) != ids(prepare(rows, seed=8)), "seed is ignored"
+
+      '
+  - name: the honest score is no longer inflated
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nFEATURES
+      = ["usage", "tenure_months", "tickets"]\n\n\ndef make_rows():\n    """60 customers x 6 monthly snapshots.
+      A customer\''s snapshots are near-copies of each other, and churn is a noisy\n    function of usage: the only
+      way to score ~99% is to have SEEN the same customer in training."""\n    g = LCG(11)\n    rows = []\n    for
+      cid in range(1, 61):\n        usage, tenure, tickets = g.rand(), 1 + int(g.rand() * 60), int(g.rand() * 10)\n        churn
+      = 1 if usage > 0.5 else 0\n        if g.rand() < 0.30:\n            churn = 1 - churn\n        for month in
+      range(6):\n            rows.append({"customer_id": cid, "month": month,\n                         "usage":
+      round(usage + (g.rand() - 0.5) * 0.02, 4),\n                         "tenure_months": tenure + month,\n                         "tickets":
+      tickets + (1 if g.rand() < 0.1 else 0),\n                         "churned": churn})\n    return g.shuffle(rows)\n\n\ndef
+      knn1_accuracy(train_X, train_y, test_X, test_y):\n    """1-nearest-neighbour: a model that memorises. Its
+      score on a test set is a leakage detector."""\n    hits = 0\n    for x, y in zip(test_X, test_y):\n        best,
+      label = None, None\n        for tx, ty in zip(train_X, train_y):\n            d = sum((a - b) ** 2 for a,
+      b in zip(x, tx))\n            if best is None or d < best:\n                best, label = d, ty\n        hits
+      += (label == y)\n    return hits / len(test_y)\n\n\ndef leaky_accuracy(rows):\n    """What the broken pipeline
+      reports: scale on everything, split by ROW."""\n    cols = list(zip(*[[r[f] for f in FEATURES] for r in rows]))\n    mu
+      = [sum(c) / len(c) for c in cols]\n    sd = [(sum((v - m) ** 2 for v in c) / len(c)) ** 0.5 or 1.0 for c,
+      m in zip(cols, mu)]\n    X = [[(r[f] - m) / s for f, m, s in zip(FEATURES, mu, sd)] for r in rows]\n    y
+      = [r["churned"] for r in rows]\n    cut = int(len(rows) * 0.75)\n    return knn1_accuracy(X[:cut], y[:cut],
+      X[cut:], y[cut:])\n\n'', W.__dict__)
+
+      rows = W.make_rows()
+
+      assert W.leaky_accuracy(rows) > 0.95, "world sanity: the leaky pipeline must look great"
+
+      out = prepare(rows)
+
+      acc = W.knn1_accuracy(out["train_X"], out["train_y"], out["test_X"], out["test_y"])
+
+      assert acc < 0.85, "1-NN accuracy %.2f is still too good: something leaks" % acc
+
+      assert acc > 0.45, "accuracy %.2f is below chance: the features and labels are misaligned" % acc
+
+      '
+  - name: the input rows are not mutated
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nFEATURES
+      = ["usage", "tenure_months", "tickets"]\n\n\ndef make_rows():\n    """60 customers x 6 monthly snapshots.
+      A customer\''s snapshots are near-copies of each other, and churn is a noisy\n    function of usage: the only
+      way to score ~99% is to have SEEN the same customer in training."""\n    g = LCG(11)\n    rows = []\n    for
+      cid in range(1, 61):\n        usage, tenure, tickets = g.rand(), 1 + int(g.rand() * 60), int(g.rand() * 10)\n        churn
+      = 1 if usage > 0.5 else 0\n        if g.rand() < 0.30:\n            churn = 1 - churn\n        for month in
+      range(6):\n            rows.append({"customer_id": cid, "month": month,\n                         "usage":
+      round(usage + (g.rand() - 0.5) * 0.02, 4),\n                         "tenure_months": tenure + month,\n                         "tickets":
+      tickets + (1 if g.rand() < 0.1 else 0),\n                         "churned": churn})\n    return g.shuffle(rows)\n\n\ndef
+      knn1_accuracy(train_X, train_y, test_X, test_y):\n    """1-nearest-neighbour: a model that memorises. Its
+      score on a test set is a leakage detector."""\n    hits = 0\n    for x, y in zip(test_X, test_y):\n        best,
+      label = None, None\n        for tx, ty in zip(train_X, train_y):\n            d = sum((a - b) ** 2 for a,
+      b in zip(x, tx))\n            if best is None or d < best:\n                best, label = d, ty\n        hits
+      += (label == y)\n    return hits / len(test_y)\n\n\ndef leaky_accuracy(rows):\n    """What the broken pipeline
+      reports: scale on everything, split by ROW."""\n    cols = list(zip(*[[r[f] for f in FEATURES] for r in rows]))\n    mu
+      = [sum(c) / len(c) for c in cols]\n    sd = [(sum((v - m) ** 2 for v in c) / len(c)) ** 0.5 or 1.0 for c,
+      m in zip(cols, mu)]\n    X = [[(r[f] - m) / s for f, m, s in zip(FEATURES, mu, sd)] for r in rows]\n    y
+      = [r["churned"] for r in rows]\n    cut = int(len(rows) * 0.75)\n    return knn1_accuracy(X[:cut], y[:cut],
+      X[cut:], y[cut:])\n\n'', W.__dict__)
+
+      import copy
+
+      rows = W.make_rows()
+
+      before = copy.deepcopy(rows)
+
+      prepare(rows)
+
+      assert rows == before, "prepare() changed its input"
+
+      '
+  - name: leak_check on an honest split is empty and on a row split is not
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''class LCG:\n    """Tiny deterministic generator (same numbers on every machine; no `random` module
+      state)."""\n    def __init__(self, seed):\n        self.s = (seed * 2654435761 + 12345) & 0x7FFFFFFF\n    def
+      rand(self):\n        self.s = (1103515245 * self.s + 12345) & 0x7FFFFFFF\n        return self.s / 2147483648.0\n    def
+      shuffle(self, items):\n        items = list(items)\n        for i in range(len(items) - 1, 0, -1):\n            j
+      = int(self.rand() * (i + 1))\n            items[i], items[j] = items[j], items[i]\n        return items\n\nFEATURES
+      = ["usage", "tenure_months", "tickets"]\n\n\ndef make_rows():\n    """60 customers x 6 monthly snapshots.
+      A customer\''s snapshots are near-copies of each other, and churn is a noisy\n    function of usage: the only
+      way to score ~99% is to have SEEN the same customer in training."""\n    g = LCG(11)\n    rows = []\n    for
+      cid in range(1, 61):\n        usage, tenure, tickets = g.rand(), 1 + int(g.rand() * 60), int(g.rand() * 10)\n        churn
+      = 1 if usage > 0.5 else 0\n        if g.rand() < 0.30:\n            churn = 1 - churn\n        for month in
+      range(6):\n            rows.append({"customer_id": cid, "month": month,\n                         "usage":
+      round(usage + (g.rand() - 0.5) * 0.02, 4),\n                         "tenure_months": tenure + month,\n                         "tickets":
+      tickets + (1 if g.rand() < 0.1 else 0),\n                         "churned": churn})\n    return g.shuffle(rows)\n\n\ndef
+      knn1_accuracy(train_X, train_y, test_X, test_y):\n    """1-nearest-neighbour: a model that memorises. Its
+      score on a test set is a leakage detector."""\n    hits = 0\n    for x, y in zip(test_X, test_y):\n        best,
+      label = None, None\n        for tx, ty in zip(train_X, train_y):\n            d = sum((a - b) ** 2 for a,
+      b in zip(x, tx))\n            if best is None or d < best:\n                best, label = d, ty\n        hits
+      += (label == y)\n    return hits / len(test_y)\n\n\ndef leaky_accuracy(rows):\n    """What the broken pipeline
+      reports: scale on everything, split by ROW."""\n    cols = list(zip(*[[r[f] for f in FEATURES] for r in rows]))\n    mu
+      = [sum(c) / len(c) for c in cols]\n    sd = [(sum((v - m) ** 2 for v in c) / len(c)) ** 0.5 or 1.0 for c,
+      m in zip(cols, mu)]\n    X = [[(r[f] - m) / s for f, m, s in zip(FEATURES, mu, sd)] for r in rows]\n    y
+      = [r["churned"] for r in rows]\n    cut = int(len(rows) * 0.75)\n    return knn1_accuracy(X[:cut], y[:cut],
+      X[cut:], y[cut:])\n\n'', W.__dict__)
+
+      rows = W.make_rows()
+
+      out = prepare(rows)
+
+      assert leak_check(out["train_rows"], out["test_rows"]) == []
+
+      half = len(rows) // 2
+
+      assert len(leak_check(rows[:half], rows[half:])) > 5
+
+      '
+  timeout: 12
+summary: 'Find why validation accuracy is 0.99 while production sits near 0.55: the same customers sit on both sides
+  of the split and the scaler saw the test set.'
+estimated_minutes: 25
+xp_reward: 150
+prerequisites:
+- Basic Python
+tags:
+- ai-ml
+- hands-on
+- graded-by-execution
+linked_tutorial: ai-infrastructure-zero-hero
+what_you_will_learn:
+- Why validation metrics that look too good are evidence of leakage, not of a great model
+- Group-aware splitting when rows are not independent
+- Fitting preprocessing on the training split only
+- Using a memorising model (1-NN) as a leakage detector
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Python editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Data leakage: the metric that is too good to be true'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+solution_explanation: "Leakage is information from outside the training set reaching the model. Here it arrives\
+  \ two ways: identity (the same customer in train and test) and statistics (the scaler's mean/std computed on the\
+  \ test rows). Split by the unit that will be new in production, then fit every learned transform on the training\
+  \ split only.\n\nOne correct solution (others pass too; the grader tests behaviour):\n\n\"\"\"Churn model: validation\
+  \ accuracy is 0.99 but production accuracy is ~0.55. Find the leak.\n\nEdit the functions in this section. Run\
+  \ prints the numbers the grader cares about.\n\"\"\"\n\nFEATURES = [\"usage\", \"tenure_months\", \"tickets\"\
+  ]\n\n\ndef fit_scaler(rows):\n    \"\"\"Return (means, stds) per feature, population std (divide by n). A constant\
+  \ column gets std 1.0.\"\"\"\n    cols = list(zip(*[[r[f] for f in FEATURES] for r in rows]))\n    means = [sum(c)\
+  \ / len(c) for c in cols]\n    stds = [(sum((v - m) ** 2 for v in c) / len(c)) ** 0.5 or 1.0 for c, m in zip(cols,\
+  \ means)]\n    return means, stds\n\n\ndef apply_scaler(rows, scaler):\n    means, stds = scaler\n    return [[(r[f]\
+  \ - m) / s for f, m, s in zip(FEATURES, means, stds)] for r in rows]\n\n\ndef leak_check(train_rows, test_rows):\n\
+  \    \"\"\"Return the sorted customer_ids present in BOTH train_rows and test_rows.\"\"\"\n    return sorted({r[\"\
+  customer_id\"] for r in train_rows} & {r[\"customer_id\"] for r in test_rows})\n\n\ndef prepare(rows, test_fraction=0.25,\
+  \ seed=7):\n    \"\"\"Split `rows` into train/test and standardise the features.\n\n    Must return a dict with:\
+  \ train_rows, test_rows, train_X, train_y, test_X, test_y, scaler.\n    \"\"\"\n    customers = sorted({r[\"customer_id\"\
+  ] for r in rows})\n    g = LCG(seed)\n    customers = g.shuffle(customers)\n    n_test = int(round(len(customers)\
+  \ * test_fraction))\n    test_ids = set(customers[:n_test])\n    train_rows = [r for r in rows if r[\"customer_id\"\
+  ] not in test_ids]\n    test_rows = [r for r in rows if r[\"customer_id\"] in test_ids]\n    scaler = fit_scaler(train_rows)\n\
+  \    return {\"train_rows\": train_rows, \"test_rows\": test_rows,\n            \"train_X\": apply_scaler(train_rows,\
+  \ scaler), \"train_y\": [r[\"churned\"] for r in train_rows],\n            \"test_X\": apply_scaler(test_rows,\
+  \ scaler), \"test_y\": [r[\"churned\"] for r in test_rows],\n            \"scaler\": scaler}\n"
+solution:
+  summary: Fix the code or prompt so every visible and hidden test passes.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero

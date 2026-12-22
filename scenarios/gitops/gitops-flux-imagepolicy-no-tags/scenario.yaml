@@ -1,0 +1,150 @@
+title: Flux Image Automation Finds No Matching Tags
+slug: gitops-flux-imagepolicy-no-tags
+technology: gitops
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: devops
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: Flux Image Automation Finds No Matching Tags.
+
+
+  ENVIRONMENT: FixitLab''s GitOps console for the fixitlab/gitops-config repository, the Argo CD or Flux controllers
+  that watch it, and the Kubernetes cluster they reconcile. Git is the source of truth; the controllers apply what
+  is committed.
+
+
+  SYMPTOM: CI pushes images tagged main-<commit>-<unix time>. `flux get image policy frontend` reports no matching
+  tags, so Git never gets the new image and the cluster is stuck on an older build.
+
+
+  OBJECTIVE: Make Flux''s image automation work now and for future builds: a policy that orders the CI tags by build
+  time, a setter marker, and a cluster that runs the newest image.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live state of the repository, the Argo
+  CD and Flux controllers and the cluster, and every constraint (nothing else weakened or removed) must hold. The
+  checklist updates as you work and each task can be checked on its own; no marker file is involved.
+
+
+  LIMITATIONS: A training model of GitHub Actions, a container registry, Kubernetes, Argo CD and Flux, not the real
+  services: only a subset of each exists, controller intervals are compressed, and nothing leaves the lab.'
+objectives:
+- Find out why the policy cannot select any of the tags CI pushes
+- Change the policy to filter and order the tags by build time, not pin one tag
+- Make image automation write the newest tag into Git and let Flux deploy it
+initial_state: CI pushes images tagged main-<commit>-<unix time>. `flux get image policy frontend` reports no matching
+  tags, so Git never gets the new image and the cluster is stuck on an older build.
+hints:
+- order: 1
+  cost: 0
+  content: In the Flux tab read the status of the ImagePolicy and compare its rule with the tags in the Registry
+    tab.
+- order: 2
+  cost: 10
+  content: A semver range only understands versions like 1.4.2. These tags are branch, commit hash and a timestamp.
+- order: 3
+  cost: 25
+  content: 'Use a tag filter with a named capture group and extract the timestamp, then order numerically. Beware:
+    sorting by the commit hash would not follow time.'
+- order: 4
+  cost: 40
+  content: Once the policy resolves, the automation still reports 'no update made'. It only edits lines that carry
+    a setter marker comment.
+- order: 5
+  cost: 60
+  content: 'Append the marker `# {"$imagepolicy": "flux-system:frontend"}` to the image line of apps/frontend/deployment.yaml.
+    Do not suspend anything or pin a single tag.'
+summary: 'Make Flux''s image automation work now and for future builds: a policy that orders the CI tags by build
+  time, a setter marker, and a cluster that runs the newest image.'
+estimated_minutes: 30
+xp_reward: 200
+prerequisites:
+- Basic Kubernetes and Git literacy
+tags:
+- fix
+- hands-on
+- gitops
+- kubernetes
+- flux
+- image-automation
+linked_tutorial: argocd-gitops-zero-hero
+what_you_will_learn:
+- Filtering and ordering tags with tagFilter patterns and numerical policy
+- Setter markers for image update automation
+- Why alphabetical ordering by commit hash is a trap
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab GitOps practice cluster
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - kubectl
+  - argocd
+  - flux
+  - git
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Flux Image Automation Finds No Matching Tags
+  description: 'Make Flux''s image automation work now and for future builds: a policy that orders the CI tags by
+    build time, a setter marker, and a cluster that runs the newest image.'
+  background: CI pushes images tagged main-<commit>-<unix time>. `flux get image policy frontend` reports no matching
+    tags, so Git never gets the new image and the cluster is stuck on an older build.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The policy is not ready or does not select the newest build, Git was not updated by the automation,
+      the cluster does not run the newest tag, or the policy pins a tag or ignores build time.
+solution:
+  summary: 'Edit clusters/prod/image-automation.yaml: policy.numerical order asc with filterTags pattern ''^main-[a-f0-9]+-(?P<ts>[0-9]+)$''
+    and extract ''$ts''; add the $imagepolicy marker to the image line in apps/frontend/deployment.yaml; commit.'
+  files_changed: []
+  commands_run:
+  - 'Edit clusters/prod/image-automation.yaml: policy.numerical order asc with filterTags pattern ''^main-[a-f0-9]+-(?P<ts>[0-9]+)$''
+    and extract ''$ts''; add the $imagepolicy marker to the image line in apps/frontend/deployment.yaml; commit.'
+  reference_docs: gitops-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: policy-resolves
+    command: '# task:policy-resolves'
+    next_on: task_check
+    title: The ImagePolicy resolves to the newest build
+    instruction: Compare the tag format in the Registry tab with the policy. A semver range cannot order main-<hash>-<timestamp>;
+      filter the tags and order by the timestamp. Press Check this task when you are done; the check reads the live
+      state of the repository, pipeline and cluster.
+    expected_output: The ImagePolicy resolves to the newest build
+  - step: 2
+    task: git-updated
+    command: '# task:git-updated'
+    next_on: task_check
+    title: Image automation committed the newest tag to Git
+    instruction: 'ImageUpdateAutomation only rewrites lines that carry a setter marker comment: `# {"$imagepolicy":
+      "flux-system:frontend"}`. Press Check this task when you are done; the check reads the live state of the repository,
+      pipeline and cluster.'
+    expected_output: Image automation committed the newest tag to Git
+  - step: 3
+    task: cluster-updated
+    command: '# task:cluster-updated'
+    next_on: task_check
+    title: The frontend Deployment runs the newest tag and is Healthy
+    instruction: Flux's Kustomization applies the automation's commit. Press Check this task when you are done;
+      the check reads the live state of the repository, pipeline and cluster.
+    expected_output: The frontend Deployment runs the newest tag and is Healthy
+limitations:
+- 'A training model of GitHub Actions, a container registry, Kubernetes, Argo CD and Flux, not the real services:
+  only a subset of each exists, controller intervals are compressed, and nothing leaves the lab.'

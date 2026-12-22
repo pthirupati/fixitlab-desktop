@@ -1,0 +1,172 @@
+title: 'reloader Crashes: ServiceAccount Is Forbidden'
+slug: k8s-rbac-sa-forbidden
+technology: kubernetes
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1200
+max_score: 100
+is_free: true
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: reloader Crashes: ServiceAccount Is Forbidden.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
+  CoreDNS, an NGINX ingress controller, and the shop namespace with a toolbox pod (curl, wget, nslookup) for testing
+  from inside the cluster. kubectl and ssh <node> work in the lab terminal; YAML can be edited in the Manifest editor.
+
+
+  SYMPTOM: The reloader Deployment in shop crashes at startup with ''configmaps is forbidden''. It runs as ServiceAccount
+  reloader. The security team requires least privilege: no wildcards, no secrets, nothing cluster-wide.
+
+
+  OBJECTIVE: Repair a RoleBinding that binds the wrong ServiceAccount and a Role that lacks verbs, keeping permissions
+  to exactly get, list and watch ConfigMaps in shop.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime,
+  so what a container does when it starts is decided from a small per-image contract (listening port, health paths,
+  required environment and files, memory working set). Timings are instant; `kubectl top` and port-forward are not
+  available.'
+initial_state: 'The reloader Deployment in shop crashes at startup with ''configmaps is forbidden''. It runs as
+  ServiceAccount reloader. The security team requires least privilege: no wildcards, no secrets, nothing cluster-wide.'
+objectives:
+- Read the exact permission the API server denies
+- Fix the RoleBinding subject
+- Grant only the verbs the app uses
+- Verify with kubectl auth can-i and a running pod
+hints:
+- order: 1
+  cost: 0
+  content: The log line names the user, the verb and the resource. That is everything you need to test with auth
+    can-i.
+- order: 2
+  cost: 10
+  content: kubectl auth can-i list configmaps --as=system:serviceaccount:shop:reloader -n shop says no. Check which
+    Role and binding should grant it.
+- order: 3
+  cost: 25
+  content: 'A RoleBinding subject for a ServiceAccount needs the right namespace: the binding in shop points at
+    default/reloader.'
+- order: 4
+  cost: 40
+  content: 'Once bound, the Role is still too small: it allows get only, and the app lists and watches.'
+- order: 5
+  cost: 60
+  content: Patch the binding subject to namespace shop and the Role rules to get, list, watch on configmaps. Re-check
+    that delete, secrets and other namespaces still answer no.
+summary: Repair a RoleBinding that binds the wrong ServiceAccount and a Role that lacks verbs, keeping permissions
+  to exactly get, list and watch ConfigMaps in shop.
+estimated_minutes: 20
+xp_reward: 180
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- rbac
+- serviceaccount
+- least-privilege
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- Reading a Forbidden error
+- RoleBinding subjects and namespaces
+- Verifying least privilege with auth can-i --as
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'reloader Crashes: ServiceAccount Is Forbidden'
+  description: Repair a RoleBinding that binds the wrong ServiceAccount and a Role that lacks verbs, keeping permissions
+    to exactly get, list and watch ConfigMaps in shop.
+  background: 'The reloader Deployment in shop crashes at startup with ''configmaps is forbidden''. It runs as ServiceAccount
+    reloader. The security team requires least privilege: no wildcards, no secrets, nothing cluster-wide.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The ServiceAccount is not bound, lacks list or watch, has more permission than asked (delete,
+      secrets, other namespaces, wildcards, cluster-wide), or the pod is not running.
+solution:
+  summary: Fix the RoleBinding subject namespace to shop; set the Role to verbs get,list,watch on configmaps; kubectl
+    auth can-i confirms; reloader runs.
+  files_changed: []
+  commands_run:
+  - Fix the RoleBinding subject namespace to shop; set the Role to verbs get,list,watch on configmaps; kubectl auth
+    can-i confirms; reloader runs.
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: binding
+    command: '# task:binding'
+    next_on: task_check
+    title: The reloader ServiceAccount in shop is bound to the Role
+    instruction: 'kubectl auth can-i get configmaps --as=system:serviceaccount:shop:reloader -n shop says no. kubectl
+      describe rolebinding reloader-binding -n shop: the subject is in the wrong namespace. Press Check this task
+      when you are done; the check reads the live cluster state.'
+    expected_output: The reloader ServiceAccount in shop is bound to the Role
+  - step: 2
+    task: verbs
+    command: '# task:verbs'
+    next_on: task_check
+    title: The Role allows get, list and watch on configmaps
+    instruction: 'kubectl describe role configmap-reader -n shop shows only get. The app lists and watches: add
+      exactly those verbs. Press Check this task when you are done; the check reads the live cluster state.'
+    expected_output: The Role allows get, list and watch on configmaps
+  - step: 3
+    task: running
+    command: '# task:running'
+    next_on: task_check
+    title: The reloader pod is Running and Ready
+    instruction: Crash-looping pods retry on their own; check kubectl get pods -n shop and kubectl logs. Press Check
+      this task when you are done; the check reads the live cluster state.
+    expected_output: The reloader pod is Running and Ready
+  - step: 4
+    task: serve
+    command: '# task:serve'
+    next_on: task_check
+    title: http://reloader.shop/healthz answers 200
+    instruction: kubectl exec -n shop deploy/toolbox -- curl -s http://reloader.shop/healthz Press Check this task
+      when you are done; the check reads the live cluster state.
+    expected_output: http://reloader.shop/healthz answers 200
+limitations:
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small per-image contract (listening port, health paths, required
+  environment and files, memory working set). Timings are instant; `kubectl top` and port-forward are not available.'

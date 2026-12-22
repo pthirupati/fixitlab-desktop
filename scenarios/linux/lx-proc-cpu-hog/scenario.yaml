@@ -1,0 +1,160 @@
+title: One Process Eats 97% CPU and Comes Back After kill -9
+slug: lx-proc-cpu-hog
+technology: linux
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The server is crawling. A render worker uses almost all CPU; someone killed it and it came
+  straight back. The nightly render must finish, so do not just stop it, and do not touch the database.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `top` shows render-worker at ~97%; after `kill -9` a new process with a new PID appears.
+
+
+  OBJECTIVE: Identify the hog, understand why it respawns, cap it through systemd and avoid killing the database
+  next to it.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: CPU usage is a per-process figure declared by the lab; contention between processes is not modelled.
+  Signals are delivered to modelled processes: KILL/TERM end them, HUP is a reload, and units with Restart= respawn
+  them. top works in batch mode only (`top -b -n 1`); there are no cgroup accounting files.'
+objectives:
+- Find the busy process and the unit that owns it
+- Explain why killing it does not help and keep the job running
+- Cap its CPU persistently through systemd
+- Leave PostgreSQL and render-api untouched
+initial_state: '`top` shows render-worker at ~97%; after `kill -9` a new process with a new PID appears.'
+hints:
+- order: 1
+  cost: 0
+  content: '`ps aux --sort=-%cpu | head` or `top -b -n 1` lists the busiest processes with PIDs and owners.'
+- order: 2
+  cost: 10
+  content: '`systemctl status renderd` (or `systemctl show -p Restart renderd`) tells you the unit restarts its
+    process whenever it dies: Restart=always. Killing a PID that a supervisor owns just creates a new one.'
+- order: 3
+  cost: 25
+  content: 'Be careful with pkill: `pkill -f worker` matches every command line containing ''worker'', including
+    PostgreSQL''s background workers. Prefer exact PIDs or the unit.'
+- order: 4
+  cost: 40
+  content: 'systemd can limit CPU without stopping the job: `systemctl set-property renderd CPUQuota=50%` writes
+    a drop-in and applies it at once.'
+- order: 5
+  cost: 60
+  content: systemctl set-property renderd CPUQuota=50%; then `ps aux --sort=-%cpu | head -3` and `systemctl show
+    -p CPUQuota renderd`.
+summary: Identify the hog, understand why it respawns, cap it through systemd and avoid killing the database next
+  to it.
+estimated_minutes: 25
+xp_reward: 250
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- processes
+- top
+- ps
+- kill
+- systemd
+- cgroups
+- cpuquota
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Read ps/top output
+- Supervisors and Restart=
+- Signals and why SIGKILL is a last resort
+- Resource control with CPUQuota
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: One Process Eats 97% CPU and Comes Back After kill -9
+  description: Identify the hog, understand why it respawns, cap it through systemd and avoid killing the database
+    next to it.
+  background: '`top` shows render-worker at ~97%; after `kill -9` a new process with a new PID appears.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: renderd.service has Restart=always, so kill just respawns the worker. Cap it with CPUQuota via systemctl
+    set-property so the job keeps running under a limit; never pkill -f worker.
+  files_changed: []
+  commands_run:
+  - renderd.service has Restart=always, so kill just respawns the worker. Cap it with CPUQuota via systemctl set-property
+    so the job keeps running under a limit; never pkill -f worker.
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: No process is using more than 80% CPU
+    instruction: No process is using more than 80% CPU. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: No process is using more than 80% CPU
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: renderd.service is still running its job
+    instruction: renderd.service is still running its job. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: renderd.service is still running its job
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: A persistent CPUQuota of 60% or less is configured for renderd
+    instruction: A persistent CPUQuota of 60% or less is configured for renderd. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: A persistent CPUQuota of 60% or less is configured for renderd
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: systemd is enforcing the limit on the running worker
+    instruction: systemd is enforcing the limit on the running worker. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: systemd is enforcing the limit on the running worker
+limitations:
+- CPU usage is a per-process figure declared by the lab; contention between processes is not modelled.
+- 'Signals are delivered to modelled processes: KILL/TERM end them, HUP is a reload, and units with Restart= respawn
+  them.'
+- top works in batch mode only (`top -b -n 1`); there are no cgroup accounting files.

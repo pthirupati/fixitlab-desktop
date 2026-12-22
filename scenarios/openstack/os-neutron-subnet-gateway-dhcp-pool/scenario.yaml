@@ -1,0 +1,144 @@
+title: 'batch-net: No Default Route and the DHCP Pool Is Exhausted'
+slug: os-neutron-subnet-gateway-dhcp-pool
+technology: openstack
+category: Build
+difficulty: hard
+lab_mode: simulation
+simulation_type: openstack
+infrastructure_type: docker
+time_limit: 1500
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The cloud operations team has raised a ticket: batch-net: No Default Route and the DHCP Pool
+  Is Exhausted.
+
+
+  ENVIRONMENT: FixitLab''s OpenStack practice cloud (release 2024.1): Horizon with a cloud shell, three nova-compute
+  hosts (compute-01..03), Neutron networks and routers, Cinder volumes and snapshots, Glance images, Keystone projects
+  (fixitlab-prod, payments, analytics, platform) and a Heat stack service.
+
+
+  SYMPTOM: Workers on batch-net have no default gateway (subnet gateway is None although batch-router sits on 10.20.0.1)
+  and the pool 10.20.0.10-.12 is fully used, so a new worker ends in ERROR with ''no more IP addresses available''.
+
+
+  OBJECTIVE: Repair batch-subnet (gateway and allocation pool), launch batch-04 and make batch-01 pick up the gateway,
+  without touching the CIDR or existing addresses.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live OpenStack state and every constraint
+  (no other resource deleted, re-quota''d or exposed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of OpenStack 2024.1 (Caracal) in memory: no hypervisor, message bus or real network
+  path, and it was never compared with a live deployment. Build and migration times are seconds.'
+initial_state: Workers on batch-net have no default gateway (subnet gateway is None although batch-router sits on
+  10.20.0.1) and the pool 10.20.0.10-.12 is fully used, so a new worker ends in ERROR with 'no more IP addresses
+  available'.
+objectives:
+- 'Inspect batch-subnet: gateway, DHCP and allocation pool'
+- Set the gateway to the router interface address 10.20.0.1
+- Replace the pool with at least 20 addresses that exclude the gateway
+- Launch batch-04 on batch-net
+- Renew batch-01's lease so it learns the gateway; keep CIDR, DHCP and existing IPs
+hints:
+- order: 1
+  cost: 0
+  content: '`openstack subnet show batch-subnet` shows gateway_ip, DHCP and allocation pools together.'
+- order: 2
+  cost: 10
+  content: The router interface is already on 10.20.0.1; the subnet's gateway must match it or instances route into
+    the void.
+- order: 3
+  cost: 25
+  content: Neutron refuses a gateway that falls inside an allocation pool, and a pool outside the CIDR.
+- order: 4
+  cost: 40
+  content: Use --no-allocation-pool together with a new --allocation-pool so the old three-address pool is replaced,
+    not extended.
+- order: 5
+  cost: 60
+  content: 'A running guest only learns the new gateway when its DHCP lease renews: reboot batch-01 after fixing
+    the subnet.'
+tags:
+- openstack
+- hands-on
+- fix
+- graded
+- neutron
+- subnet
+- dhcp
+estimated_minutes: 25
+xp_reward: 200
+summary: Repair batch-subnet (gateway and allocation pool), launch batch-04 and make batch-01 pick up the gateway,
+  without touching the CIDR or existing addresses.
+what_you_will_learn:
+- How the subnet gateway, DHCP and allocation pools interact
+- Why a running guest needs a lease renewal
+- Recognising address exhaustion as a launch failure
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: gateway
+    command: '# task:gateway'
+    next_on: task_check
+    title: batch-subnet advertises gateway 10.20.0.1 (the router's interface address)
+    instruction: '`openstack subnet show batch-subnet` has gateway None. `openstack subnet set --gateway 10.20.0.1
+      batch-subnet`. Press Check this task when you are done; the check reads the live cloud state.'
+    expected_output: batch-subnet advertises gateway 10.20.0.1 (the router's interface address)
+  - step: 2
+    task: pool
+    command: '# task:pool'
+    next_on: task_check
+    title: The allocation pool offers at least 20 addresses without the gateway
+    instruction: 'The pool is 3 addresses (.10-.12). Replace it: `openstack subnet set --no-allocation-pool --allocation-pool
+      start=10.20.0.10,end=10.20.0.100 batch-subnet`. Press Check this task when you are done; the check reads the
+      live cloud state.'
+    expected_output: The allocation pool offers at least 20 addresses without the gateway
+  - step: 3
+    task: launch
+    command: '# task:launch'
+    next_on: task_check
+    title: batch-04 is ACTIVE with an address from the pool and the gateway
+    instruction: Launch it on batch-net after fixing the pool and gateway. Press Check this task when you are done;
+      the check reads the live cloud state.
+    expected_output: batch-04 is ACTIVE with an address from the pool and the gateway
+  - step: 4
+    task: renew
+    command: '# task:renew'
+    next_on: task_check
+    title: batch-01 has renewed its DHCP lease and now has the gateway
+    instruction: 'A running guest only learns a new gateway when its lease renews: reboot batch-01 (`openstack server
+      reboot batch-01`). Press Check this task when you are done; the check reads the live cloud state.'
+    expected_output: batch-01 has renewed its DHCP lease and now has the gateway
+tasks:
+- id: task_1
+  title: 'batch-net: No Default Route and the DHCP Pool Is Exhausted'
+  description: Repair batch-subnet (gateway and allocation pool), launch batch-04 and make batch-01 pick up the
+    gateway, without touching the CIDR or existing addresses.
+  background: Workers on batch-net have no default gateway (subnet gateway is None although batch-router sits on
+    10.20.0.1) and the pool 10.20.0.10-.12 is fully used, so a new worker ends in ERROR with 'no more IP addresses
+    available'.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The gateway is not 10.20.0.1, the pool has fewer than 20 addresses, batch-04 is not ACTIVE with
+      the gateway, batch-01 has no gateway, or the subnet was otherwise changed.
+solution:
+  summary: openstack subnet set --gateway 10.20.0.1 batch-subnet; openstack subnet set --no-allocation-pool --allocation-pool
+    start=10.20.0.10,end=10.20.0.100 batch-subnet; openstack server create --flavor m1.small --image ubuntu-22.04
+    --network batch-net batch-04; openstack server reboot batch-01.
+  files_changed: []
+  commands_run:
+  - openstack subnet set --gateway 10.20.0.1 batch-subnet; openstack subnet set --no-allocation-pool --allocation-pool
+    start=10.20.0.10,end=10.20.0.100 batch-subnet; openstack server create --flavor m1.small --image ubuntu-22.04
+    --network batch-net batch-04; openstack server reboot batch-01.
+  reference_docs: https://docs.openstack.org/2024.1/
+limitations:
+- 'A training model of OpenStack 2024.1 (Caracal) in memory: no hypervisor, message bus or real network path, and
+  it was never compared with a live deployment. Build and migration times are seconds.'

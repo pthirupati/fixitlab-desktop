@@ -1,0 +1,177 @@
+title: Audit and archive orders with triggers
+slug: academy-sqlite-009-backup-triggers
+technology: sqlite
+category: Fix
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: database
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: 'CONTEXT: Audit and archive orders with triggers. A team runs this service on SQLite and
+  has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+
+  ENVIRONMENT: FixitLab SQL editor on a real SQLite engine. You write one SQL script; Check Solution runs
+  it on a fresh database and tests the resulting tables, rows, indexes and query plans.
+
+
+  SYMPTOM / STARTING STATE: Nobody can say who changed a order''s status, and deleted orders are gone
+  for good.
+
+
+  OBJECTIVE: Compliance needs history. Tables orders_audit and orders_archive already exist (empty). Create
+  triggers so the database records changes no matter which application made them:
+
+
+  VERIFY: Check Solution passes every visible and hidden test. Any correct SQL passes — the grader checks
+  behaviour, not wording.
+
+  '
+objectives:
+- Complete solution.sql so the visible tests pass
+- Pass Check Solution (hidden tests assert real behaviour)
+- Understand why each constraint, index or pragma is needed
+initial_state: Nobody can say who changed a order's status, and deleted orders are gone for good. solution.sql
+  contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT — A trigger runs SQL automatically when a row is inserted, updated or deleted.
+- order: 2
+  cost: 10
+  content: APPROACH — AFTER UPDATE OF status fires only when the status column is in the UPDATE.
+- order: 3
+  cost: 25
+  content: WHICH TOOL — OLD.col / NEW.col give the row before / after. WHEN OLD.status IS NOT NEW.status
+    skips no-ops.
+- order: 4
+  cost: 40
+  content: NARROW DOWN — AFTER DELETE ... INSERT INTO archive VALUES (OLD.id, OLD.x, ...).
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION — Use CURRENT_TIMESTAMP for the time columns.
+summary: Complete the triggers — backup lab sqlite lab and verify success with the checker
+estimated_minutes: 20
+xp_reward: 100
+prerequisites:
+- Basic sqlite literacy
+tags:
+- do
+- hands-on
+- sqlite
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Backup coverage for triggers is complete and restorable
+- Retention and encryption meet the stated policy
+- A restore drill proves data integrity
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQLite database file
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Audit and archive orders with triggers
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: This lab is graded against a real SQLite engine, not a script of expected commands.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing — re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: impl
+  instructions: "Compliance needs history. Tables orders_audit and orders_archive already exist (empty).\
+    \ Create triggers so the\ndatabase records changes no matter which application made them:\n\n  1.\
+    \ when a order's status CHANGES, insert orders_audit(…_id, old_status, new_status, changed_at)\n \
+    \    — not for other column updates, and not when the status is set to the same value\n  2. when a\
+    \ order is DELETED, copy the whole row into orders_archive with deleted_at = now\n\nOLD refers to\
+    \ the row before the change, NEW to the row after.\n\nEdit solution.sql, then Check Solution to grade\
+    \ it.\n"
+  files:
+  - path: solution.sql
+    content: "CREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL,\n  email TEXT\
+      \ NOT NULL\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER NOT NULL,\n\
+      \  amount INTEGER NOT NULL,\n  status TEXT NOT NULL DEFAULT 'new',\n  created_at TEXT NOT NULL\n\
+      );\nINSERT INTO customers(name, email) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM\
+      \ n WHERE i < 3) SELECT 'customer-' || i, 'customer' || i || '@example.test' FROM n;\nINSERT INTO\
+      \ orders(customer_id, amount, status, created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT\
+      \ i+1 FROM n WHERE i < 6) SELECT (i % 3) + 1, (i * 37) % 1000, CASE i % 3 WHEN 0 THEN 'new' WHEN\
+      \ 1 THEN 'paid' ELSE 'shipped' END, datetime('2024-01-01', '+' || i || ' minutes') FROM n;\nCREATE\
+      \ TABLE orders_audit (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, old_status TEXT, new_status\
+      \ TEXT, changed_at TEXT NOT NULL);\nCREATE TABLE orders_archive (id INTEGER, customer_id INTEGER,\
+      \ amount INTEGER, status TEXT, created_at TEXT, deleted_at TEXT NOT NULL);\n\n-- TODO: create the\
+      \ audit trigger and the archive-on-delete trigger.\n"
+    readonly: false
+  visible_tests:
+  - name: a status change is audited
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\ndb.execute(\"UPDATE orders SET status='shipped' WHERE id=1\"\
+      )\nr = rows('SELECT order_id, old_status, new_status FROM orders_audit')\nassert len(r) == 1 and\
+      \ r[0][0] == 1 and r[0][2] == 'shipped', r"
+  - name: a deleted row is archived
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\ndb.execute('DELETE FROM orders WHERE id=2')\nassert scalar('SELECT\
+      \ COUNT(*) FROM orders_archive WHERE id=2') == 1"
+  hidden_tests:
+  - name: audit records the OLD status
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nold = scalar('SELECT status FROM orders WHERE id=3')\ndb.execute(\"\
+      UPDATE orders SET status='zzz' WHERE id=3\")\nassert scalar('SELECT old_status FROM orders_audit\
+      \ WHERE order_id=3') == old"
+  - name: non-status updates are not audited
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\ndb.execute('UPDATE orders SET amount = amount + 1')\nassert\
+      \ scalar('SELECT COUNT(*) FROM orders_audit') == 0"
+  - name: setting the same status is not audited
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\ns = scalar('SELECT status FROM orders WHERE id=1')\ndb.execute('UPDATE\
+      \ orders SET status=? WHERE id=1', (s,))\nassert scalar('SELECT COUNT(*) FROM orders_audit') ==\
+      \ 0"
+  - name: archive keeps the full row and a deletion time
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nrow = rows('SELECT customer_id, amount, status, created_at\
+      \ FROM orders WHERE id=4')[0]\ndb.execute('DELETE FROM orders WHERE id=4')\ngot = rows('SELECT customer_id,\
+      \ amount, status, created_at, deleted_at FROM orders_archive WHERE id=4')[0]\nassert got[:4] ==\
+      \ row and got[4], got"
+  - name: bulk delete archives every row
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nn = scalar('SELECT COUNT(*) FROM orders')\ndb.execute('DELETE\
+      \ FROM orders')\nassert scalar('SELECT COUNT(*) FROM orders_archive') == n"
+  timeout: 8
+solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nCREATE\
+  \ TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL,\n  email TEXT NOT NULL\n);\nCREATE\
+  \ TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER NOT NULL,\n  amount INTEGER NOT NULL,\n\
+  \  status TEXT NOT NULL DEFAULT 'new',\n  created_at TEXT NOT NULL\n);\nINSERT INTO customers(name,\
+  \ email) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 3) SELECT 'customer-'\
+  \ || i, 'customer' || i || '@example.test' FROM n;\nINSERT INTO orders(customer_id, amount, status,\
+  \ created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 6) SELECT (i %\
+  \ 3) + 1, (i * 37) % 1000, CASE i % 3 WHEN 0 THEN 'new' WHEN 1 THEN 'paid' ELSE 'shipped' END, datetime('2024-01-01',\
+  \ '+' || i || ' minutes') FROM n;\nCREATE TABLE orders_audit (id INTEGER PRIMARY KEY, order_id INTEGER\
+  \ NOT NULL, old_status TEXT, new_status TEXT, changed_at TEXT NOT NULL);\nCREATE TABLE orders_archive\
+  \ (id INTEGER, customer_id INTEGER, amount INTEGER, status TEXT, created_at TEXT, deleted_at TEXT NOT\
+  \ NULL);\nCREATE TRIGGER trg_orders_status_audit AFTER UPDATE OF status ON orders\nWHEN OLD.status IS\
+  \ NOT NEW.status\nBEGIN\n  INSERT INTO orders_audit(order_id, old_status, new_status, changed_at)\n\
+  \  VALUES (OLD.id, OLD.status, NEW.status, CURRENT_TIMESTAMP);\nEND;\nCREATE TRIGGER trg_orders_archive\
+  \ AFTER DELETE ON orders\nBEGIN\n  INSERT INTO orders_archive(id, customer_id, amount, status, created_at,\
+  \ deleted_at)\n  VALUES (OLD.id, OLD.customer_id, OLD.amount, OLD.status, OLD.created_at, CURRENT_TIMESTAMP);\n\
+  END;\n"

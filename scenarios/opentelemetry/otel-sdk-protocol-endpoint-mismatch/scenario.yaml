@@ -1,0 +1,153 @@
+title: Four Services, Four Different Ways to Miss the Collector
+slug: otel-sdk-protocol-endpoint-mismatch
+technology: Opentelemetry
+category: Core Skills
+difficulty: easy
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1200
+max_score: 100
+is_free: true
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: After the platform rollout no service exports telemetry and every SDK log is full of connection
+  errors. The four Deployments each got a hand-edited OTLP setting: protocol and port do not belong together, one
+  URL has the wrong scheme and one points to a port the Service does not expose. Make all four export to the Collector
+  (traces, metrics and logs).
+
+
+  ENVIRONMENT: FixitLab''s OpenTelemetry console: a Collector configuration (collector.yaml), the per-service SDK
+  environment (services.yaml) and read-only backends (traces, metrics, logs) fed by a deterministic synthetic workload
+  of 60 shop requests.
+
+
+  SYMPTOM: No service exports telemetry; the SDK logs show connection errors for all four Deployments.
+
+
+  OBJECTIVE: Four SDKs with four different OTLP transport mistakes: protocol vs port, scheme, and a port the Service
+  does not expose.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated
+  against the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry
+  is a deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are
+  not byte-identical. Only the components and options the model knows are reproduced (see `otelcol components`);
+  other valid contrib components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all). Timing is scripted: SDK batch
+  delays, batch/tail-sampling waits and the memory spike are deterministic numbers, not measured; retry queues,
+  exporter back-pressure and real memory use are not modelled. Tempo, Prometheus and Loki are models: the viewers
+  and the curl-able APIs (search, query, query_range) return their documented JSON shapes for those endpoints only;
+  Jaeger and Zipkin UIs are not modelled and the trace viewer is this console''s own. The SDK side is the OTEL_*
+  environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides, auto-instrumentation specifics
+  and declarative file configuration are only modelled where a lab needs them (propagators, samplers, protocol/endpoint,
+  semantic-convention opt-in, temporality, metric views).'
+objectives:
+- Read the SDK error of each service
+- Match protocol and port (4317 gRPC, 4318 HTTP)
+- Fix scheme and port
+- Verify all three signals
+initial_state: No service exports telemetry; the SDK logs show connection errors for all four Deployments.
+hints:
+- order: 1
+  cost: 0
+  content: '`kubectl logs deploy/frontend` (and the other services) print the SDK''s export error.'
+- order: 2
+  cost: 10
+  content: OTEL_EXPORTER_OTLP_PROTOCOL grpc talks to the receiver on 4317; http/protobuf talks to 4318.
+- order: 3
+  cost: 25
+  content: The default protocol of the SDKs here is http/protobuf; a Service port that is not exposed is refused.
+- order: 4
+  cost: 40
+  content: 'environment.txt: the receivers are plaintext, so an https:// endpoint cannot work.'
+- order: 5
+  cost: 60
+  content: Make every OTEL_EXPORTER_OTLP_ENDPOINT http://otel-collector:4318 with the default protocol (or 4317
+    with grpc) and apply services.yaml.
+estimated_minutes: 20
+xp_reward: 110
+summary: 'Four SDKs with four different OTLP transport mistakes: protocol vs port, scheme, and a port the Service
+  does not expose.'
+tags:
+- fix
+- hands-on
+- opentelemetry
+- collector
+- observability
+- otlp
+- sdk
+- networking
+what_you_will_learn:
+- OTLP gRPC versus HTTP ports
+- Endpoint scheme and TLS
+- Reading SDK export errors
+consoles:
+- otel
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: frontend_checkout
+    command: '# task:frontend_checkout'
+    next_on: task_check
+    title: frontend and checkout export to the Collector
+    instruction: '`kubectl logs deploy/frontend` prints the SDK error; gRPC is OTLP on 4317, HTTP/protobuf is OTLP
+      on 4318. Press Check this task when you are done; the check reads the live state of the environment.'
+    expected_output: frontend and checkout export to the Collector
+  - step: 2
+    task: payment_inventory
+    command: '# task:payment_inventory'
+    next_on: task_check
+    title: payment and inventory export to the Collector
+    instruction: An https:// endpoint needs a TLS receiver; the Service only exposes two ports (see environment.txt).
+      Press Check this task when you are done; the check reads the live state of the environment.
+    expected_output: payment and inventory export to the Collector
+  - step: 3
+    task: all
+    command: '# task:all'
+    next_on: task_check
+    title: Complete traces, metrics and logs from all four services arrive
+    instruction: After the rolling restart check `backend summary` and `backend logs`. Press Check this task when
+      you are done; the check reads the live state of the environment.
+    expected_output: Complete traces, metrics and logs from all four services arrive
+tasks:
+- id: task_1
+  title: Four Services, Four Different Ways to Miss the Collector
+  description: 'Four SDKs with four different OTLP transport mistakes: protocol vs port, scheme, and a port the
+    Service does not expose.'
+  background: No service exports telemetry; the SDK logs show connection errors for all four Deployments.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A service still cannot export, or a signal from a service is missing, or the receivers were changed.
+solution:
+  summary: Use http://otel-collector:4318 with http/protobuf (or :4317 with grpc) for all four services; no https,
+    no 4319; apply services.yaml.
+  files_changed: []
+  commands_run:
+  - Use http://otel-collector:4318 with http/protobuf (or :4317 with grpc) for all four services; no https, no 4319;
+    apply services.yaml.
+  reference_docs: opentelemetry-collector
+limitations:
+- 'This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated against
+  the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry is a
+  deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are not byte-identical.'
+- Only the components and options the model knows are reproduced (see `otelcol components`); other valid contrib
+  components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all).
+- 'Timing is scripted: SDK batch delays, batch/tail-sampling waits and the memory spike are deterministic numbers,
+  not measured; retry queues, exporter back-pressure and real memory use are not modelled.'
+- 'Tempo, Prometheus and Loki are models: the viewers and the curl-able APIs (search, query, query_range) return
+  their documented JSON shapes for those endpoints only; Jaeger and Zipkin UIs are not modelled and the trace viewer
+  is this console''s own.'
+- 'The SDK side is the OTEL_* environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides,
+  auto-instrumentation specifics and declarative file configuration are only modelled where a lab needs them (propagators,
+  samplers, protocol/endpoint, semantic-convention opt-in, temporality, metric views).'
+scenario_type: fix

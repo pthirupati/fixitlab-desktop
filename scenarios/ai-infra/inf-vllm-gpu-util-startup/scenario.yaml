@@ -1,0 +1,162 @@
+title: 'vLLM Fails at Startup: Free Memory Below the Requested Utilisation'
+slug: inf-vllm-gpu-util-startup
+technology: ai-infra
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+time_limit: 1200
+max_score: 100
+is_free: false
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: vLLM Fails at Startup: Free Memory Below the Requested
+  Utilisation.
+
+
+  ENVIRONMENT: A GPU inference server you reach through the lab terminal (typed commands) and a Files tab for its
+  configuration files: vLLM or Triton under systemd or Kubernetes, model weights under /models, NVIDIA H100 80GB
+  cards. A live checklist shows each task as the service reaches that state.
+
+
+  SYMPTOM: vllm.service fails with ''Free memory on device ... is less than desired GPU memory utilization''. A
+  forgotten server of a colleague is on the GPU and the production embedding service shares it.
+
+
+  OBJECTIVE: Free what is safe to free on GPU 0 and size the utilisation to what the production embedding service
+  leaves.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live state of the node and every constraint
+  (production workloads untouched, existing settings kept, nothing hidden) must hold. The checklist updates as you
+  work and each task can be checked on its own; nothing is checked by a marker file, and one-command shortcuts that
+  skip the diagnosis fail a constraint.
+
+
+  LIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure
+  is computed by a small deterministic model from the node state, never measured; do not use these numbers to size
+  or tune real hardware. Free memory = card total - other processes - 0.4 GiB reserve; vLLM''s wording of the check
+  follows recent releases, other versions phrase it differently. The orphan is a plain process; real orphans are
+  often inside tmux sessions or containers.'
+initial_state: vllm.service fails with 'Free memory on device ... is less than desired GPU memory utilization'.
+  A forgotten server of a colleague is on the GPU and the production embedding service shares it.
+objectives:
+- Read the error and see who holds the memory
+- Stop the orphaned server (and nothing else)
+- Lower the utilisation to what remains
+- Confirm the server is healthy
+hints:
+- order: 1
+  cost: 0
+  content: The error prints free versus requested memory. nvidia-smi --query-compute-apps shows who holds GPU 0.
+- order: 2
+  cost: 10
+  content: ps -o pid,user,etime,cmd -p <pid> tells which holder is unmanaged and old and which is a production service.
+- order: 3
+  cost: 25
+  content: 'Stop only the orphan. Then re-read the error: the card may still have less free than 0.90 asks for.'
+- order: 4
+  cost: 40
+  content: Requested memory is utilisation x total; free is total minus what the embedding service and a small reserve
+    hold.
+- order: 5
+  cost: 60
+  content: kill the orphan's PID; GPU_MEM_UTIL=0.85; systemctl restart vllm; curl /health.
+summary: Free what is safe to free on GPU 0 and size the utilisation to what the production embedding service leaves.
+estimated_minutes: 20
+xp_reward: 170
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- ai-infra
+- inference
+- llm
+- vllm
+- gpu-memory-utilization
+- vram
+what_you_will_learn:
+- The startup free-memory check
+- Finding orphaned GPU processes
+- Sharing a GPU between services
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'vLLM Fails at Startup: Free Memory Below the Requested Utilisation'
+  description: Free what is safe to free on GPU 0 and size the utilisation to what the production embedding service
+    leaves.
+  background: vllm.service fails with 'Free memory on device ... is less than desired GPU memory utilization'. A
+    forgotten server of a colleague is on the GPU and the production embedding service shares it.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The orphan still holds memory, the embedding service was stopped, the utilisation does not fit,
+      or /health was not checked.
+solution:
+  summary: kill the orphaned vllm serve; set GPU_MEM_UTIL=0.85; systemctl restart vllm; curl -s localhost:8000/health.
+  files_changed: []
+  commands_run:
+  - kill the orphaned vllm serve; set GPU_MEM_UTIL=0.85; systemctl restart vllm; curl -s localhost:8000/health.
+  reference_docs: gpu-fundamentals
+consoles:
+- gpu
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Read the error and see who holds the memory
+    instruction: journalctl -u vllm; nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv Press
+      Check this task when you are done; the check reads the live state of the node.
+    expected_output: Read the error and see who holds the memory
+  - step: 2
+    task: orphan
+    command: '# task:orphan'
+    next_on: task_check
+    title: Stop the orphaned server (and nothing else)
+    instruction: 'ps -o pid,user,etime,cmd -p <pid>: alice''s EngineCore is 2 days old and unmanaged; triton-embed
+      is production. Press Check this task when you are done; the check reads the live state of the node.'
+    expected_output: Stop the orphaned server (and nothing else)
+  - step: 3
+    task: util
+    command: '# task:util'
+    next_on: task_check
+    title: Lower --gpu-memory-utilization to what the embedding service leaves free
+    instruction: 'Total minus triton-embed''s 8 GiB and a small reserve: 0.90 is just too much. Press Check this
+      task when you are done; the check reads the live state of the node.'
+    expected_output: Lower --gpu-memory-utilization to what the embedding service leaves free
+  - step: 4
+    task: health
+    command: '# task:health'
+    next_on: task_check
+    title: Confirm the server is healthy
+    instruction: curl -s -o /dev/null -w '%{http_code}' localhost:8000/health Press Check this task when you are
+      done; the check reads the live state of the node.
+    expected_output: Confirm the server is healthy
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- Free memory = card total - other processes - 0.4 GiB reserve; vLLM's wording of the check follows recent releases,
+  other versions phrase it differently.
+- The orphan is a plain process; real orphans are often inside tmux sessions or containers.

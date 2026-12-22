@@ -1,0 +1,161 @@
+slug: bm-thermal-fan-burnin
+title: 'burnin-03 Throttles Under Stress: Respond to the Fan Alert'
+technology: baremetal
+category: Fix
+difficulty: hard
+scenario_type: fix
+time_limit: 1500
+max_score: 100
+lab_mode: simulation
+simulation_type: baremetal
+infrastructure_type: simulation
+is_free: false
+description: 'CONTEXT: The bare-metal operations team has raised a ticket: burnin-03 Throttles Under Stress: Respond
+  to the Fan Alert.
+
+
+  ENVIRONMENT: FixitLab''s MAAS console for a small bare-metal site: a region controller (region-1) and a rack controller
+  (rack-1) serving VLANs mgmt (BMC network, vid 10), pxe (vid 20), storage (vid 30) and rack-b (vid 40); servers
+  with IPMI/Redfish BMCs; an IPMI console with ipmitool; and DC-Ops technicians who work on machines marked Broken.
+
+
+  SYMPTOM: burnin-03''s CPU stress test aborts with thermal throttling and the BMC logged a fan alarm. burnin-01
+  and burnin-02 are Deployed in the same rack and must keep running.
+
+
+  OBJECTIVE: Identify the failed fan from the BMC, take burnin-03 out of service, have the fan replaced, clear the
+  stale events only after the repair, and prove the node holds temperature under stress.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live MAAS, BMC, network and hardware
+  state, and every constraint (no other machine disturbed, least privilege kept, no failed test overridden) must
+  hold. The checklist updates as you work and each task can be checked on its own; nothing is checked by a marker
+  file.
+
+
+  LIMITATIONS: A training model of MAAS 3.x, IPMI 2.0 and a server rack, not real hardware or a real MAAS region:
+  it was never compared with a production MAAS, and commissioning, testing and deployment take seconds.'
+objectives:
+- Read the BMC fan sensors and event log to find the failed fan
+- Mark burnin-03 Broken with a comment naming the fan
+- Have DC-Ops replace that fan, then clear the BMC event log
+- Mark it fixed and pass the CPU stress test
+initial_state: burnin-03's CPU stress test aborts with thermal throttling and the BMC logged a fan alarm. burnin-01
+  and burnin-02 are Deployed in the same rack and must keep running.
+hints:
+- order: 1
+  cost: 0
+  content: 'The failed test says the CPU throttled. The BMC reports sensors that explain why: temperatures, fans
+    and a log of threshold events.'
+- order: 2
+  cost: 10
+  content: In the IPMI console, ipmitool sdr type Fan lists each fan with its speed and state. A fan at 0 RPM is
+    the suspect.
+- order: 3
+  cost: 25
+  content: 'Take the node out of the pool before anyone works on it: Mark broken with a comment that names the fan.'
+- order: 4
+  cost: 40
+  content: A DC-Ops work order replaces the fan on a Broken, powered-off machine. Clearing the event log first does
+    nothing, because the alarm asserts again while the fan is dead.
+- order: 5
+  cost: 60
+  content: After the replacement, clear the event log with ipmitool sel clear (an OPERATOR session is enough), Mark
+    fixed, and run the CPU stress test.
+summary: Identify the failed fan from the BMC, take burnin-03 out of service, have the fan replaced, clear the stale
+  events only after the repair, and prove the node holds temperature under stress.
+estimated_minutes: 25
+xp_reward: 190
+prerequisites:
+- Basic baremetal literacy
+tags:
+- fix
+- hands-on
+- baremetal
+- maas
+- thermal
+- fan
+- bmc
+- hardware-test
+linked_tutorial: bare-metal-datacenter-zero-hero
+what_you_will_learn:
+- Reading BMC fan and temperature sensors and the system event log with ipmitool
+- Why a hardware alert must be repaired before it is cleared
+- Re-validating a repaired node under stress before returning it to service
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab physical server lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - baremetal
+  - bash
+  - coreutils
+  - journalctl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'burnin-03 Throttles Under Stress: Respond to the Fan Alert'
+  description: Identify the failed fan from the BMC, take burnin-03 out of service, have the fan replaced, clear
+    the stale events only after the repair, and prove the node holds temperature under stress.
+  background: burnin-03's CPU stress test aborts with thermal throttling and the BMC logged a fan alarm. burnin-01
+    and burnin-02 are Deployed in the same rack and must keep running.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The failed fan was not identified and replaced, the event log still has critical entries or was
+      cleared too early, or the stress test has not passed.
+solution:
+  summary: ipmitool sdr type Fan -> FAN3 0 RPM; Mark broken (FAN3); Hardware work order replace_fan FAN3; ipmitool
+    sel clear; Mark fixed; Test stress-ng-cpu-short.
+  files_changed: []
+  commands_run:
+  - ipmitool sdr type Fan -> FAN3 0 RPM; Mark broken (FAN3); Hardware work order replace_fan FAN3; ipmitool sel
+    clear; Mark fixed; Test stress-ng-cpu-short.
+  reference_docs: baremetal-fundamentals
+jira_priority: High
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: burnin-03 was marked Broken with a comment naming the failed fan
+    instruction: 'IPMI console: ipmitool -I lanplus -H 10.20.0.103 -U admin -P <password> -L OPERATOR sdr type Fan
+      (and sel list). Then Mark broken with a comment like `FAN3 failed`. Press Check this task when you are done;
+      the check reads the live MAAS state.'
+    expected_output: burnin-03 was marked Broken with a comment naming the failed fan
+  - step: 2
+    task: replace
+    command: '# task:replace'
+    next_on: task_check
+    title: FAN3 is replaced (and nothing else)
+    instruction: 'Machine > Hardware: DC-Ops work order, replace_fan, FAN3. The machine must be Broken and powered
+      off. Press Check this task when you are done; the check reads the live MAAS state.'
+    expected_output: FAN3 is replaced (and nothing else)
+  - step: 3
+    task: sel
+    command: '# task:sel'
+    next_on: task_check
+    title: The BMC event log has no critical entries, cleared after the repair
+    instruction: ipmitool ... sel clear (needs OPERATOR). Before the fan is replaced the alarm just asserts again.
+      Press Check this task when you are done; the check reads the live MAAS state.
+    expected_output: The BMC event log has no critical entries, cleared after the repair
+  - step: 4
+    task: retest
+    command: '# task:retest'
+    next_on: task_check
+    title: The CPU stress test passes after the repair and burnin-03 is Ready
+    instruction: Mark fixed, then Tests > Test hardware with stress-ng-cpu-short. Press Check this task when you
+      are done; the check reads the live MAAS state.
+    expected_output: The CPU stress test passes after the repair and burnin-03 is Ready
+limitations:
+- 'A training model of MAAS 3.x, IPMI 2.0 and a server rack, not real hardware or a real MAAS region: it was never
+  compared with a production MAAS, and commissioning, testing and deployment take seconds.'

@@ -1,0 +1,266 @@
+title: 'The database has been down since someone ''tuned'' my.cnf: mysqld exits at start'
+slug: my-mysqld-wont-start-two-config-faults
+technology: mysql
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: |-
+  CONTEXT: The database has been down since someone 'tuned' my.cnf: mysqld exits at start. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
+
+  SYMPTOM / STARTING STATE: After a maintenance edit of my.cnf the application cannot connect: ERROR 2002 Can't connect to local MySQL server through socket. systemctl restart mysql fails. The error log is the only place that says why.
+
+  OBJECTIVE: Read the error log, fix the first fault in my.cnf, restart, find that a second fault was hiding behind it, and bring the server up with safe settings.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: diagnose a failed start from the error log, not from guesses'
+initial_state: 'After a maintenance edit of my.cnf the application cannot connect: ERROR 2002 Can''t connect to
+  local MySQL server through socket. systemctl restart mysql fails. The error log is the only place that says why.
+  solution.sql contains the starting point; the tests fail until you finish it.'
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - The shell escape works while the server is down: \! tail -n 20 /var/log/mysql/error.log. The
+    first [ERROR] line names the unknown variable.'
+- order: 2
+  cost: 10
+  content: APPROACH - innodb_buffer_pool_sze is a typo of innodb_buffer_pool_size. mysqld refuses to start on an
+    unknown option instead of ignoring it. Fix the name in my.cnf and restart.
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - After the typo is fixed the restart fails again with a different [ERROR] about the buffer
+    pool: read the log again. 6G cannot be allocated on a 4 GiB host.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - Pick a size that fits the machine and leaves room for the OS and per-connection memory
+    (250 connections): innodb_buffer_pool_size = 1G.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION - Final my.cnf: innodb_buffer_pool_size = 1G with the other three options unchanged. In
+    solution.sql: \! systemctl restart mysql, then SHOW VARIABLES LIKE ''innodb_buffer_pool_size'';'
+summary: Read the error log, fix the first fault in my.cnf, restart, find that a second fault was hiding behind
+  it, and bring the server up with safe settings.
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic MySQL SQL literacy
+tags:
+- fix
+- hands-on
+- mysql
+- startup
+- error-log
+- my.cnf
+- innodb-buffer-pool
+linked_tutorial: mysql-dba-zero-hero
+what_you_will_learn:
+- Diagnose a failed start from the error log, not from guesses
+- Know that mysqld refuses unknown options and oversized buffer pools
+- Fix faults one at a time and re-read the log after each restart
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+environment:
+  nodes:
+  - role: primary
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'The database has been down since someone ''tuned'' my.cnf: mysqld exits at start'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - my.cnf
+  - solution.sql
+  commands_run:
+  - '[mysqld]'
+  - server-id = 1
+  - max_connections = 250
+  - innodb_buffer_pool_size = 1G
+  - bind-address = 0.0.0.0
+  - \! systemctl restart mysql
+  - SHOW VARIABLES LIKE 'innodb_buffer_pool_size';
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  instructions: |
+    The server is DOWN: SQL statements fail with ERROR 2002, but the client's shell escape still works.
+
+      \! systemctl status mysql
+      \! tail -n 20 /var/log/mysql/error.log
+      \! cat my.cnf
+
+    Edit my.cnf and restart with \! systemctl restart mysql from solution.sql. The host has 4 GiB of RAM.
+
+    After your script runs the server must be up, keep server-id 1 and max_connections 250, and run with an innodb_buffer_pool_size that fits the machine (at least 512 MiB, at most 2 GiB). It must still listen on bind-address 0.0.0.0.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. my.cnf is a configuration file the modelled server reads when it restarts or reloads.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE heartbeat (id INTEGER PRIMARY KEY, ts TEXT);
+      INSERT INTO heartbeat VALUES (1, '2026-10-26 08:00:00');
+      LAB LOG '[System] [MY-010116] [Server] /usr/sbin/mysqld (mysqld 8.0.36) starting as process 1042';
+      LAB LOG '[ERROR] [MY-000067] [Server] unknown variable ''innodb_buffer_pool_sze=6G''.';
+      LAB LOG '[ERROR] [MY-010119] [Server] Aborting';
+      LAB LOG '[System] [MY-010910] [Server] /usr/sbin/mysqld: Shutdown complete';
+      LAB SERVER DOWN;
+    readonly: true
+  - path: my.cnf
+    content: |
+      [mysqld]
+      server-id = 1
+      max_connections = 250
+      innodb_buffer_pool_sze = 6G
+      bind-address = 0.0.0.0
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- The server is down. Diagnose with the shell escape:
+      -- \! tail -n 20 /var/log/mysql/error.log
+    readonly: false
+  visible_tests:
+  - name: the server is up
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert engine.down is None, 'mysqld is still down: read the error log'
+  - name: the data is intact
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql('SELECT COUNT(*) FROM heartbeat')[0][0] == 1
+  hidden_tests:
+  - name: buffer pool fits the host (512 MiB to 2 GiB)
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      v = int(sql("SHOW VARIABLES LIKE 'innodb_buffer_pool_size'")[0][1])
+      assert 512 * 1024 ** 2 <= v <= 2 * 1024 ** 3, v
+  - name: server-id kept
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'server_id'")[0][1] == '1'
+  - name: max_connections kept
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'max_connections'")[0][1] == '250'
+  - name: bind-address kept in my.cnf
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      c = FILES['my.cnf']
+      assert 'bind-address' in c and '0.0.0.0' in c
+  - name: the typo is gone from my.cnf
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'sze' not in FILES['my.cnf']
+  - name: the error log shows a clean start
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert engine.log and 'ready for connections' in engine.log[-1], engine.log[-3:]
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  -- my.cnf
+  [mysqld]
+  server-id = 1
+  max_connections = 250
+  innodb_buffer_pool_size = 1G
+  bind-address = 0.0.0.0
+
+
+  -- solution.sql
+  \! systemctl restart mysql
+  SHOW VARIABLES LIKE 'innodb_buffer_pool_size';

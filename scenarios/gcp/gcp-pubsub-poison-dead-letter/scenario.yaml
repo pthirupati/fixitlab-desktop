@@ -1,0 +1,168 @@
+title: orders-worker Redelivers Duplicates and Chokes on a Poison Message
+slug: gcp-pubsub-poison-dead-letter
+technology: gcp
+category: Build
+difficulty: hard
+lab_mode: simulation
+simulation_type: gcp
+infrastructure_type: docker
+time_limit: 1200
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The cloud operations team has raised a ticket: orders-worker Redelivers Duplicates and Chokes
+  on a Poison Message.
+
+
+  ENVIRONMENT: FixitLab''s Google Cloud Console and Cloud Shell for project fixitlab-prod-247319: VPC vpc-prod with
+  subnet-us-central1, firewall rules, Compute Engine instance web01 (Debian 12, tag web), persistent disks, Cloud
+  Storage, IAM and Cloud Monitoring. Everything runs locally; no real Google Cloud account is used.
+
+
+  SYMPTOM: Every order is processed twice and one malformed message blocks the backlog. The consumer needs about
+  45 s per message and the ack deadline is 10 s. There is no dead-letter topic.
+
+
+  OBJECTIVE: Fix the acknowledgement deadline, create and attach a dead-letter topic, and grant the Pub/Sub service
+  agent the permissions dead lettering needs.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live project state and every constraint
+  (least privilege kept, nothing else disturbed, no resource deleted and re-created) must hold. The checklist updates
+  as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of a Google Cloud project, not the real platform: it was never compared with a live
+  project, settings apply instantly, and quotas, billing and propagation delays are not modelled.'
+initial_state: Every order is processed twice and one malformed message blocks the backlog. The consumer needs about
+  45 s per message and the ack deadline is 10 s. There is no dead-letter topic.
+objectives:
+- Set the ack deadline between 60 and 600 seconds
+- Create orders-dlq and attach it with 5-10 delivery attempts
+- Grant the Pub/Sub service agent publisher on the topic and subscriber on the subscription
+- Run the subscription health check
+hints:
+- order: 1
+  cost: 0
+  content: Duplicates mean messages are redelivered before they are acknowledged.
+- order: 2
+  cost: 10
+  content: Compare the consumer's processing time with the subscription's acknowledgement deadline.
+- order: 3
+  cost: 25
+  content: A poison message needs a dead-letter topic and a maximum number of delivery attempts.
+- order: 4
+  cost: 40
+  content: 'Dead lettering publishes as the Pub/Sub service agent shown in the console: it needs roles/pubsub.publisher
+    on orders-dlq and roles/pubsub.subscriber on orders-worker.'
+- order: 5
+  cost: 60
+  content: gcloud pubsub subscriptions update orders-worker --ack-deadline=60 --dead-letter-topic=orders-dlq --max-delivery-attempts=5,
+    then grant the two roles.
+summary: Fix the acknowledgement deadline, create and attach a dead-letter topic, and grant the Pub/Sub service
+  agent the permissions dead lettering needs.
+estimated_minutes: 20
+xp_reward: 200
+prerequisites:
+- Basic Google Cloud console and gcloud familiarity
+tags:
+- fix
+- hands-on
+- gcp
+- google-cloud
+- pubsub
+- messaging
+- dead-letter
+linked_tutorial: gcp-cloud-zero-hero
+what_you_will_learn:
+- Ack deadline versus processing time
+- Dead-letter topics and delivery attempts
+- The service agent permissions dead lettering needs
+environment:
+  nodes:
+  - role: primary
+    os: Debian GNU/Linux 12
+    hostname: web01
+    ip: 10.128.0.4
+    specs: e2-medium (2 vCPU / 4 GiB)
+  pre_installed:
+  - gcp-console
+  credentials:
+  - user: admin@fixitlab.io
+    password: lab123
+tasks:
+- id: task_1
+  title: orders-worker Redelivers Duplicates and Chokes on a Poison Message
+  description: Fix the acknowledgement deadline, create and attach a dead-letter topic, and grant the Pub/Sub service
+    agent the permissions dead lettering needs.
+  background: Every order is processed twice and one malformed message blocks the backlog. The consumer needs about
+    45 s per message and the ack deadline is 10 s. There is no dead-letter topic.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The ack deadline is too short, no valid dead-letter topic is attached, the service agent lacks
+      a role, or the health check is not healthy.
+solution:
+  summary: gcloud pubsub subscriptions update orders-worker --ack-deadline=60 --dead-letter-topic=orders-dlq --max-delivery-attempts=5;
+    gcloud pubsub topics add-iam-policy-binding orders-dlq --member=<service agent> --role=roles/pubsub.publisher;
+    gcloud pubsub subscriptions add-iam-policy-binding orders-worker --member=<service agent> --role=roles/pubsub.subscriber;
+    health check is healthy.
+  files_changed: []
+  commands_run:
+  - gcloud pubsub subscriptions update orders-worker --ack-deadline=60 --dead-letter-topic=orders-dlq --max-delivery-attempts=5;
+    gcloud pubsub topics add-iam-policy-binding orders-dlq --member=<service agent> --role=roles/pubsub.publisher;
+    gcloud pubsub subscriptions add-iam-policy-binding orders-worker --member=<service agent> --role=roles/pubsub.subscriber;
+    health check is healthy.
+  reference_docs: gcp-fundamentals
+consoles:
+- gcp
+- terminal
+lab_servers:
+- id: web01
+  role: primary
+  hostname: web01
+  persona: gcp
+  appears_in:
+  - gcp
+  - terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: ack
+    command: '# task:ack'
+    next_on: task_check
+    title: Raise the ack deadline to 60-600 seconds
+    instruction: Subscription > Edit > Acknowledgement deadline (gcloud pubsub subscriptions update orders-worker
+      --ack-deadline=60). Press Check this task when you are done; the check reads the live project state.
+    expected_output: Raise the ack deadline to 60-600 seconds
+  - step: 2
+    task: dlq
+    command: '# task:dlq'
+    next_on: task_check
+    title: Create a dead-letter topic and attach it with 5-10 delivery attempts
+    instruction: Create topic orders-dlq, then Subscription > Edit > Dead lettering (--dead-letter-topic=orders-dlq
+      --max-delivery-attempts=5). Press Check this task when you are done; the check reads the live project state.
+    expected_output: Create a dead-letter topic and attach it with 5-10 delivery attempts
+  - step: 3
+    task: iam
+    command: '# task:iam'
+    next_on: task_check
+    title: Grant the Pub/Sub service agent publisher on the dead-letter topic and subscrib…
+    instruction: 'Dead lettering also needs IAM: roles/pubsub.publisher on orders-dlq and roles/pubsub.subscriber
+      on orders-worker for the service agent shown in the Console. Press Check this task when you are done; the
+      check reads the live project state.'
+    expected_output: Grant the Pub/Sub service agent publisher on the dead-letter topic and subscriber on the subscription
+  - step: 4
+    task: verify
+    command: '# task:verify'
+    next_on: task_check
+    title: The subscription health check reports healthy
+    instruction: Subscription > Check health. Press Check this task when you are done; the check reads the live
+      project state.
+    expected_output: The subscription health check reports healthy
+limitations:
+- 'A training model of a Google Cloud project, not the real platform: it was never compared with a live project,
+  settings apply instantly, and quotas, billing and propagation delays are not modelled.'

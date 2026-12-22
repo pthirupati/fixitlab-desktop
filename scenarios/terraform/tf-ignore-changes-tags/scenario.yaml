@@ -1,0 +1,145 @@
+title: 'Stop Fighting the Tagging Bot: Narrow ignore_changes'
+slug: tf-ignore-changes-tags
+difficulty: medium
+category: Fix
+description: 'CONTEXT: The platform team has raised a ticket: Stop Fighting the Tagging Bot: Narrow ignore_changes.
+
+
+  ENVIRONMENT: FixitLab''s Terraform workspace: the HCL files of the stack in the editor, a Terraform CLI console
+  (init, validate, plan, apply, destroy, import, state, workspace, force-unlock, output), a read-only aws CLI, a
+  Runbook tab with the ticket and CI status, and a modelled AWS account.
+
+
+  SYMPTOM: aws_instance.worker has CostCenter and LastScan tags added outside Terraform. Each plan removes them,
+  and this change also resizes the instance from t3.small to t3.medium.
+
+
+  OBJECTIVE: A bot owns two tags and every apply strips them. Ignore changes to tags only, and still resize the
+  instance in place.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the real workspace (files, state, backend,
+  locks and the account) and every constraint (nothing else changed or destroyed, guard rails kept) must hold. The
+  checklist updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: a subset of the language,
+  resource types and CLI flags, and the AWS account is an in-session model.'
+initial_state: aws_instance.worker has CostCenter and LastScan tags added outside Terraform. Each plan removes them,
+  and this change also resizes the instance from t3.small to t3.medium.
+objectives:
+- Read the plan and see which tag changes are only the bot's
+- Make Terraform ignore changes to tags without ignoring the whole resource
+- Apply the resize in place while the bot's tags survive
+- Finish with a clean plan
+lab_mode: simulation
+simulation_type: terraform
+time_limit: 1200
+max_score: 100
+is_free: false
+hints:
+- order: 1
+  cost: 0
+  content: 'terraform plan shows tags being reduced to Name and Env: those are the bot''s tags being removed.'
+- order: 2
+  cost: 10
+  content: lifecycle { ignore_changes = [...] } tells Terraform not to correct drift on the arguments you list.
+- order: 3
+  cost: 25
+  content: ignore_changes = all would also hide the instance_type resize you need, so list only the argument the
+    bot touches.
+- order: 4
+  cost: 40
+  content: 'Order matters: put the lifecycle rule in before the apply, otherwise the first apply removes the tags.'
+- order: 5
+  cost: 60
+  content: Add lifecycle { ignore_changes = [tags] } to aws_instance.worker, run terraform apply (an in-place update
+    of instance_type) and terraform plan.
+requires_companion_hosts: false
+dual_terminal: false
+jira_priority: Medium
+technology: terraform
+summary: A bot owns two tags and every apply strips them. Ignore changes to tags only, and still resize the instance
+  in place.
+estimated_minutes: 20
+xp_reward: 140
+prerequisites:
+- Basic terraform literacy
+tags:
+- fix
+- hands-on
+- terraform
+- iac
+- lifecycle
+- ignore_changes
+- drift
+linked_tutorial: terraform-iac-zero-hero
+what_you_will_learn:
+- ignore_changes scope
+- Sharing a resource with another automation
+- Order of lifecycle edits and applies
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Terraform workspace
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - terraform
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Stop Fighting the Tagging Bot: Narrow ignore_changes'
+  description: A bot owns two tags and every apply strips them. Ignore changes to tags only, and still resize the
+    instance in place.
+  background: aws_instance.worker has CostCenter and LastScan tags added outside Terraform. Each plan removes them,
+    and this change also resizes the instance from t3.small to t3.medium.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: ignore_changes is missing or is `all`, the bot's tags were removed, the instance was replaced
+      or the plan is not clean.
+solution:
+  summary: Add lifecycle { ignore_changes = [tags] } to aws_instance.worker, terraform apply -auto-approve (instance_type
+    changes in place, bot tags kept), terraform plan (no changes).
+  files_changed: []
+  commands_run:
+  - Add lifecycle { ignore_changes = [tags] } to aws_instance.worker, terraform apply -auto-approve (instance_type
+    changes in place, bot tags kept), terraform plan (no changes).
+  reference_docs: terraform-iac-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: ignore-tags
+    command: '# task:ignore-tags'
+    next_on: task_check
+    title: The instance ignores changes to tags (and not to everything)
+    instruction: lifecycle { ignore_changes = [...] } lists the arguments Terraform must not try to correct. `all`
+      is the sledgehammer. Press Check this task when you are done; the check reads the real workspace state.
+    expected_output: The instance ignores changes to tags (and not to everything)
+  - step: 2
+    task: resized-tags-kept
+    command: '# task:resized-tags-kept'
+    next_on: task_check
+    title: The original instance is t3.medium and still carries the bot's tags
+    instruction: 'Order matters: add the lifecycle rule before applying, or the apply removes the tags first. Press
+      Check this task when you are done; the check reads the real workspace state.'
+    expected_output: The original instance is t3.medium and still carries the bot's tags
+  - step: 3
+    task: converged
+    command: '# task:converged'
+    next_on: task_check
+    title: terraform plan is clean
+    instruction: After the apply, plan again; a clean plan with the tags present means Terraform is no longer fighting
+      the bot. Press Check this task when you are done; the check reads the real workspace state.
+    expected_output: terraform plan is clean
+limitations:
+- 'A training model of Terraform 1.7 and the AWS provider, not the real binaries: a subset of the language, resource
+  types and CLI flags, and the AWS account is an in-session model.'

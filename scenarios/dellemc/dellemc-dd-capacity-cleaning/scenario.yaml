@@ -1,0 +1,164 @@
+title: The Data Domain Is at 93% and Backups Are About to Fail
+slug: dellemc-dd-capacity-cleaning
+technology: dellemc
+category: Dell platforms
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: dellemc
+infrastructure_type: docker
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: Critical
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: Expire 40000 GB from /data/col1/backup, run cleaning, then write 500 GB to prove backups work.
+estimated_minutes: 30
+xp_reward: 300
+prerequisites:
+- Basic storage concepts (volumes, LUNs, hosts, replication)
+tags:
+- capacity
+- cleaning
+- datadomain
+- dellemc
+- powermax
+what_you_will_learn:
+- Why deleted data is not free until cleaning
+- Retention locks and what they protect
+- Proving a fix with a write
+description: 'CONTEXT: Ticket BKP-6101: the Data Domain is at 93% used. Backup admins expired old backups last week,
+  but the filesystem never shrank, and tonight''s job is close to failing.
+
+
+  IMPACT: If the filesystem fills, every backup stops and restores of recent data are at risk.
+
+
+  ENVIRONMENT: FixitLab''s training Unisphere for PowerMax 10.2 with one PowerMax 2500 array (000297900123) and
+  a remote DR array (000297900456). Storage pool SRP_1 (10 TB usable); storage groups SG_web_prod (Diamond) and
+  SG_db_prod (Platinum); hosts web01 and db01 behind port groups PG_web and PG_db with fabric zones to four front-end
+  ports; SnapVX snapshots of SG_db_prod; SRDF group RDFG-10 (asynchronous) to the DR host dr01. Work in the Unisphere
+  console. Nothing here touches real storage.
+
+
+  SYMPTOM: The Data Domain filesystem reports 93% used. Backup admins deleted old data last week but the space never
+  came back, and the nightly job is close to failing.
+
+
+  OBJECTIVE: The filesystem is at most 80% used with the locked archive untouched and a 500 GB backup succeeding.
+
+
+  TASK: Work through the checklist in order in the Unisphere console. Press Check to verify against the live array;
+  each checklist item turns green on its own as the array reaches that state. RULES: Do not touch the locked compliance
+  archive (/data/col1/archive, ledger-2026.tar). LIMITATIONS: A training model of Unisphere for PowerMax and a PowerMax
+  array, not Dell software: capacity, masking, replication and performance are modelled state, not real data paths.
+  ''Rescan host'', ''Write data'', ''Advance time'' and the link/corruption controls stand in for host actions and
+  the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro and NVMe-oF
+  are not modelled.'
+initial_state: The Data Domain filesystem reports 93% used. Backup admins deleted old data last week but the space
+  never came back, and the nightly job is close to failing.
+objectives:
+- The Data Domain filesystem is at most 80% used
+- No deleted data is left waiting for cleaning
+- A 500 GB backup write succeeds
+hints:
+- order: 1
+  cost: 10
+  content: 'Where to look: Open Data Domain and compare the filesystem usage with the ''waiting for cleaning'' figure
+    and each MTree. Deleted or expired data is only returned by the cleaning cycle; until then it still counts as
+    used.'
+- order: 2
+  cost: 20
+  content: 'Step by step: Cleaning alone brings the system to about 83%. More expired backup data must go first,
+    but never from the compliance-locked archive. Data Domain > backup MTree > Expire data (about 40000 GB logical),
+    then Run cleaning, then Write 500 GB to /data/col1/backup.'
+- order: 3
+  cost: 40
+  content: 'Full solution: Expire 40000 GB from /data/col1/backup, run cleaning, then write 500 GB to prove backups
+    work. The filesystem must read at most 80% and the ''waiting for cleaning'' figure must be 0.'
+guided_mode:
+  enabled: true
+  authored: true
+  steps:
+  - step: 1
+    title: Expire data you no longer need and run cleaning until the filesystem is und…
+    instruction: Expire data you no longer need and run cleaning until the filesystem is under 80%. Press Check
+      this task when you are done; the check reads the live array state.
+    command: '# task:capacity'
+    task: capacity
+    expected_output: The Data Domain filesystem is at most 80% used
+    next_on: task_check
+  - step: 2
+    title: Run cleaning so deleted data is actually returned
+    instruction: Run cleaning so deleted data is actually returned. Press Check this task when you are done; the
+      check reads the live array state.
+    command: '# task:clean'
+    task: clean
+    expected_output: No deleted data is left waiting for cleaning
+    next_on: task_check
+  - step: 3
+    title: Prove the system takes backups again with a 500 GB write
+    instruction: Prove the system takes backups again with a 500 GB write. Press Check this task when you are done;
+      the check reads the live array state.
+    command: '# task:write'
+    task: write
+    expected_output: A 500 GB backup write succeeds
+    next_on: task_check
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab PowerMax simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated Unisphere for PowerMax
+  pre_installed:
+  - unisphere
+tasks:
+- id: task_1
+  title: The Data Domain filesystem is at most 80% used
+  description: Expire data you no longer need and run cleaning until the filesystem is under 80%
+  background: Expire 40000 GB from /data/col1/backup, run cleaning, then write 500 GB to prove backups work.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: The Data Domain filesystem is at most 80% used.'
+- id: task_2
+  title: No deleted data is left waiting for cleaning
+  description: Run cleaning so deleted data is actually returned
+  background: Expire 40000 GB from /data/col1/backup, run cleaning, then write 500 GB to prove backups work.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: No deleted data is left waiting for cleaning.'
+- id: task_3
+  title: A 500 GB backup write succeeds
+  description: Prove the system takes backups again with a 500 GB write
+  background: Expire 40000 GB from /data/col1/backup, run cleaning, then write 500 GB to prove backups work.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Not done yet: A 500 GB backup write succeeds.'
+solution:
+  summary: Expire 40000 GB from /data/col1/backup, run cleaning, then write 500 GB to prove backups work.
+  files_changed: []
+  commands_run:
+  - Expire 40000 GB from /data/col1/backup, run cleaning, then write 500 GB to prove backups work.
+  reference_docs: dellemc-fundamentals
+consoles:
+- dellemc
+- terminal
+lab_servers:
+- id: powermax-array
+  role: primary
+  hostname: 000297900123
+  persona: dellemc
+  appears_in:
+  - dellemc
+limitations:
+- 'Simulation of Unisphere for PowerMax and a PowerMax array, not Dell software: capacity, masking, replication
+  and performance are modelled state, not real data paths.'
+- '''Rescan host'', ''Write data'', ''Advance time'' and the link/corruption controls stand in for host actions
+  and the passage of time; they are not Unisphere features. Directors, FAST tiering internals, SRDF/Metro and NVMe-oF
+  are not modelled.'

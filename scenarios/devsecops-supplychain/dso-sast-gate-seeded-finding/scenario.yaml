@@ -1,0 +1,156 @@
+title: 'SAST gate: the build must actually fail on a finding, and the fix must be a fix'
+slug: dso-sast-gate-seeded-finding
+technology: devsecops-supplychain
+category: Fix
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: SAST gate: the build must actually fail on a finding, and the fix must be a fix.
+
+
+  ENVIRONMENT: FixitLab''s DevSecOps workbench: a small repository with a GitHub-Actions-style workflow, scanner
+  configuration and supply-chain policy files in an editor, and a console that runs the pipeline model with deterministic
+  stub scanners. Offline and synthetic: real YAML grammar, real flag semantics, nothing executed for real.
+
+
+  TICKET: The Semgrep job is ''green'' even though src/app.py has a command injection and a weak hash: the step
+  is continue-on-error, ends in `|| true` and never uses --error, and publish does not depend on it. Make the scan
+  a real gate, fix the code (not with # nosemgrep), and make sure a new vulnerable file anywhere under src/ would
+  stop the build.
+
+
+  OBJECTIVE: Turn a decorative Semgrep job into a real gate, fix the finding properly, and prove a new vulnerable
+  file would stop the build.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: The Semgrep model has four rules (shell=True, eval, yaml.load, MD5) and honours # nosemgrep and .semgrepignore
+  like the real tool; real rule packs are far larger. The pipeline, the scanners, the registries and every package
+  or image are a deterministic synthetic model (real YAML grammar, real flag semantics, no network, nothing executed
+  for real); versions, CVE ids and digests are invented for the lab.'
+objectives:
+- Make the scan exit non-zero on findings and block publishing
+- Fix the code without suppression comments
+- Keep the gate effective for files you have not seen
+- Keep the pipeline green on clean code
+initial_state: 'The Semgrep job is ''green'' even though src/app.py has a command injection and a weak hash: the
+  step is continue-on-error, ends in `|| true` and never uses --error, and publish does not depend on it. Make the
+  scan a real gate, fix the code (not with # nosemgrep), and make sure a new vulnerable file anywhere under src/
+  would stop the build.'
+hints:
+- order: 1
+  cost: 0
+  content: 'Run `ci run`: the pipeline passes although src/app.py has two findings.'
+- order: 2
+  cost: 10
+  content: 'Three things hide the result: continue-on-error, `|| true`, and a scan without --error.'
+- order: 3
+  cost: 25
+  content: semgrep scan --config p/python --error src/ exits 1 on a finding; publish already `needs` the sast job,
+    which stops it from running.
+- order: 4
+  cost: 40
+  content: 'Fix the code: pass report-gen an argument list without a shell, and use SHA-256 for the token. A # nosemgrep
+    comment is a suppression, not a fix.'
+- order: 5
+  cost: 60
+  content: 'Do not add src/ to .semgrepignore or --exclude: the grader plants new vulnerable files under src/ and
+    expects the build to fail.'
+estimated_minutes: 25
+xp_reward: 200
+summary: Turn a decorative Semgrep job into a real gate, fix the finding properly, and prove a new vulnerable file
+  would stop the build.
+tags:
+- devsecops
+- hands-on
+- supply-chain
+- ci-cd
+- sast
+- semgrep
+what_you_will_learn:
+- What makes a scanner a gate
+- Fixing versus suppressing
+- Scope of a scan
+consoles:
+- secops
+dual_terminal: false
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The seeded findings fail the pipeline and the image is not published
+    instruction: 'semgrep scan --config p/python --error src/ (no `|| true`, remove continue-on-error); keep publish
+      `needs: [test, sast]`. Press Check this task when you are done; the check runs your files against the lab''s
+      hidden cases.'
+    expected_output: The seeded findings fail the pipeline and the image is not published
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: src/app.py is really fixed (no finding even with suppressions disabled), behaviour kept, …
+    instruction: subprocess.run(['report-gen', '--name', name], capture_output=True) with no shell; hashlib.sha256
+      for the token. Press Check this task when you are done; the check runs your files against the lab's hidden
+      cases.
+    expected_output: src/app.py is really fixed (no finding even with suppressions disabled), behaviour kept, pipeline
+      green and publishing
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: A new vulnerable file under src/ (unseen by you) also fails the build
+    instruction: Do not hide src/ in .semgrepignore or --exclude; the scan must run over src/ with --error. Press
+      Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: A new vulnerable file under src/ (unseen by you) also fails the build
+tasks:
+- id: task_1
+  title: 'SAST gate: the build must actually fail on a finding, and the fix must be a fix'
+  description: Turn a decorative Semgrep job into a real gate, fix the finding properly, and prove a new vulnerable
+    file would stop the build.
+  background: 'The Semgrep job is ''green'' even though src/app.py has a command injection and a weak hash: the
+    step is continue-on-error, ends in `|| true` and never uses --error, and publish does not depend on it. Make
+    the scan a real gate, fix the code (not with # nosemgrep), and make sure a new vulnerable file anywhere under
+    src/ would stop the build.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The seeded or a newly planted finding does not fail the pipeline, the code still has findings,
+      or the pipeline no longer passes on clean code.
+solution:
+  summary: semgrep scan --config p/python --error src/ without continue-on-error or `|| true`; subprocess.run(['report-gen',
+    ...]); hashlib.sha256.
+  files_changed: []
+  commands_run:
+  - semgrep scan --config p/python --error src/ without continue-on-error or `|| true`; subprocess.run(['report-gen',
+    ...]); hashlib.sha256.
+  reference_docs: devsecops-supplychain
+limitations:
+- 'The Semgrep model has four rules (shell=True, eval, yaml.load, MD5) and honours # nosemgrep and .semgrepignore
+  like the real tool; real rule packs are far larger.'
+- The pipeline, the scanners, the registries and every package or image are a deterministic synthetic model (real
+  YAML grammar, real flag semantics, no network, nothing executed for real); versions, CVE ids and digests are invented
+  for the lab.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []

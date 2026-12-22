@@ -1,0 +1,36 @@
+const test = require('node:test')
+const assert = require('node:assert')
+const { isSafeExternalUrl, isAppOrigin, isPermissionAllowed } = require('../src/security')
+const { resolveCommand, READY_RE } = require('../src/backend')
+
+test('only https links leave the app', () => {
+  assert.ok(isSafeExternalUrl('https://github.com/x'))
+  for (const bad of ['http://example.com', 'file:///etc/passwd', 'javascript:alert(1)', 'data:text/html,x', 'ftp://a', 'not a url', '', 'https://'])
+    assert.equal(isSafeExternalUrl(bad), false, bad)
+})
+test('window only shows the local engine origin', () => {
+  assert.ok(isAppOrigin('http://127.0.0.1:8801/dashboard', 8801))
+  assert.equal(isAppOrigin('http://127.0.0.1:8802/', 8801), false)
+  assert.equal(isAppOrigin('http://localhost:8801/', 8801), false)
+  assert.equal(isAppOrigin('https://127.0.0.1:8801/', 8801), false)
+  assert.equal(isAppOrigin('http://127.0.0.1.evil.com:8801/', 8801), false)
+  assert.equal(isAppOrigin('http://evil.com/?http://127.0.0.1:8801/', 8801), false)
+})
+test('permissions: media for our origin only', () => {
+  assert.ok(isPermissionAllowed('media', 'http://127.0.0.1:8801/interviews', 8801))
+  assert.equal(isPermissionAllowed('media', 'https://evil.com/', 8801), false)
+  assert.equal(isPermissionAllowed('geolocation', 'http://127.0.0.1:8801/', 8801), false)
+  assert.equal(isPermissionAllowed('openExternal', 'http://127.0.0.1:8801/', 8801), false)
+})
+test('engine location: packaged vs dev vs override', () => {
+  const p = resolveCommand({ isPackaged: true, resourcesPath: '/R', repoRoot: '/repo', env: {} })
+  assert.match(p.cmd, /R[\\/]backend[\\/]fixitlab-backend/)
+  const d = resolveCommand({ isPackaged: false, resourcesPath: '/R', repoRoot: '/repo', env: {} })
+  assert.deepEqual(d.args, ['-m', 'desktop.run_server'])
+  const o = resolveCommand({ isPackaged: true, resourcesPath: '/R', repoRoot: '/repo', env: { FIXITLAB_BACKEND_CMD: 'python3 -m x' } })
+  assert.deepEqual([o.cmd, ...o.args], ['python3', '-m', 'x'])
+})
+test('ready line parser', () => {
+  assert.equal(READY_RE.exec('log\nFIXITLAB_READY port=51234\n')[1], '51234')
+  assert.equal(READY_RE.exec('nothing'), null)
+})

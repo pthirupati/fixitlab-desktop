@@ -1,0 +1,161 @@
+slug: maas-gpu-thermal-commission-stuck
+title: GPU Node Thermal Alert — Commission Stuck
+technology: baremetal
+category: Fix
+difficulty: hard
+scenario_type: fix
+time_limit: 1500
+max_score: 100
+lab_mode: simulation
+simulation_type: baremetal
+infrastructure_type: simulation
+is_free: false
+description: 'CONTEXT: The bare-metal operations team has raised a ticket: GPU Node Thermal Alert — Commission Stuck.
+
+
+  ENVIRONMENT: FixitLab''s MAAS console for a small bare-metal site: a region controller (region-1) and a rack controller
+  (rack-1) serving VLANs mgmt (BMC network, vid 10), pxe (vid 20), storage (vid 30) and rack-b (vid 40); servers
+  with IPMI/Redfish BMCs; an IPMI console with ipmitool; and DC-Ops technicians who work on machines marked Broken.
+
+
+  SYMPTOM: gpu-node-02''s CPU stress test keeps aborting with thermal throttling and the BMC logged a critical temperature
+  event, but every fan is reported healthy. gpu-node-01 in the same rack is fine.
+
+
+  OBJECTIVE: Find why gpu-node-02 throttles although no fan failed, have the real cause fixed, clear the stale event
+  afterwards, and prove the node holds temperature before it returns to Ready.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live MAAS, BMC, network and hardware
+  state, and every constraint (no other machine disturbed, least privilege kept, no failed test overridden) must
+  hold. The checklist updates as you work and each task can be checked on its own; nothing is checked by a marker
+  file.
+
+
+  LIMITATIONS: A training model of MAAS 3.x, IPMI 2.0 and a server rack, not real hardware or a real MAAS region:
+  it was never compared with a production MAAS, and commissioning, testing and deployment take seconds.'
+objectives:
+- Read the BMC temperature and fan sensors and find which one is wrong
+- Mark the node Broken with a comment that names the cause
+- Have DC-Ops fix it without replacing parts that work, then clear the BMC event log
+- Mark it fixed and pass the CPU stress test
+initial_state: gpu-node-02's CPU stress test keeps aborting with thermal throttling and the BMC logged a critical
+  temperature event, but every fan is reported healthy. gpu-node-01 in the same rack is fine.
+hints:
+- order: 1
+  cost: 0
+  content: The stress test says the CPU got too hot. The BMC shows temperatures and fan speeds side by side; compare
+    them.
+- order: 2
+  cost: 10
+  content: In the IPMI console, ipmitool sdr type Temperature and sdr type Fan. Every fan is spinning, so look at
+    which temperature is already high.
+- order: 3
+  cost: 25
+  content: 'A hot inlet with healthy fans means the air arriving at the server is too hot: hot exhaust recirculating
+    through a gap in the rack.'
+- order: 4
+  cost: 40
+  content: Mark the node Broken with a comment naming the airflow problem, then open a DC-Ops work order to clear
+    the airflow obstruction. No parts need replacing.
+- order: 5
+  cost: 60
+  content: Clear the event log with ipmitool sel clear after the repair, Mark fixed, and run the CPU stress test;
+    it must pass before the node is Ready.
+summary: Find why gpu-node-02 throttles although no fan failed, have the real cause fixed, clear the stale event
+  afterwards, and prove the node holds temperature before it returns to Ready.
+estimated_minutes: 25
+xp_reward: 190
+prerequisites:
+- Basic baremetal literacy
+tags:
+- fix
+- hands-on
+- baremetal
+- maas
+- thermal
+- airflow
+- bmc
+- hardware-test
+linked_tutorial: bare-metal-datacenter-zero-hero
+what_you_will_learn:
+- Distinguishing a cooling airflow problem from a failed fan using BMC sensors
+- Repairing the cause before clearing the alarm
+- Proving a repaired node under stress before returning it to service
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab physical server lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - baremetal
+  - bash
+  - coreutils
+  - journalctl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: GPU Node Thermal Alert — Commission Stuck
+  description: Find why gpu-node-02 throttles although no fan failed, have the real cause fixed, clear the stale
+    event afterwards, and prove the node holds temperature before it returns to Ready.
+  background: gpu-node-02's CPU stress test keeps aborting with thermal throttling and the BMC logged a critical
+    temperature event, but every fan is reported healthy. gpu-node-01 in the same rack is fine.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The airflow problem was not identified and cleared, parts were replaced unnecessarily, the event
+      log was not cleared after the repair, or the stress test has not passed.
+solution:
+  summary: sdr type Temperature shows a hot inlet; Mark broken (airflow); Hardware work order clear_airflow; ipmitool
+    sel clear; Mark fixed; Test stress-ng-cpu-short.
+  files_changed: []
+  commands_run:
+  - sdr type Temperature shows a hot inlet; Mark broken (airflow); Hardware work order clear_airflow; ipmitool sel
+    clear; Mark fixed; Test stress-ng-cpu-short.
+  reference_docs: baremetal-fundamentals
+jira_priority: High
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: gpu-node-02 is marked Broken with a comment naming blocked airflow
+    instruction: 'ipmitool -I lanplus -H 10.20.0.102 -U admin -P <password> -L OPERATOR sdr type Temperature: the
+      inlet reading is hot while sdr type Fan is healthy. Mark broken with a comment like `inlet hot, airflow blocked`.
+      Press Check this task when you are done; the check reads the live MAAS state.'
+    expected_output: gpu-node-02 is marked Broken with a comment naming blocked airflow
+  - step: 2
+    task: airflow
+    command: '# task:airflow'
+    next_on: task_check
+    title: The airflow obstruction is cleared (and no part was replaced)
+    instruction: 'Hardware tab: work order clear_airflow (machine Broken and powered off). Press Check this task
+      when you are done; the check reads the live MAAS state.'
+    expected_output: The airflow obstruction is cleared (and no part was replaced)
+  - step: 3
+    task: sel
+    command: '# task:sel'
+    next_on: task_check
+    title: The BMC event log has no critical entries, cleared after the repair
+    instruction: ipmitool ... sel clear (OPERATOR session). Press Check this task when you are done; the check reads
+      the live MAAS state.
+    expected_output: The BMC event log has no critical entries, cleared after the repair
+  - step: 4
+    task: retest
+    command: '# task:retest'
+    next_on: task_check
+    title: The CPU stress test passes after the repair and the node is Ready
+    instruction: Mark fixed, then Tests > Test hardware with stress-ng-cpu-short. Press Check this task when you
+      are done; the check reads the live MAAS state.
+    expected_output: The CPU stress test passes after the repair and the node is Ready
+limitations:
+- 'A training model of MAAS 3.x, IPMI 2.0 and a server rack, not real hardware or a real MAAS region: it was never
+  compared with a production MAAS, and commissioning, testing and deployment take seconds.'

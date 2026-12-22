@@ -1,0 +1,325 @@
+title: Restoring last night's backup makes a mess of the audit trail
+slug: sq-restore-logical-backup
+technology: sqlite
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: |-
+  CONTEXT: Restoring last night's backup makes a mess of the audit trail. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  SYMPTOM / STARTING STATE: The restore script stops with 'FOREIGN KEY constraint failed'. When someone forced it through, the audit log gained 12 phantom 'created' entries and the next new order reused the id of a deleted one.
+
+  OBJECTIVE: Repair a logical backup script so it restores every row, keeps the audit log exact and never reuses an order id.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: A SQL-text dump on SQLite; mysqldump/pg_dump differ in syntax (SET FOREIGN_KEY_CHECKS, session_replication_role) but the three failure modes are the same.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: order a logical restore by dependency'
+initial_state: The restore script stops with 'FOREIGN KEY constraint failed'. When someone forced it through, the
+  audit log gained 12 phantom 'created' entries and the next new order reused the id of a deleted one. solution.sql
+  contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT - Run the script and read the first error. Which table does the failing INSERT target, and what
+    does it reference?
+- order: 2
+  cost: 10
+  content: APPROACH - A foreign key can only point at a row that already exists. Load parents before children (customers,
+    then orders).
+- order: 3
+  cost: 25
+  content: WHICH TOOL - Triggers fire on every INSERT, including restore inserts. Create the trigger after the data
+    is loaded, or the history gets extra rows.
+- order: 4
+  cost: 40
+  content: NARROW DOWN - AUTOINCREMENT remembers the highest id in the sqlite_sequence table. After loading, set
+    the 'orders' row to 40 so new ids start at 41.
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION - Order: tables, customers, orders, audit_log, UPDATE sqlite_sequence SET seq = 40 WHERE
+    name = ''orders'', then CREATE TRIGGER.'
+summary: Repair a logical backup script so it restores every row, keeps the audit log exact and never reuses an
+  order id.
+estimated_minutes: 30
+xp_reward: 210
+prerequisites:
+- Basic SQLite SQL literacy
+tags:
+- fix
+- hands-on
+- sqlite
+- backup
+- restore
+- triggers
+- autoincrement
+- foreign-key
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Order a logical restore by dependency
+- Keep triggers from rewriting history while loading it
+- Restore AUTOINCREMENT counters so ids are never reused
+limitations:
+- A SQL-text dump on SQLite; mysqldump/pg_dump differ in syntax (SET FOREIGN_KEY_CHECKS, session_replication_role)
+  but the three failure modes are the same.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Restoring last night's backup makes a mess of the audit trail
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    solution.sql contains the logical backup (schema, trigger and data). Restoring it must produce the database exactly as it was when the backup was taken:
+
+      - the script runs to the end with PRAGMA foreign_keys = ON at the start and keeps every foreign key declared;
+      - 8 customers, 12 orders and EXACTLY the 3 audit rows of the backup (loading history must not create new audit rows);
+      - the audit trigger exists afterwards and works: a new order writes one 'created' row;
+      - orders is AUTOINCREMENT and ids went up to 40 in the live system: the next new order must get id 41, not 13.
+
+    Do not change the data, do not remove constraints, and do not delete rows to make the load succeed. Use Run to see which statement fails first.
+
+    Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: solution.sql
+    content: |
+      -- logical backup taken 2026-06-01 from the live shop (orders ids went up to 40, then rows were deleted)
+      PRAGMA foreign_keys = ON;
+
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE);
+      CREATE TABLE orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        customer_id INTEGER NOT NULL REFERENCES customers(id),
+        total_cents INTEGER NOT NULL);
+      CREATE TABLE audit_log (id INTEGER PRIMARY KEY, event TEXT NOT NULL, order_id INTEGER, at TEXT NOT NULL);
+      CREATE TRIGGER trg_orders_audit AFTER INSERT ON orders
+      BEGIN
+        INSERT INTO audit_log(event, order_id, at) VALUES ('created', NEW.id, datetime('now'));
+      END;
+
+      INSERT INTO orders (id, customer_id, total_cents) VALUES
+        (4, 6, 1817),
+        (6, 3, 2134),
+        (10, 8, 2451),
+        (12, 5, 2768),
+        (16, 2, 3085),
+        (18, 7, 3402),
+        (22, 4, 3719),
+        (24, 1, 4036),
+        (28, 6, 4353),
+        (30, 3, 4670),
+        (34, 8, 4987),
+        (36, 5, 5304);
+
+      INSERT INTO customers (id, name, email) VALUES
+        (1, 'Customer 1', 'c1@mail.test'),
+        (2, 'Customer 2', 'c2@mail.test'),
+        (3, 'Customer 3', 'c3@mail.test'),
+        (4, 'Customer 4', 'c4@mail.test'),
+        (5, 'Customer 5', 'c5@mail.test'),
+        (6, 'Customer 6', 'c6@mail.test'),
+        (7, 'Customer 7', 'c7@mail.test'),
+        (8, 'Customer 8', 'c8@mail.test');
+
+      INSERT INTO audit_log (id, event, order_id, at) VALUES
+        (1, 'created', 4, '2026-03-02 10:00:00'),
+        (2, 'cancelled', 4, '2026-03-05 09:30:00'),
+        (3, 'created', 40, '2026-05-30 17:45:00');
+    readonly: false
+  visible_tests:
+  - name: the restore loads without error
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM orders') == 12, scalar('SELECT COUNT(*) FROM orders')
+  - name: customers, orders and audit rows are all restored
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM customers') == 8
+      assert scalar('SELECT COUNT(*) FROM audit_log') == 3, scalar('SELECT COUNT(*) FROM audit_log')
+  hidden_tests:
+  - name: the audit log is exactly the backed-up history
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT id, event, order_id FROM audit_log ORDER BY id')
+      assert r == [(1, 'created', 4), (2, 'cancelled', 4), (3, 'created', 40)], r
+  - name: the next order id is 41
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO orders(customer_id, total_cents) VALUES (1, 100)')
+      assert scalar('SELECT MAX(id) FROM orders') == 41, rows('SELECT id FROM orders ORDER BY id DESC LIMIT 2')
+  - name: the audit trigger works after the restore
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('INSERT INTO orders(customer_id, total_cents) VALUES (2, 100)')
+      assert scalar('SELECT COUNT(*) FROM audit_log') == 4
+      assert scalar("SELECT COUNT(*) FROM audit_log WHERE event = 'created' AND order_id = 41") == 1
+  - name: every order total is intact
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT SUM(total_cents) FROM orders') == 42726
+  - name: the foreign key and unique constraints are still declared
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      fk = rows('PRAGMA foreign_key_list(orders)')
+      assert any(r[2] == 'customers' for r in fk), fk
+      assert raises("INSERT INTO customers(name, email) VALUES ('x', 'c1@mail.test')")
+  - name: no orphan rows
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('PRAGMA foreign_key_check') == []
+  - name: a new order for a missing customer is rejected
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('PRAGMA foreign_keys = ON')
+      assert raises('INSERT INTO orders(customer_id, total_cents) VALUES (999, 1)')
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  PRAGMA foreign_keys = ON;
+
+  CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE);
+  CREATE TABLE orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    total_cents INTEGER NOT NULL);
+  CREATE TABLE audit_log (id INTEGER PRIMARY KEY, event TEXT NOT NULL, order_id INTEGER, at TEXT NOT NULL);
+
+  INSERT INTO customers (id, name, email) VALUES
+    (1, 'Customer 1', 'c1@mail.test'),
+    (2, 'Customer 2', 'c2@mail.test'),
+    (3, 'Customer 3', 'c3@mail.test'),
+    (4, 'Customer 4', 'c4@mail.test'),
+    (5, 'Customer 5', 'c5@mail.test'),
+    (6, 'Customer 6', 'c6@mail.test'),
+    (7, 'Customer 7', 'c7@mail.test'),
+    (8, 'Customer 8', 'c8@mail.test');
+
+  INSERT INTO orders (id, customer_id, total_cents) VALUES
+    (4, 6, 1817),
+    (6, 3, 2134),
+    (10, 8, 2451),
+    (12, 5, 2768),
+    (16, 2, 3085),
+    (18, 7, 3402),
+    (22, 4, 3719),
+    (24, 1, 4036),
+    (28, 6, 4353),
+    (30, 3, 4670),
+    (34, 8, 4987),
+    (36, 5, 5304);
+
+  INSERT INTO audit_log (id, event, order_id, at) VALUES
+    (1, 'created', 4, '2026-03-02 10:00:00'),
+    (2, 'cancelled', 4, '2026-03-05 09:30:00'),
+    (3, 'created', 40, '2026-05-30 17:45:00');
+
+  -- the live database had handed out ids up to 40: never reuse them
+  UPDATE sqlite_sequence SET seq = 40 WHERE name = 'orders';
+
+  -- the trigger goes in LAST so loading history does not write new audit rows
+  CREATE TRIGGER trg_orders_audit AFTER INSERT ON orders
+  BEGIN
+    INSERT INTO audit_log(event, order_id, at) VALUES ('created', NEW.id, datetime('now'));
+  END;

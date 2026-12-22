@@ -1,0 +1,175 @@
+title: 'Pen Test: Postgres Is Reachable From the Internet and From the Web Tier'
+slug: dock-compose-db-exposed-internal
+technology: docker
+category: Build
+difficulty: hard
+lab_mode: simulation
+simulation_type: docker
+time_limit: 1500
+max_score: 100
+is_free: true
+jira_priority: Critical
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: Pen Test: Postgres Is Reachable From the Internet
+  and From the Web Tier.
+
+
+  ENVIRONMENT: FixitLab''s Docker host console: a single lab host with a Docker CLI terminal, the project folder
+  (Dockerfile, compose file, env files) in a file editor, and container, image, network and volume inventories.
+  All commands run in the lab environment; no real containers are started.
+
+
+  SYMPTOM: ss -ltn shows 0.0.0.0:5432 and web can resolve and reach db by name.
+
+
+  OBJECTIVE: Rework the Compose networks: unpublish db, put it on an internal backend network shared only with api,
+  keep web on a frontend network, apply it and prove the isolation.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated container, volume or secret disturbed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: Networks are modelled as membership: names resolve and ports are reachable only between containers
+  that share a network; `internal: true` cuts outbound access and host publishing. Firewalls and iptables are not
+  modelled. The api is a scripted model that must reach db:5432 to start.'
+initial_state: ss -ltn shows 0.0.0.0:5432 and web can resolve and reach db by name.
+objectives:
+- Find unnecessary published ports
+- Design frontend and backend networks
+- 'Use internal: true for the data tier'
+- Prove who can and cannot reach the database
+hints:
+- order: 1
+  cost: 0
+  content: 'Two exposures: a port published on the host, and one flat network where every service sees every other.'
+- order: 2
+  cost: 10
+  content: ss -ltn and docker compose ps show 5432 on all interfaces; docker exec app-web-1 getent hosts db resolves.
+- order: 3
+  cost: 25
+  content: Services reach each other by name over a network; publishing is only for traffic coming from outside
+    the host.
+- order: 4
+  cost: 40
+  content: 'Remove ports from db. Define networks frontend and backend (internal: true); db: [backend], api: [frontend,
+    backend], web: [frontend].'
+- order: 5
+  cost: 60
+  content: Edit docker-compose.yml, docker compose up -d, then docker exec app-web-1 getent hosts db (fails), docker
+    exec app-api-1 getent hosts db (answers), curl localhost:5432 (refused).
+summary: 'Rework the Compose networks: unpublish db, put it on an internal backend network shared only with api,
+  keep web on a frontend network, apply it and prove the isolation.'
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic docker literacy
+tags:
+- fix
+- hands-on
+- docker
+- containers
+- compose
+- networks
+- internal
+- security
+- ports
+linked_tutorial: docker-containers-zero-hero
+what_you_will_learn:
+- Network segmentation in Compose
+- internal networks and published ports
+- Verifying reachability from inside containers
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Docker host
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - docker
+  - docker-compose
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Pen Test: Postgres Is Reachable From the Internet and From the Web Tier'
+  description: 'Rework the Compose networks: unpublish db, put it on an internal backend network shared only with
+    api, keep web on a frontend network, apply it and prove the isolation.'
+  background: ss -ltn shows 0.0.0.0:5432 and web can resolve and reach db by name.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: db still publishes a port, the networks are not separated and internal, the stack is not recreated,
+      web can reach db, api cannot, or web does not answer on 8080.
+solution:
+  summary: 'remove ports from db; add networks frontend and backend (internal: true); db on backend, api on frontend
+    and backend, web on frontend; docker compose up -d; docker exec app-web-1 getent hosts db'
+  files_changed: []
+  commands_run:
+  - 'remove ports from db; add networks frontend and backend (internal: true); db on backend, api on frontend and
+    backend, web on frontend; docker compose up -d; docker exec app-web-1 getent hosts db'
+  reference_docs: docker-containers-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Confirm the exposure
+    instruction: ss -ltn on the host shows 5432; docker compose ps lists 0.0.0.0:5432->5432. Press Check this task
+      when you are done; the check reads the live engine state.
+    expected_output: Confirm the exposure
+  - step: 2
+    task: unpublish
+    command: '# task:unpublish'
+    next_on: task_check
+    title: '`db` publishes no port'
+    instruction: 'Delete the ports: entry of db in docker-compose.yml. Press Check this task when you are done;
+      the check reads the live engine state.'
+    expected_output: '`db` publishes no port'
+  - step: 3
+    task: networks
+    command: '# task:networks'
+    next_on: task_check
+    title: db sits on an internal backend network shared only with api; web is on a fronte…
+    instruction: 'Add top-level networks: frontend: {} and backend: {internal: true}; db -> [backend], api -> [frontend,
+      backend], web -> [frontend]. Press Check this task when you are done; the check reads the live engine state.'
+    expected_output: db sits on an internal backend network shared only with api; web is on a frontend network with
+      api
+  - step: 4
+    task: up
+    command: '# task:up'
+    next_on: task_check
+    title: The stack runs with the new topology
+    instruction: docker compose up -d recreates what changed. Press Check this task when you are done; the check
+      reads the live engine state.
+    expected_output: The stack runs with the new topology
+  - step: 5
+    task: isolation
+    command: '# task:isolation'
+    next_on: task_check
+    title: api reaches db, web does not, the host does not
+    instruction: docker exec app-api-1 curl db:5432 answers; docker exec app-web-1 curl db fails to resolve; curl
+      localhost:5432 is refused. Press Check this task when you are done; the check reads the live engine state.
+    expected_output: api reaches db, web does not, the host does not
+  - step: 6
+    task: serving
+    command: '# task:serving'
+    next_on: task_check
+    title: http://localhost:8080 answers
+    instruction: curl http://localhost:8080 Press Check this task when you are done; the check reads the live engine
+      state.
+    expected_output: http://localhost:8080 answers
+consoles:
+- docker
+limitations:
+- 'Networks are modelled as membership: names resolve and ports are reachable only between containers that share
+  a network; `internal: true` cuts outbound access and host publishing. Firewalls and iptables are not modelled.'
+- The api is a scripted model that must reach db:5432 to start.

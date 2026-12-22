@@ -1,0 +1,254 @@
+title: Roommate Pairs and the Students With No Room
+slug: sql-self-join-and-missing-rows
+technology: sqlite
+category: Build
+description: 'CONTEXT: A team operating SQLite has raised a ticket for `Roommate Pairs and the Students
+  With No Room`. A customer-facing workflow is degraded and the on-call engineer (you) must diagnose and
+  resolve it. Business impact: reduced service reliability and blocked users until the underlying state
+  is repaired.
+
+  ENVIRONMENT: You are working in FixitLab''s offline SQLite database file. The architecture is a single
+  lab-primary node exposing sqlite3 CLI, schema, WAL mode, and pragmas; treat it as the production host
+  for this incident. All tools run locally — no paid APIs or external cloud calls are required.
+
+  SYMPTOM / STARTING STATE: solution(conn) returns two query functions. roommate_pairs(c) finds every
+  unordered pair of students sharing the same non-null room_id; unassigned(c) finds every student whose
+  room_id is NULL. Both starters return empty lists — write the self-join and the LEFT JOIN anti-join.
+
+  OBJECTIVE: Join a table to itself to relate rows that share a column; Dedupe symmetric pairs with an
+  a.id < b.id guard (no self-pairs, no mirror dupes); Find rows with no match using a LEFT JOIN ... WHERE
+  right IS NULL anti-join. Acceptance criteria: the change is minimal and reversible, and success means
+  all hidden tests pass.
+
+  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
+  already on the host. Make the smallest configuration change that moves the system toward the objective
+  (edit the relevant sqlite3 CLI, schema, WAL mode, and pragmas), changing one thing at a time. Check
+  your work continuously against the objective — success means all hidden tests pass.
+
+  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
+  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
+  once.
+
+  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
+  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
+  Never stack unverified changes.
+
+  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
+  marker files — the checker validates real system state.'
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+jira_priority: High
+time_limit: 1800
+max_score: 100
+is_free: true
+dual_terminal: false
+objectives:
+- Join a table to itself to relate rows that share a column
+- Dedupe symmetric pairs with an a.id < b.id guard (no self-pairs, no mirror dupes)
+- Find rows with no match using a LEFT JOIN ... WHERE right IS NULL anti-join
+initial_state: solution(conn) returns two query functions. roommate_pairs(c) finds every unordered pair
+  of students sharing the same non-null room_id; unassigned(c) finds every student whose room_id is NULL.
+  Both starters return empty lists — write the self-join and the LEFT JOIN anti-join.
+solution_explanation: 'Roommate pairs come from joining students to themselves on room_id. Joining on
+
+  equality alone would return each student paired with itself and each pair twice
+
+  (A-B and B-A), so the guard a.id < b.id keeps exactly one ordered representative
+
+  per pair and drops self-pairs. Rooms are matched only when room_id is NOT NULL so
+
+  unassigned students never pair up.
+
+  The unassigned report is an anti-join: although here a simple WHERE room_id IS NULL
+
+  works, the portable, generalizable pattern is to LEFT JOIN students to the rooms
+
+  table and keep the rows where the right side failed to match (rooms.id IS NULL) —
+
+  that surfaces exactly the "missing" rows that an INNER JOIN would silently drop.
+
+  '
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: implement
+  instructions: "Implement solution(conn) to RETURN A TUPLE of two functions: (roommate_pairs, unassigned).\n\
+    \nSchema (created fresh by each test):\n  rooms(id INTEGER, label TEXT)\n  students(id INTEGER, name\
+    \ TEXT, room_id INTEGER)   -- room_id may be NULL\n\n1) roommate_pairs(c): return (name_a, name_b)\
+    \ for every pair of DIFFERENT students\n   sharing the same room. List each pair ONCE (not both A-B\
+    \ and B-A), with\n   name_a < name_b within the row. Order by name_a, then name_b. Students with a\n\
+    \   NULL room_id are not in any pair.\n\n2) unassigned(c): return (name,) for every student whose\
+    \ room_id does NOT match any\n   row in `rooms` (i.e. NULL or dangling). Use a LEFT JOIN from students\
+    \ to rooms\n   and keep the rows where the room side is NULL. Order by name ascending.\n\nEach function\
+    \ takes the connection and returns conn.execute(...).fetchall().\nClick Run to try it, then Check\
+    \ Solution to grade against all tests.\n"
+  files:
+  - path: solution.py
+    content: "def solution(conn):\n    def roommate_pairs(c):\n        # TODO: self-join students a, students\
+      \ b on a.room_id = b.room_id,\n        # keep one row per pair (a.name < b.name), ignore NULL room_id.\n\
+      \        return c.execute(\"SELECT name, name FROM students WHERE 0\").fetchall()\n\n    def unassigned(c):\n\
+      \        # TODO: LEFT JOIN students -> rooms on students.room_id = rooms.id,\n        # keep rows\
+      \ where rooms.id IS NULL. Order by name.\n        return c.execute(\"SELECT name FROM students WHERE\
+      \ 0\").fetchall()\n\n    return (roommate_pairs, unassigned)\n"
+    readonly: false
+  visible_tests:
+  - name: pairs share a room and dedupe
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
+      \ rooms(id INTEGER, label TEXT);\n  CREATE TABLE students(id INTEGER, name TEXT, room_id INTEGER);\n\
+      \  INSERT INTO rooms VALUES (1,'101'),(2,'102');\n  INSERT INTO students VALUES (1,'Ava',1),(2,'Ben',1),(3,'Cy',2);\n\
+      ''')\npairs, _ = solution(conn)\nassert pairs(conn) == [('Ava','Ben')], pairs(conn)\n"
+  - name: unassigned finds null room
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
+      \ rooms(id INTEGER, label TEXT);\n  CREATE TABLE students(id INTEGER, name TEXT, room_id INTEGER);\n\
+      \  INSERT INTO rooms VALUES (1,'101');\n  INSERT INTO students VALUES (1,'Ava',1),(2,'Ben',NULL);\n\
+      ''')\n_, unassigned = solution(conn)\nassert unassigned(conn) == [('Ben',)], unassigned(conn)\n"
+  hidden_tests:
+  - name: three in a room give three pairs no mirrors
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
+      \ rooms(id INTEGER, label TEXT);\n  CREATE TABLE students(id INTEGER, name TEXT, room_id INTEGER);\n\
+      \  INSERT INTO rooms VALUES (1,'101');\n  INSERT INTO students VALUES (1,'Ava',1),(2,'Ben',1),(3,'Cy',1);\n\
+      ''')\npairs, _ = solution(conn)\nassert pairs(conn) == [('Ava','Ben'),('Ava','Cy'),('Ben','Cy')],\
+      \ pairs(conn)\n"
+  - name: no self pairs and null rooms never pair
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
+      \ rooms(id INTEGER, label TEXT);\n  CREATE TABLE students(id INTEGER, name TEXT, room_id INTEGER);\n\
+      \  INSERT INTO rooms VALUES (1,'101');\n  INSERT INTO students VALUES (1,'Ava',1),(2,'Ben',NULL),(3,'Cy',NULL);\n\
+      ''')\npairs, _ = solution(conn)\nassert pairs(conn) == [], pairs(conn)\n"
+  - name: pairs ordered across multiple rooms
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
+      \ rooms(id INTEGER, label TEXT);\n  CREATE TABLE students(id INTEGER, name TEXT, room_id INTEGER);\n\
+      \  INSERT INTO rooms VALUES (1,'101'),(2,'102');\n  INSERT INTO students VALUES (1,'Dan',2),(2,'Eve',2),(3,'Ada',1),(4,'Bo',1);\n\
+      ''')\npairs, _ = solution(conn)\nassert pairs(conn) == [('Ada','Bo'),('Dan','Eve')], pairs(conn)\n"
+  - name: dangling room_id counts as unassigned via left join
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
+      \ rooms(id INTEGER, label TEXT);\n  CREATE TABLE students(id INTEGER, name TEXT, room_id INTEGER);\n\
+      \  INSERT INTO rooms VALUES (1,'101');\n  INSERT INTO students VALUES (1,'Ava',1),(2,'Ben',99),(3,'Cy',NULL);\n\
+      ''')\n_, unassigned = solution(conn)\nassert unassigned(conn) == [('Ben',),('Cy',)], unassigned(conn)\n"
+  - name: all assigned to real rooms means none unassigned
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
+      \ rooms(id INTEGER, label TEXT);\n  CREATE TABLE students(id INTEGER, name TEXT, room_id INTEGER);\n\
+      \  INSERT INTO rooms VALUES (1,'101'),(2,'102');\n  INSERT INTO students VALUES (1,'Ava',1),(2,'Ben',2);\n\
+      ''')\n_, unassigned = solution(conn)\nassert unassigned(conn) == [], unassigned(conn)\n"
+  timeout: 8
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT — what to observe and why:
+
+    Do not touch anything yet. First observe the symptom: roommate pairs and the students with no room
+    is not behaving as the scenario objectives require. This lab is about roommate pairs and the students
+    with no room — how roommate pairs and the students with no room behaves in a SQLite environment. Read
+    the objectives and the current state, and note precisely what looks wrong versus healthy before you
+    form any theory.'
+- order: 2
+  cost: 10
+  content: 'APPROACH — the troubleshooting method:
+
+    Work from evidence, not guesses. For roommate pairs and the students with no room problems the reliable
+    method is: (1) reproduce/observe the failure, (2) narrow from the whole system down to the one component
+    that owns the symptom, (3) change exactly one thing, (4) re-check. Execute the maintenance in small,
+    reversible steps, taking a snapshot or backup first if the change is risky.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — the diagnostic command(s):
+
+    Open `solution.py`, read the instructions, and run the visible tests to see which assertion fails
+    first.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — isolate the subsystem:
+
+    1. From the evidence above, decide which single part of roommate pairs and the students with no room
+    is at fault.
+
+    2. Re-run the most relevant of sqlite3 CLI, schema, WAL mode, and pragmas focused on just that part
+    to confirm it.
+
+    3. State a one-line hypothesis: the smallest change that would move the state from ''roommate pairs
+    and the students with no room is not behaving as the scenario objectives require'' toward ''all hidden
+    tests pass''.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
+
+    1. Edit `solution.py` with the smallest correct change.
+
+    2. Re-run visible tests, then Check Solution (includes hidden tests).
+
+    3. Confirm every test passes.
+
+    WHY: coding labs grade against hidden test cases, not marker files.'
+summary: Complete the roommate pairs and the students with no room sqlite lab and verify success with
+  the checker
+estimated_minutes: 30
+xp_reward: 100
+prerequisites:
+- Basic sqlite literacy
+tags:
+- do
+- hands-on
+- sqlite
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Join a table to itself to relate rows that share a column
+- Dedupe symmetric pairs with an a.id < b.id guard (no self-pairs, no mirror dupes)
+- Find rows with no match using a LEFT JOIN ... WHERE right IS NULL anti-join
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQLite database file
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - sqlite
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Roommate Pairs and the Students With No Room
+  description: Restore healthy behavior for Roommate Pairs and the Students With No Room by investigating
+    the failure, applying the smallest safe fix, and validating the outcome.
+  background: 'This sqlite lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
+      submit again.
+solution:
+  summary: The solution passes all hidden tests by implementing the required behavior in code.
+  files_changed: []
+  commands_run: []
+  reference_docs: sqlite-fundamentals
+guided_mode:
+  enabled: true
+  steps:
+  - step: 1
+    title: Inspect current state
+    instruction: Run a read-only diagnostic before changing anything.
+    command: check.sh
+    expected_output: Output shows the current failure mode
+    explanation: Evidence-first troubleshooting avoids guessing.
+    next_on: command_success
+  - step: 2
+    title: Apply the minimal fix
+    instruction: Make one reversible change aligned with the objectives.
+    command: '# your fix command here'
+    expected_output: State moves toward the objective
+    explanation: Small changes make rollback easy if the hypothesis was wrong.
+    next_on: command_success
+  - step: 3
+    title: Verify with the grader
+    instruction: Run the same verification the checker uses.
+    command: check.sh
+    expected_output: all hidden tests pass
+    explanation: The lab passes only when real state is healthy.
+    next_on: command_success

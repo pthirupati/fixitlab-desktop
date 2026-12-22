@@ -1,0 +1,181 @@
+title: Storefront Cannot Reach the Ledger in payments
+slug: k8s-netpol-cross-namespace
+technology: kubernetes
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1500
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: Storefront Cannot Reach the Ledger in payments.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
+  CoreDNS, an NGINX ingress controller, a metrics-server where the lab needs one, and a toolbox pod (curl, wget,
+  nslookup, nc) for testing from inside the cluster. Namespaces shop, payments (locked down) and sandbox each have
+  pods. kubectl and ssh <node> work in the lab terminal; YAML can be edited in the Manifest editor.
+
+
+  SYMPTOM: The storefront times out calling http://ledger.payments:9000/health since payments got a default-deny
+  ingress policy and an allow-storefront policy.
+
+
+  OBJECTIVE: Open a default-deny namespace to exactly one other namespace on the right port, and prove the rest
+  stays blocked.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: NetworkPolicy is evaluated as the API defines it for ingress and egress rules (pod, namespace and
+  ipBlock peers, ports); the CNI''s data plane, policy logging and FQDN/L7 policies are not modelled. A training
+  model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a container does
+  when it starts is decided from a small contract per image (listening port, health paths, required environment
+  and files, memory working set). Timings are instant, port-forward is not available (`kubectl top` and the HPA
+  read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'
+initial_state: The storefront times out calling http://ledger.payments:9000/health since payments got a default-deny
+  ingress policy and an allow-storefront policy.
+objectives:
+- Read the policies protecting the ledger
+- Make the allow rule match the shop namespace
+- Allow the port the ledger really listens on
+- Prove shop reaches it and sandbox does not
+hints:
+- order: 1
+  cost: 0
+  content: Timeouts (not refusals) between namespaces are the signature of a NetworkPolicy. Read the policies in
+    the destination namespace.
+- order: 2
+  cost: 10
+  content: kubectl get netpol -n payments and kubectl describe netpol allow-storefront -n payments show who is allowed
+    and on which port.
+- order: 3
+  cost: 25
+  content: A namespaceSelector matches namespace labels, not names. kubectl get ns shop --show-labels shows what
+    shop carries.
+- order: 4
+  cost: 40
+  content: 'Either label shop with team=storefront or select kubernetes.io/metadata.name: shop. Also compare the
+    allowed port with the Service''s target port.'
+- order: 5
+  cost: 60
+  content: kubectl label ns shop team=storefront; kubectl patch netpol allow-storefront -n payments --type=json
+    to replace /spec/ingress/0/ports/0/port with 9000; test from both -n shop and -n sandbox
+summary: Open a default-deny namespace to exactly one other namespace on the right port, and prove the rest stays
+  blocked.
+estimated_minutes: 25
+xp_reward: 210
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- networkpolicy
+- namespace
+- labels
+- isolation
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- How namespaceSelector uses namespace labels
+- Why ingress ports are the destination's container ports
+- Verifying isolation as well as connectivity
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Storefront Cannot Reach the Ledger in payments
+  description: Open a default-deny namespace to exactly one other namespace on the right port, and prove the rest
+    stays blocked.
+  background: The storefront times out calling http://ledger.payments:9000/health since payments got a default-deny
+    ingress policy and an allow-storefront policy.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: allow-storefront does not match the shop namespace or the ledger port, shop cannot reach the
+      ledger, sandbox can reach it (policy too open), or default-deny-ingress was deleted or changed.
+solution:
+  summary: kubectl label ns shop team=storefront; patch NetworkPolicy allow-storefront port to 9000; curl http://ledger.payments:9000/health
+    works from shop and times out from sandbox; default-deny-ingress untouched.
+  files_changed: []
+  commands_run:
+  - kubectl label ns shop team=storefront; patch NetworkPolicy allow-storefront port to 9000; curl http://ledger.payments:9000/health
+    works from shop and times out from sandbox; default-deny-ingress untouched.
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Read the NetworkPolicies in payments (get or describe)
+    instruction: kubectl get netpol -n payments; kubectl describe netpol allow-storefront -n payments. Press Check
+      this task when you are done; the check reads the live cluster state.
+    expected_output: Read the NetworkPolicies in payments (get or describe)
+  - step: 2
+    task: selector
+    command: '# task:selector'
+    next_on: task_check
+    title: allow-storefront selects the shop namespace
+    instruction: 'A namespaceSelector matches namespace LABELS: kubectl get ns shop --show-labels has no team=storefront.
+      Label the namespace or match kubernetes.io/metadata.name: shop. Press Check this task when you are done; the
+      check reads the live cluster state.'
+    expected_output: allow-storefront selects the shop namespace
+  - step: 3
+    task: port
+    command: '# task:port'
+    next_on: task_check
+    title: allow-storefront allows the port the ledger listens on
+    instruction: 'kubectl get svc ledger -n payments: the target port is 9000, the policy allows 8080. Press Check
+      this task when you are done; the check reads the live cluster state.'
+    expected_output: allow-storefront allows the port the ledger listens on
+  - step: 4
+    task: reachable
+    command: '# task:reachable'
+    next_on: task_check
+    title: http://ledger.payments:9000/health answers 200 from the shop toolbox while the …
+    instruction: kubectl exec -n shop deploy/toolbox -- curl -s http://ledger.payments:9000/health and the same
+      from -n sandbox must time out. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: http://ledger.payments:9000/health answers 200 from the shop toolbox while the sandbox namespace
+      stays blocked
+limitations:
+- NetworkPolicy is evaluated as the API defines it for ingress and egress rules (pod, namespace and ipBlock peers,
+  ports); the CNI's data plane, policy logging and FQDN/L7 policies are not modelled.
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small contract per image (listening port, health paths, required
+  environment and files, memory working set). Timings are instant, port-forward is not available (`kubectl top`
+  and the HPA read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'

@@ -1,0 +1,162 @@
+slug: ans-vault-decrypt-fail
+title: 'Render app secrets: Vault Decryption Fails and Then the Secret Leaks'
+technology: ansible
+category: Harden
+difficulty: hard
+scenario_type: fix
+time_limit: 1500
+max_score: 100
+lab_mode: simulation
+simulation_type: ansible-awx
+awx_link: true
+consoles:
+- awx
+infrastructure_type: simulation
+is_free: false
+description: 'CONTEXT: The automation team has raised a ticket: Render app secrets: Vault Decryption Fails and Then
+  the Secret Leaks.
+
+
+  ENVIRONMENT: FixitLab''s AWX controller console: a Production inventory (web01 to web03 and db01), Git projects
+  served from git.fixitlab.local, machine, vault and source-control credentials, job templates and a job history.
+  You work in the web console; its Terminal page is a model of the control node (ansible-playbook, ansible, ansible-inventory,
+  ansible-vault, ansible-galaxy), with no access to the managed hosts.
+
+
+  SYMPTOM: ''Render app secrets'' fails with a vault error. The database password in group_vars/webservers.yml is
+  vault-encrypted with a label, and the template carries a legacy vault credential. Once decryption works, a debug
+  task prints the password into the job log.
+
+
+  OBJECTIVE: Attach the vault credential that actually decrypts a variable, render a secret to the hosts, and stop
+  the job output from printing it.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live controller state (projects, inventory,
+  credentials, templates, job history and the managed hosts'' resulting state) and every constraint (no collateral
+  changes) must hold. The checklist updates as you work and each task can be checked on its own; nothing is checked
+  by a marker file.
+
+
+  LIMITATIONS: A training model of the AWX controller and of ansible-playbook, not the real products; the simplifications
+  are listed here. Source control is a fixture: a few Git remotes with branches, files and accepted deploy tokens.
+  Editing a project file commits it to the project''s branch on that remote (stand-in for a git push from your workstation);
+  the job still runs the last SYNCED checkout. Managed nodes are modelled (packages, services, files, users, sudo
+  rules), not real machines, and a launch settles earlier jobs first. Launch pre-checks cover the fields AWX requires
+  (inventory, project, playbook); a missing machine credential shows up as an unreachable host. Survey answers are
+  applied over job-template extra variables and launch extra variables. A training model of ansible-playbook, not
+  ansible-core: about thirty modules, local roles and a small Galaxy fixture, async runs to completion immediately,
+  strategy free behaves like linear, and managed nodes are modelled (packages, services, files, users), not real
+  machines. The vault cipher is a training stand-in with the real ansible-vault envelope; it protects nothing.'
+objectives:
+- Read the vault error and the label on the encrypted value
+- Attach a vault credential that can decrypt it
+- Render /etc/webapp/app.env with the real password on both web hosts
+- Keep the secret out of the repository and out of the job output
+hints:
+- order: 1
+  cost: 0
+  content: Open the failed job. The error says no vault secret could decrypt the value; credentials are matched
+    by identifier and by password.
+- order: 2
+  cost: 10
+  content: 'Read group_vars/webservers.yml in the project files: the first line of the vault block carries a label
+    after AES256.'
+- order: 3
+  cost: 25
+  content: A Vault credential has an identifier and a password. The template currently carries one with the identifier
+    default; look at the others.
+- order: 4
+  cost: 40
+  content: 'After decryption works, the success log prints the password because a debug task shows the variable.
+    no_log: true hides a task''s output.'
+- order: 5
+  cost: 60
+  content: 'Attach prod-vault to the template, then commit app_config.yml with no_log: true on the debug task (never
+    paste the plaintext into the repository), sync, and run again.'
+summary: Attach the vault credential that actually decrypts a variable, render a secret to the hosts, and stop the
+  job output from printing it.
+estimated_minutes: 25
+xp_reward: 200
+tags:
+- fix
+- hands-on
+- ansible
+- awx
+- controller
+- vault
+- secrets
+- no-log
+- harden
+what_you_will_learn:
+- How vault identifiers and passwords are matched to encrypted values
+- Where decryption failures surface in a job
+- How a debug task leaks a decrypted variable and how no_log prevents it
+tasks:
+- id: task_1
+  title: 'Render app secrets: Vault Decryption Fails and Then the Secret Leaks'
+  description: Attach the vault credential that actually decrypts a variable, render a secret to the hosts, and
+    stop the job output from printing it.
+  background: '''Render app secrets'' fails with a vault error. The database password in group_vars/webservers.yml
+    is vault-encrypted with a label, and the template carries a legacy vault credential. Once decryption works,
+    a debug task prints the password into the job log.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: No attached vault credential decrypts db_password, the environment file is missing the real password,
+      the plaintext appears in the repository, or the latest job output prints it.
+solution:
+  summary: 'Job template: add the prod-vault credential. Commit app_config.yml with no_log: true on the debug task,
+    sync the project and relaunch.'
+  files_changed: []
+  commands_run:
+  - 'Job template: add the prod-vault credential. Commit app_config.yml with no_log: true on the debug task, sync
+    the project and relaunch.'
+  reference_docs: ansible-fundamentals
+jira_priority: High
+initial_state: '''Render app secrets'' fails with a vault error. The database password in group_vars/webservers.yml
+  is vault-encrypted with a label, and the template carries a legacy vault credential. Once decryption works, a
+  debug task prints the password into the job log.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: cred
+    command: '# task:cred'
+    next_on: task_check
+    title: Give the template a vault credential that can decrypt db_password
+    instruction: The vault data carries a label after AES256; credentials have a Vault identifier too. Matching
+      label and password is what ansible-vault needs. Press Check this task when you are done; the check reads the
+      live controller state.
+    expected_output: Give the template a vault credential that can decrypt db_password
+  - step: 2
+    task: rendered
+    command: '# task:rendered'
+    next_on: task_check
+    title: Run the template so web01 and web02 receive the real password in /etc/webapp/ap…
+    instruction: Launch after fixing the credential and read the recap. Press Check this task when you are done;
+      the check reads the live controller state.
+    expected_output: Run the template so web01 and web02 receive the real password in /etc/webapp/app.env
+  - step: 3
+    task: no_leak
+    command: '# task:no_leak'
+    next_on: task_check
+    title: Make the latest successful job output free of the decrypted password
+    instruction: A debug task prints the variable. Change the task in the repository (commit, sync) so the value
+      is hidden, then run again. Press Check this task when you are done; the check reads the live controller state.
+    expected_output: Make the latest successful job output free of the decrypted password
+limitations:
+- A training model of the AWX controller and of ansible-playbook, not the real products; the simplifications are
+  listed here.
+- 'Source control is a fixture: a few Git remotes with branches, files and accepted deploy tokens. Editing a project
+  file commits it to the project''s branch on that remote (stand-in for a git push from your workstation); the job
+  still runs the last SYNCED checkout.'
+- Managed nodes are modelled (packages, services, files, users, sudo rules), not real machines, and a launch settles
+  earlier jobs first.
+- Launch pre-checks cover the fields AWX requires (inventory, project, playbook); a missing machine credential shows
+  up as an unreachable host. Survey answers are applied over job-template extra variables and launch extra variables.
+- 'A training model of ansible-playbook, not ansible-core: about thirty modules, local roles and a small Galaxy
+  fixture, async runs to completion immediately, strategy free behaves like linear, and managed nodes are modelled
+  (packages, services, files, users), not real machines.'
+- The vault cipher is a training stand-in with the real ansible-vault envelope; it protects nothing.

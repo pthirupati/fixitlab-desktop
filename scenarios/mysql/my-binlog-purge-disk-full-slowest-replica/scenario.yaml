@@ -1,0 +1,237 @@
+title: The primary's disk is 95% full of binary logs, and one replica is far behind
+slug: my-binlog-purge-disk-full-slowest-replica
+technology: mysql
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: |-
+  CONTEXT: The primary's disk is 95% full of binary logs, and one replica is far behind. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
+
+  SYMPTOM / STARTING STATE: /var/lib/mysql is at 95% and growing: 19 binary log files of 1 GB are kept because binlog_expire_logs_seconds is 0 (never expire). The last time somebody ran PURGE BINARY LOGS TO the newest file, the DR replica broke with error 1236 and had to be rebuilt.
+
+  OBJECTIVE: Free the disk by purging binary logs up to, but not including, the file the slowest replica is still reading, then set a retention so it does not recur.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: find the oldest binary log any replica still needs before purging'
+initial_state: '/var/lib/mysql is at 95% and growing: 19 binary log files of 1 GB are kept because binlog_expire_logs_seconds
+  is 0 (never expire). The last time somebody ran PURGE BINARY LOGS TO the newest file, the DR replica broke with
+  error 1236 and had to be rebuilt. solution.sql contains the starting point; the tests fail until you finish it.'
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - SHOW BINARY LOGS; lists binlog.000112 .. binlog.000130 (1 GB each). SELECT * FROM replica_positions;
+    says which file each replica is reading: the DR site is at binlog.000121.'
+- order: 2
+  cost: 10
+  content: APPROACH - A replica needs every binary log from the one it is reading onward. Purging beyond the slowest
+    replica (dr-site, binlog.000121) breaks it with error 1236 and forces a rebuild.
+- order: 3
+  cost: 25
+  content: WHICH TOOL - PURGE BINARY LOGS TO 'binlog.000121'; removes every file BEFORE binlog.000121 (it keeps
+    121 itself). Check SELECT * FROM disk_usage; afterwards.
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - A one-off purge is not a policy. Set a retention that keeps long enough for the slowest
+    replica but not forever: SET PERSIST binlog_expire_logs_seconds = 604800; (7 days).'
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - SET GLOBAL is lost at restart; SET PERSIST or my.cnf keeps it. Do not RESET the binary
+    log or purge to the newest file. Write the statements in solution.sql and use Run to check each one.
+summary: Free the disk by purging binary logs up to, but not including, the file the slowest replica is still reading,
+  then set a retention so it does not recur.
+estimated_minutes: 30
+xp_reward: 230
+prerequisites:
+- Basic MySQL SQL literacy
+tags:
+- fix
+- hands-on
+- mysql
+- binlog
+- purge
+- replication
+- disk
+linked_tutorial: mysql-dba-zero-hero
+what_you_will_learn:
+- Find the oldest binary log any replica still needs before purging
+- Use PURGE BINARY LOGS TO and know it keeps the named file
+- Replace a one-off cleanup with a retention policy that survives a restart
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+environment:
+  nodes:
+  - role: primary
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The primary's disk is 95% full of binary logs, and one replica is far behind
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run:
+  - PURGE BINARY LOGS TO 'binlog.000121';
+  - SET PERSIST binlog_expire_logs_seconds = 604800;
+  - SELECT * FROM disk_usage;
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  instructions: |
+    SHOW BINARY LOGS lists the files. replica_positions tells which binary log file each replica is still reading (what SHOW REPLICA STATUS reports on each replica as Source_Log_File).
+    The view disk_usage shows the used percentage of the data disk.
+
+    After your script:
+      - disk_usage is at or below 70%;
+      - every replica is still OK and every file from the slowest replica's file onward is kept;
+      - binlog_expire_logs_seconds is between 3 days and 14 days (259200 .. 1209600) and survives a restart (SET PERSIST or my.cnf);
+      - log_bin is still ON.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. my.cnf is a configuration file the modelled server reads when it restarts or reloads.
+  files:
+  - path: schema.sql
+    content: |
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='0' WHERE VARIABLE_NAME='binlog_expire_logs_seconds';
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='ON' WHERE VARIABLE_NAME='log_bin';
+      INSERT INTO __lab.binlogs (Log_name, File_size) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 19) SELECT CONCAT('binlog.', LPAD(111 + n, 6, '0')), 1073741824 FROM seq;
+      CREATE TABLE disk (mount TEXT PRIMARY KEY, size_gb INTEGER, base_gb INTEGER);
+      INSERT INTO disk VALUES ('/var/lib/mysql', 20, 1);
+      CREATE TEMP VIEW disk_usage AS SELECT mount, size_gb, base_gb + (SELECT COUNT(*) FROM __lab.binlogs) AS used_gb,
+             ROUND(100.0 * (base_gb + (SELECT COUNT(*) FROM __lab.binlogs)) / size_gb) AS used_pct FROM disk;
+      CREATE TABLE replica_positions (replica TEXT PRIMARY KEY, server_id INTEGER, reading_file TEXT, state TEXT);
+      INSERT INTO replica_positions VALUES ('reporting-1', 21, 'binlog.000129', 'OK'), ('dr-site', 22, 'binlog.000121', 'OK'), ('analytics', 23, 'binlog.000126', 'OK');
+      CREATE TEMP TRIGGER purge_breaks_replica AFTER DELETE ON __lab.binlogs
+      BEGIN
+        UPDATE main.replica_positions SET state = 'ERROR 1236: Got fatal error 1236 from source when reading data from binary log: Could not find first log file name in binary log index file'
+         WHERE reading_file = OLD.Log_name;
+      END;
+    readonly: true
+  - path: my.cnf
+    content: |
+      [mysqld]
+      log_bin = ON
+      binlog_expire_logs_seconds = 0
+    readonly: false
+  - path: solution.sql
+    content: |
+      -- SHOW BINARY LOGS;
+      -- SELECT * FROM replica_positions;
+      -- SELECT * FROM disk_usage;
+    readonly: false
+  visible_tests:
+  - name: the disk is below 70%
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT used_pct FROM disk_usage')[0][0] <= 70, rows('SELECT used_pct FROM disk_usage')
+  - name: every replica is still healthy
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM replica_positions WHERE state <> 'OK'")[0][0] == 0, rows('SELECT * FROM replica_positions')
+  hidden_tests:
+  - name: the file the slowest replica reads is kept
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      names = [r[0] for r in rows('SELECT Log_name FROM __lab.binlogs ORDER BY Log_name')]
+      assert 'binlog.000121' in names and names[0] == 'binlog.000121' and names[-1] == 'binlog.000130' and len(names) == 10, names
+  - name: retention is set, sane and persisted
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      engine._mysql_restart()
+      v = int(sql("SHOW VARIABLES LIKE 'binlog_expire_logs_seconds'")[0][1])
+      assert 259200 <= v <= 1209600, v
+  - name: the binary log is still on
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'log_bin'")[0][1] == 'ON'
+  - name: the newest files were not purged
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM __lab.binlogs WHERE Log_name >= 'binlog.000129'")[0][0] == 2
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  PURGE BINARY LOGS TO 'binlog.000121';
+  SET PERSIST binlog_expire_logs_seconds = 604800;
+  SELECT * FROM disk_usage;

@@ -1,0 +1,266 @@
+title: Adding country_code to 5,000 live users without a NULL left behind
+slug: pgx-add-not-null-column-backfill
+technology: postgresql
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: Adding country_code to 5,000 live users without a NULL left behind. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
+
+  SYMPTOM / STARTING STATE: Product wants users.country. A first attempt copied the first two digits of the phone and put 'US' on Bahamian numbers (+1242 is the Bahamas, +1 is the US) and left unknown prefixes NULL.
+
+  OBJECTIVE: Add a NOT NULL, validated column to a populated table, backfilling it with the longest matching dial-code prefix.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: On PostgreSQL you would ADD COLUMN, backfill in batches, ADD CONSTRAINT ... NOT VALID, then VALIDATE, avoiding a table rewrite; SQLite needs the rebuild.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: backfill by longest-prefix match'
+initial_state: Product wants users.country. A first attempt copied the first two digits of the phone and put 'US'
+  on Bahamian numbers (+1242 is the Bahamas, +1 is the US) and left unknown prefixes NULL. solution.sql contains
+  the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Count how each phone prefix is distributed before touching anything: SELECT substr(phone,1,5),
+    COUNT(*) FROM users GROUP BY 1.'
+- order: 2
+  cost: 10
+  content: 'APPROACH - Several prefixes match one number: ''+1'' and ''+1242'' both match ''+12425550123''. Pick
+    the longest.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - A correlated subquery per user: SELECT country FROM dial_codes WHERE users.phone LIKE prefix
+    || ''%'' ORDER BY LENGTH(prefix) DESC LIMIT 1.'
+- order: 4
+  cost: 40
+  content: NARROW DOWN - COALESCE(that subquery, 'ZZ') covers numbers with no known prefix.
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - ALTER TABLE ... ADD COLUMN cannot add NOT NULL without a default and cannot add CHECK
+    later. Create users_new with the constraints, copy, drop, rename, then CREATE INDEX again (dropping the table
+    drops its indexes).
+summary: Add a NOT NULL, validated column to a populated table, backfilling it with the longest matching dial-code
+  prefix.
+estimated_minutes: 25
+xp_reward: 170
+prerequisites:
+- Basic PostgreSQL SQL literacy
+tags:
+- fix
+- hands-on
+- postgresql
+- migration
+- backfill
+- not-null
+- constraints
+linked_tutorial: postgresql-dba-zero-hero
+what_you_will_learn:
+- Backfill by longest-prefix match
+- Add NOT NULL and CHECK to a populated table safely
+- Verify a migration against the original data
+limitations:
+- On PostgreSQL you would ADD COLUMN, backfill in batches, ADD CONSTRAINT ... NOT VALID, then VALIDATE, avoiding
+  a table rewrite; SQLite needs the rebuild.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Adding country_code to 5,000 live users without a NULL left behind
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: postgresql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    Add users.country in solution.sql:
+
+      - backfill it from dial_codes using the LONGEST prefix that matches the phone number (+1242... is BS, not US);
+      - numbers with no known prefix get 'ZZ';
+      - after the migration the column is NOT NULL and a CHECK enforces a 2-character code, so new rows cannot reintroduce the problem;
+      - there is an index on country for the new filter, and no user is lost or changed otherwise.
+
+    SQLite cannot turn an existing column NOT NULL in place: add, backfill, then rebuild the table and re-create the index.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL, phone TEXT NOT NULL);
+      INSERT INTO users WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 5000)
+      SELECT n, 'u' || n || '@mail.test',
+             CASE n % 8 WHEN 0 THEN '+1' || printf('%010d', n) WHEN 1 THEN '+1242' || printf('%07d', n)
+                        WHEN 2 THEN '+44' || printf('%010d', n) WHEN 3 THEN '+91' || printf('%010d', n)
+                        WHEN 4 THEN '+49' || printf('%010d', n) WHEN 5 THEN '+1' || printf('%010d', n)
+                        WHEN 6 THEN '+999' || printf('%08d', n) ELSE '+91' || printf('%010d', n) END FROM seq;
+      CREATE TABLE dial_codes (prefix TEXT PRIMARY KEY, country TEXT NOT NULL);
+      INSERT INTO dial_codes VALUES ('+1','US'), ('+1242','BS'), ('+44','GB'), ('+91','IN'), ('+49','DE');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- users and dial_codes exist (see schema.sql).
+    readonly: false
+  visible_tests:
+  - name: no user has a NULL country
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM users WHERE country IS NULL') == 0
+  - name: Bahamas numbers are BS, not US
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar("SELECT COUNT(*) FROM users WHERE phone LIKE '+1242%' AND country = 'BS'") == scalar("SELECT COUNT(*) FROM users WHERE phone LIKE '+1242%'") > 0
+  hidden_tests:
+  - name: every number gets the country of its longest matching prefix
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL, phone TEXT NOT NULL);\nINSERT INTO users WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 5000)\nSELECT n, 'u' || n || '@mail.test',\n       CASE n % 8 WHEN 0 THEN '+1' || printf('%010d', n) WHEN 1 THEN '+1242' || printf('%07d', n)\n                  WHEN 2 THEN '+44' || printf('%010d', n) WHEN 3 THEN '+91' || printf('%010d', n)\n                  WHEN 4 THEN '+49' || printf('%010d', n) WHEN 5 THEN '+1' || printf('%010d', n)\n                  WHEN 6 THEN '+999' || printf('%08d', n) ELSE '+91' || printf('%010d', n) END FROM seq;\nCREATE TABLE dial_codes (prefix TEXT PRIMARY KEY, country TEXT NOT NULL);\nINSERT INTO dial_codes VALUES ('+1','US'), ('+1242','BS'), ('+44','GB'), ('+91','IN'), ('+49','DE');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = {}
+      for uid, phone in o.execute('SELECT id, phone FROM users'):
+          best = o.execute("SELECT country FROM dial_codes WHERE ? LIKE prefix || '%' ORDER BY LENGTH(prefix) DESC LIMIT 1", (phone,)).fetchone()
+          want[uid] = best[0] if best else 'ZZ'
+      got = dict(rows('SELECT id, country FROM users'))
+      assert got == want, [k for k in want if got.get(k) != want[k]][:5]
+  - name: unknown prefixes are ZZ
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar("SELECT COUNT(*) FROM users WHERE phone LIKE '+999%' AND country = 'ZZ'") == scalar("SELECT COUNT(*) FROM users WHERE phone LIKE '+999%'") > 0
+  - name: country is NOT NULL for new rows
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO users(email, phone, country) VALUES ('x@x', '+1', NULL)")
+  - name: country must be two characters
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO users(email, phone, country) VALUES ('x@x', '+1', 'USA')")
+      db.execute("INSERT INTO users(email, phone, country) VALUES ('ok@x', '+1', 'US')")
+  - name: country is indexed
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM users WHERE country = 'GB'")
+      assert 'USING' in p and 'INDEX' in p, p
+  - name: users were neither lost nor altered
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL, phone TEXT NOT NULL);\nINSERT INTO users WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 5000)\nSELECT n, 'u' || n || '@mail.test',\n       CASE n % 8 WHEN 0 THEN '+1' || printf('%010d', n) WHEN 1 THEN '+1242' || printf('%07d', n)\n                  WHEN 2 THEN '+44' || printf('%010d', n) WHEN 3 THEN '+91' || printf('%010d', n)\n                  WHEN 4 THEN '+49' || printf('%010d', n) WHEN 5 THEN '+1' || printf('%010d', n)\n                  WHEN 6 THEN '+999' || printf('%08d', n) ELSE '+91' || printf('%010d', n) END FROM seq;\nCREATE TABLE dial_codes (prefix TEXT PRIMARY KEY, country TEXT NOT NULL);\nINSERT INTO dial_codes VALUES ('+1','US'), ('+1242','BS'), ('+44','GB'), ('+91','IN'), ('+49','DE');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      o = orig()
+      want = o.execute('SELECT id, email, phone FROM users ORDER BY id').fetchall()
+      got = rows('SELECT id, email, phone FROM users ORDER BY id')
+      assert got == want, len(got)
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  ALTER TABLE users ADD COLUMN country TEXT;
+  UPDATE users SET country = COALESCE(
+    (SELECT d.country FROM dial_codes d WHERE users.phone LIKE d.prefix || '%' ORDER BY LENGTH(d.prefix) DESC LIMIT 1),
+    'ZZ');
+
+  -- SQLite cannot ALTER a column to NOT NULL: rebuild the table with the constraint and keep the index.
+  CREATE TABLE users_new (
+    id INTEGER PRIMARY KEY,
+    email TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    country TEXT NOT NULL CHECK (length(country) = 2));
+  INSERT INTO users_new SELECT id, email, phone, country FROM users;
+  DROP TABLE users;
+  ALTER TABLE users_new RENAME TO users;
+  CREATE INDEX idx_users_country ON users(country);

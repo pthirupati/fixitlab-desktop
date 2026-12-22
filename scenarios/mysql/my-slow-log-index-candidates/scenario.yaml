@@ -1,0 +1,280 @@
+title: Which slow statements need an index, and which are just waiting for a lock?
+slug: my-slow-log-index-candidates
+technology: mysql
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: Which slow statements need an index, and which are just waiting for a lock?. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.
+
+  SYMPTOM / STARTING STATE: The slow log has thousands of lines. The team added an index for the statement at the top of a raw sort by time, and nothing improved: it was waiting on a row lock, not scanning.
+
+  OBJECTIVE: Digest a slow query log into the statements that scan far more rows than they return, separating them from lock-bound ones.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: slow_log is a written sample; real logs need pt-query-digest or performance_schema.events_statements_summary_by_digest to normalise statements.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: rank slow statements by selectivity (rows examined per row sent)'
+initial_state: 'The slow log has thousands of lines. The team added an index for the statement at the top of a raw
+  sort by time, and nothing improved: it was waiting on a row lock, not scanning. solution.sql contains the starting
+  point; the tests fail until you finish it.'
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Group the log by digest. Two numbers describe each group: how much it scans per returned row,
+    and what share of its time is lock waiting.'
+- order: 2
+  cost: 10
+  content: APPROACH - rows_examined divided by rows_sent says how selective the statement is. 480,000 examined to
+    return 12 is a missing index; 500,000 examined to return 500,000 is just a big result.
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - SUM(rows_sent) can be 0 (a DELETE). Dividing by zero returns NULL in SQLite and the digest
+    would silently disappear: use MAX(SUM(rows_sent), 1).'
+- order: 4
+  cost: 40
+  content: NARROW DOWN - A statement that spends most of its time waiting for locks will not get faster with an
+    index; split on lock_ms / query_ms against 0.5 (>= for lock-bound).
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - Use HAVING for conditions on aggregates, and keep the threshold comparisons in both views
+    complementary.
+summary: Digest a slow query log into the statements that scan far more rows than they return, separating them from
+  lock-bound ones.
+estimated_minutes: 25
+xp_reward: 170
+prerequisites:
+- Basic MySQL SQL literacy
+tags:
+- fix
+- hands-on
+- mysql
+- slow-log
+- digest
+- indexing
+- locks
+linked_tutorial: mysql-dba-zero-hero
+what_you_will_learn:
+- Rank slow statements by selectivity (rows examined per row sent)
+- Separate scan-bound from lock-bound statements
+- Guard aggregates against division by zero
+limitations:
+- slow_log is a written sample; real logs need pt-query-digest or performance_schema.events_statements_summary_by_digest
+  to normalise statements.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Which slow statements need an index, and which are just waiting for a lock?
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    slow_log is a MODELLED slow query log: one row per logged execution with the statement digest, total query_ms, the part spent waiting for locks (lock_ms), rows_sent and rows_examined.
+
+    Create in solution.sql:
+      index_candidates(digest, calls, total_ms, avg_ms, examined_per_sent)
+          digests logged at least 3 times that examine at least 100 rows per row sent AND whose lock time is below 50% of their query time. examined_per_sent = SUM(rows_examined) / SUM(rows_sent), but a digest that sent nothing must still be judged (treat SUM(rows_sent) as at least 1).
+      lock_bound(digest, lock_share)
+          digests logged at least 3 times whose lock time is at least 50% of their query time; lock_share is that fraction.
+
+    Unused indexes do not help a statement that waits on a lock; that is why the two lists must be disjoint. The checks add log rows.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      -- MODELLED slow query log rows (one row per logged execution), already normalised into digests.
+      CREATE TABLE slow_log (id INTEGER PRIMARY KEY, digest TEXT NOT NULL, user TEXT NOT NULL, query_ms INTEGER NOT NULL, lock_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL, rows_examined INTEGER NOT NULL);
+      INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 1800, 0, 12, 480000),
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 2100, 0, 8, 480000),
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 1900, 0, 15, 480000),
+       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 2000, 0, 9, 480000),
+       ('UPDATE stock SET qty = qty - ? WHERE sku = ?', 'app', 3000, 2900, 0, 1),
+       ('UPDATE stock SET qty = qty - ? WHERE sku = ?', 'app', 2500, 2400, 0, 1),
+       ('UPDATE stock SET qty = qty - ? WHERE sku = ?', 'app', 2800, 2700, 0, 1),
+       ('SELECT COUNT(*) FROM events WHERE kind = ?', 'report', 5000, 0, 1, 2000000),
+       ('SELECT COUNT(*) FROM events WHERE kind = ?', 'report', 5200, 0, 1, 2000000),
+       ('SELECT COUNT(*) FROM events WHERE kind = ?', 'report', 4900, 0, 1, 2000000),
+       ('DELETE FROM sessions WHERE expires_at < ?', 'cron', 900, 0, 0, 60000),
+       ('DELETE FROM sessions WHERE expires_at < ?', 'cron', 950, 0, 0, 60000),
+       ('DELETE FROM sessions WHERE expires_at < ?', 'cron', 880, 0, 0, 60000),
+       ('SELECT id FROM users WHERE email = ?', 'app', 700, 0, 1, 30),
+       ('SELECT id FROM users WHERE email = ?', 'app', 650, 0, 1, 30),
+       ('SELECT * FROM report_big', 'report', 90000, 0, 500000, 500000),
+       ('SELECT * FROM report_big', 'report', 88000, 0, 500000, 500000),
+       ('SELECT * FROM report_big', 'report', 91000, 0, 500000, 500000);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- Broken: every digest, ordered by nothing, and a division that blows up on zero rows sent.
+      CREATE VIEW index_candidates AS SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, AVG(query_ms) AS avg_ms,
+        SUM(rows_examined) * 1.0 / SUM(rows_sent) AS examined_per_sent FROM slow_log GROUP BY digest;
+      CREATE VIEW lock_bound AS SELECT digest, 0.0 AS lock_share FROM slow_log GROUP BY digest HAVING 0;
+    readonly: false
+  visible_tests:
+  - name: statements that scan much more than they return
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sorted(x[0] for x in rows('SELECT digest FROM index_candidates'))
+      assert r == ['DELETE FROM sessions WHERE expires_at < ?', 'SELECT * FROM orders WHERE customer_id = ?', 'SELECT COUNT(*) FROM events WHERE kind = ?'], r
+  - name: the lock-bound statement is separated
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert [x[0] for x in rows('SELECT digest FROM lock_bound')] == ['UPDATE stock SET qty = qty - ? WHERE sku = ?']
+  hidden_tests:
+  - name: zero rows sent is judged, not skipped
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = dict(rows('SELECT digest, examined_per_sent FROM index_candidates'))
+      assert r['DELETE FROM sessions WHERE expires_at < ?'] == 180000.0, r
+  - name: statements that return what they read are not candidates
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = [x[0] for x in rows('SELECT digest FROM index_candidates')]
+      assert 'SELECT * FROM report_big' not in r and 'SELECT id FROM users WHERE email = ?' not in r, r
+  - name: calls, total and average are right
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows("SELECT calls, total_ms, avg_ms FROM index_candidates WHERE digest = 'SELECT * FROM orders WHERE customer_id = ?'")
+      assert r == [(4, 7800, 1950.0)], r
+  - name: a digest with fewer than 3 calls is ignored
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES ('SELECT rare', 'app', 9999, 0, 1, 9999999), ('SELECT rare', 'app', 9999, 0, 1, 9999999)")
+      assert 'SELECT rare' not in [x[0] for x in rows('SELECT digest FROM index_candidates')]
+  - name: a third call makes it a candidate
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES ('SELECT rare', 'app', 9999, 0, 1, 9999999), ('SELECT rare', 'app', 9999, 0, 1, 9999999), ('SELECT rare', 'app', 9999, 0, 1, 9999999)")
+      assert 'SELECT rare' in [x[0] for x in rows('SELECT digest FROM index_candidates')]
+  - name: the lists are disjoint and lock share is a fraction
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      a = set(x[0] for x in rows('SELECT digest FROM index_candidates'))
+      b = dict(rows('SELECT digest, lock_share FROM lock_bound'))
+      assert not (a & set(b)) and all(0.5 <= v <= 1.0 for v in b.values()), (a, b)
+  - name: exactly half lock time counts as lock-bound
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES ('half', 'a', 100, 50, 1, 100000), ('half', 'a', 100, 50, 1, 100000), ('half', 'a', 100, 50, 1, 100000)")
+      assert 'half' in [x[0] for x in rows('SELECT digest FROM lock_bound')] and 'half' not in [x[0] for x in rows('SELECT digest FROM index_candidates')]
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE VIEW index_candidates AS
+  SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, SUM(query_ms) * 1.0 / COUNT(*) AS avg_ms,
+         SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) AS examined_per_sent
+  FROM slow_log
+  GROUP BY digest
+  HAVING COUNT(*) >= 3
+     AND SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) >= 100
+     AND SUM(lock_ms) * 1.0 / SUM(query_ms) < 0.5;
+
+  CREATE VIEW lock_bound AS
+  SELECT digest, SUM(lock_ms) * 1.0 / SUM(query_ms) AS lock_share
+  FROM slow_log
+  GROUP BY digest
+  HAVING COUNT(*) >= 3 AND SUM(lock_ms) * 1.0 / SUM(query_ms) >= 0.5;

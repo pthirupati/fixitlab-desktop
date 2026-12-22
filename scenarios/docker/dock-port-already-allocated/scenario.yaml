@@ -1,0 +1,158 @@
+title: 'Deploying web Fails: Host Port 8080 Is Already Allocated'
+slug: dock-port-already-allocated
+technology: docker
+category: Build
+difficulty: easy
+lab_mode: simulation
+simulation_type: docker
+time_limit: 720
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: Deploying web Fails: Host Port 8080 Is Already Allocated.
+
+
+  ENVIRONMENT: FixitLab''s Docker host console: a single lab host with a Docker CLI terminal, the project folder
+  (Dockerfile, compose file, env files) in a file editor, and container, image, network and volume inventories.
+  All commands run in the lab environment; no real containers are started.
+
+
+  SYMPTOM: docker run -d --name web -p 8080:80 acme/web:2.3 fails with ''port is already allocated''. report-ui
+  holds 8080 and must not move. Once web is up on another port, the first guess (-p 8081:80) answers with an empty
+  reply.
+
+
+  OBJECTIVE: Get the new web container running on a free host port, mapped to the port the application really listens
+  on, while the production report UI keeps serving on 8080.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated container, volume or secret disturbed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours, time is a logical
+  clock and nothing was compared with a real Docker Engine.'
+initial_state: docker run -d --name web -p 8080:80 acme/web:2.3 fails with 'port is already allocated'. report-ui
+  holds 8080 and must not move. Once web is up on another port, the first guess (-p 8081:80) answers with an empty
+  reply.
+objectives:
+- Find which process owns a host port
+- Choose a free host port without disturbing production
+- Map the host port to the container port the app actually listens on
+- Prove both services answer
+hints:
+- order: 1
+  cost: 0
+  content: Something already listens on 8080 on this host. Find out what before changing anything.
+- order: 2
+  cost: 10
+  content: ss -ltn lists host listeners; a docker-proxy line is a published container port. docker ps shows the
+    same from the container side.
+- order: 3
+  cost: 25
+  content: A failed docker run leaves a Created container behind that still owns the name `web`. Remove it before
+    you retry.
+- order: 4
+  cost: 40
+  content: Pick a host port that ss does not show, for example 8081. The right side of -p is the port inside the
+    container, and acme/web listens on 3000.
+- order: 5
+  cost: 60
+  content: docker rm web; docker run -d --name web -p 8081:3000 acme/web:2.3; curl localhost:8081; curl localhost:8080.
+summary: Get the new web container running on a free host port, mapped to the port the application really listens
+  on, while the production report UI keeps serving on 8080.
+estimated_minutes: 12
+xp_reward: 100
+prerequisites:
+- Basic docker literacy
+tags:
+- fix
+- hands-on
+- docker
+- containers
+- ports
+- networking
+- publish
+linked_tutorial: docker-containers-zero-hero
+what_you_will_learn:
+- Reading host listeners with ss and docker ps
+- The host:container order of -p
+- Why a container name stays reserved after a failed start
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Docker host
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - docker
+  - docker-compose
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Deploying web Fails: Host Port 8080 Is Already Allocated'
+  description: Get the new web container running on a free host port, mapped to the port the application really
+    listens on, while the production report UI keeps serving on 8080.
+  background: docker run -d --name web -p 8080:80 acme/web:2.3 fails with 'port is already allocated'. report-ui
+    holds 8080 and must not move. Once web is up on another port, the first guess (-p 8081:80) answers with an empty
+    reply.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: web is not running on a free host port mapped to container port 3000, or report-ui stopped answering
+      on 8080.
+solution:
+  summary: docker rm web; docker run -d --name web -p 8081:3000 acme/web:2.3; curl localhost:8081 && curl localhost:8080
+  files_changed: []
+  commands_run:
+  - docker rm web; docker run -d --name web -p 8081:3000 acme/web:2.3; curl localhost:8081 && curl localhost:8080
+  reference_docs: docker-containers-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Find what already holds host port 8080
+    instruction: ss -ltn lists host listeners (docker-proxy marks published container ports). docker ps and docker
+      port report-ui show the same. Press Check this task when you are done; the check reads the live engine state.
+    expected_output: Find what already holds host port 8080
+  - step: 2
+    task: running
+    command: '# task:running'
+    next_on: task_check
+    title: '`web` is running'
+    instruction: docker rm web, then run it again with a different host port, for example -p 8081:... Press Check
+      this task when you are done; the check reads the live engine state.
+    expected_output: '`web` is running'
+  - step: 3
+    task: mapped
+    command: '# task:mapped'
+    next_on: task_check
+    title: '`web` answers on a free host port'
+    instruction: The app listens on container port 3000 (docker inspect acme/web:2.3 shows ExposedPorts). Map host:3000,
+      for example -p 8081:3000, then curl localhost:8081. Press Check this task when you are done; the check reads
+      the live engine state.
+    expected_output: '`web` answers on a free host port'
+  - step: 4
+    task: prod
+    command: '# task:prod'
+    next_on: task_check
+    title: The production report UI still answers on 8080
+    instruction: Do not touch report-ui. curl localhost:8080 must still work. Press Check this task when you are
+      done; the check reads the live engine state.
+    expected_output: The production report UI still answers on 8080
+consoles:
+- docker
+limitations:
+- 'A model of a Docker host, not a real daemon: applications are scripted behaviours, time is a logical clock and
+  nothing was compared with a real Docker Engine.'

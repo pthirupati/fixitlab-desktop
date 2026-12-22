@@ -1,0 +1,165 @@
+title: 'Incident SEC-2291: leaked credentials in git history, the correct response'
+slug: sec-secrets-in-history-response
+technology: security
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Critical
+description: 'CONTEXT: Incident SEC-2291: leaked credentials in git history, the correct response.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: A scanner found an AWS key, a GitHub token and a database password in the orders repository. One was ''removed''
+  in a later commit, one still sits in a tracked .env, one is a hard-coded default. Respond in the right order:
+  rotate, purge history and publish it, then make sure it cannot recur. INCIDENT.md has the runbook and the commands.
+
+
+  OBJECTIVE: Respond to credentials leaked in git history in the right order: rotate, purge and publish, then prevent
+  a repeat.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: A model of git (five synthetic commits, log/show/commit/push/remote/filter-repo) and of gitleaks-style
+  rules over the text of each commit; real git-filter-repo has many more options and the real gitleaks many more
+  rules. Rotation is a modelled credential store: nothing is revoked anywhere real. In a real incident rotation
+  comes first because anyone who cloned or forked the repository still has the old history; purging does not recall
+  copies. Forks, pull-request refs and platform caches that keep old commits reachable are not modelled.'
+objectives:
+- Treat every leaked credential as compromised and rotate it
+- Rewrite history to remove the secrets and publish it
+- Keep the other commits intact
+- 'Add prevention: env-only config, .env ignored, a pinned gitleaks hook'
+initial_state: 'A scanner found an AWS key, a GitHub token and a database password in the orders repository. One
+  was ''removed'' in a later commit, one still sits in a tracked .env, one is a hard-coded default. Respond in the
+  right order: rotate, purge history and publish it, then make sure it cannot recur. INCIDENT.md has the runbook
+  and the commands.'
+hints:
+- order: 1
+  cost: 0
+  content: Read INCIDENT.md, then run `gitleaks detect --redact` to see every finding and the commit it is in.
+- order: 2
+  cost: 10
+  content: One key was removed in a later commit but is still in history. Use `git log -S<text>` to find where a
+    string was added or removed.
+- order: 3
+  cost: 25
+  content: 'Rotate first (credential rotate <id>): anyone who cloned the repository still has the old secrets, so
+    purging alone is not a response.'
+- order: 4
+  cost: 40
+  content: git filter-repo --replace-text takes an expressions file with `literal==>replacement`; --path .env --invert-paths
+    removes a file. It needs --force here and removes the origin remote.
+- order: 5
+  cost: 60
+  content: Re-add the remote (git remote add origin ...) and push the rewritten history with --force; then read
+    DATABASE_URL from the environment with no default, ignore .env and pin the gitleaks pre-commit hook to a released
+    tag.
+summary: 'Respond to credentials leaked in git history in the right order: rotate, purge and publish, then prevent
+  a repeat.'
+estimated_minutes: 35
+xp_reward: 300
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- hardening
+- secrets
+- git
+- incident-response
+- gitleaks
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- 'The order of response: rotate, purge, prevent'
+- git filter-repo mechanics
+- Pre-commit secret scanning
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Incident SEC-2291: leaked credentials in git history, the correct response'
+  description: 'Respond to credentials leaked in git history in the right order: rotate, purge and publish, then
+    prevent a repeat.'
+  background: 'A scanner found an AWS key, a GitHub token and a database password in the orders repository. One
+    was ''removed'' in a later commit, one still sits in a tracked .env, one is a hard-coded default. Respond in
+    the right order: rotate, purge history and publish it, then make sure it cannot recur. INCIDENT.md has the runbook
+    and the commands.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A credential is still active, a secret remains in local or remote history, a commit was lost,
+      or prevention is missing.
+solution:
+  summary: credential rotate (3x); expressions.txt + git filter-repo --force --replace-text; git remote add origin;
+    git push --force origin main; settings.py env-only, .gitignore, pinned pre-commit hook.
+  files_changed: []
+  commands_run:
+  - credential rotate (3x); expressions.txt + git filter-repo --force --replace-text; git remote add origin; git
+    push --force origin main; settings.py env-only, .gitignore, pinned pre-commit hook.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: All three leaked credentials are rotated (treat them as compromised even though a commit …
+    instruction: '`credential list`, then `credential rotate aws-key-1`, `gh-pat-1`, `db-password`. A line deleted
+      in a later commit is still in git history. Press Check this task when you are done; the check runs your files
+      against the lab''s hidden cases.'
+    expected_output: All three leaked credentials are rotated (treat them as compromised even though a commit removed
+      one)
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: No commit in local or origin history contains any secret, and the other commits survive
+    instruction: List the literals in expressions.txt (secret==>***REMOVED***), run `git filter-repo --force --replace-text
+      expressions.txt` and `git filter-repo --force --path .env --invert-paths`, `git remote add origin ...`, `git
+      push --force origin main`. Press Check this task when you are done; the check runs your files against the
+      lab's hidden cases.
+    expected_output: No commit in local or origin history contains any secret, and the other commits survive
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The working tree has no secrets, .env is ignored, settings.py has no connection-string de…
+    instruction: 'os.environ["DATABASE_URL"] with no default; .gitignore gets `.env`; .pre-commit-config.yaml: repos:
+      - repo: https://github.com/gitleaks/gitleaks, rev: v8.18.4, hooks: - id: gitleaks. Press Check this task when
+      you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: The working tree has no secrets, .env is ignored, settings.py has no connection-string default,
+      and a pinned gitleaks pre-commit hook exists
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- A model of git (five synthetic commits, log/show/commit/push/remote/filter-repo) and of gitleaks-style rules over
+  the text of each commit; real git-filter-repo has many more options and the real gitleaks many more rules.
+- 'Rotation is a modelled credential store: nothing is revoked anywhere real. In a real incident rotation comes
+  first because anyone who cloned or forked the repository still has the old history; purging does not recall copies.'
+- Forks, pull-request refs and platform caches that keep old commits reachable are not modelled.

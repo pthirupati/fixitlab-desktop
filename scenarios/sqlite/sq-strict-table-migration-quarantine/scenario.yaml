@@ -1,0 +1,253 @@
+title: '''celsius'' holds 21.5, ''22.0'', ''n/a'' and '''': move to a STRICT table without losing the bad rows'
+slug: sq-strict-table-migration-quarantine
+technology: sqlite
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: 'celsius' holds 21.5, '22.0', 'n/a' and '': move to a STRICT table without losing the bad rows. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3, SQLite 3.37 or newer in the sandbox). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  SYMPTOM / STARTING STATE: SQLite accepted text in the numeric column, so AVG(celsius) silently treats 'n/a' as 0 and the dashboard shows a cold sensor. The team wants a STRICT table that refuses wrong types, but nothing may be lost.
+
+  OBJECTIVE: Recreate the table as STRICT with proper types, convert what converts, and quarantine what does not instead of dropping it.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports 'memory').
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: know SQLite''s type affinity and what STRICT tables enforce'
+initial_state: SQLite accepted text in the numeric column, so AVG(celsius) silently treats 'n/a' as 0 and the dashboard
+  shows a cold sensor. The team wants a STRICT table that refuses wrong types, but nothing may be lost. solution.sql
+  contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - SELECT id, celsius, typeof(celsius) FROM readings; shows real, integer and text values side
+    by side: SQLite columns without a declared type have no affinity and keep whatever you insert.'
+- order: 2
+  cost: 10
+  content: 'APPROACH - A STRICT table enforces its declared types: CREATE TABLE readings_new (id INTEGER PRIMARY
+    KEY, sensor TEXT NOT NULL, celsius REAL NOT NULL, taken_at TEXT NOT NULL) STRICT;'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - Convert with CAST only when the text really is a number. A safe test is typeof(celsius)
+    IN (''real'',''integer'') OR (typeof(celsius)=''text'' AND celsius <> '''' AND CAST(celsius AS REAL) || ''''
+    <> ''0.0'' ...) or compare CAST(celsius AS REAL) with the text. Simpler: use celsius GLOB ''*[0-9]*'' AND celsius
+    NOT GLOB ''*[^0-9.-]*''.'
+- order: 4
+  cost: 40
+  content: NARROW DOWN - Copy the convertible rows with CAST(celsius AS REAL), and put the others into readings_rejected(id,
+    sensor, celsius, taken_at, reason) with a reason such as 'not numeric'. Use the exact opposite condition so
+    every row lands in exactly one table.
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION - Finish: DROP TABLE readings; ALTER TABLE readings_new RENAME TO readings; Verify typeof(celsius)
+    is real for all rows and 3 rows are in readings_rejected. Write the statements in solution.sql and use Run to
+    check each one.'
+summary: Recreate the table as STRICT with proper types, convert what converts, and quarantine what does not instead
+  of dropping it.
+estimated_minutes: 25
+xp_reward: 180
+prerequisites:
+- Basic SQLite SQL literacy
+tags:
+- fix
+- hands-on
+- sqlite
+- strict
+- types
+- migration
+- data-quality
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Know SQLite's type affinity and what STRICT tables enforce
+- Convert what converts and quarantine the rest with a reason
+- Swap a rebuilt table in with DROP and RENAME
+limitations:
+- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports ''memory'').'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: '''celsius'' holds 21.5, ''22.0'', ''n/a'' and '''': move to a STRICT table without losing the bad rows'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run:
+  - 'CREATE TABLE readings_new (id INTEGER PRIMARY KEY, sensor TEXT NOT NULL, celsius REAL NOT NULL, taken_at TEXT '
+  - CREATE TABLE readings_rejected (id INTEGER PRIMARY KEY, sensor TEXT, celsius, taken_at TEXT, reason TEXT NOT
+    N
+  - INSERT INTO readings_new SELECT id, sensor, CAST(celsius AS REAL), taken_at FROM readings
+  - WHERE typeof(celsius) IN ('real', 'integer') OR (typeof(celsius) = 'text' AND celsius <> '' AND celsius NOT
+    GL
+  - 'INSERT INTO readings_rejected SELECT id, sensor, celsius, taken_at, ''not a number: '' || quote(celsius) FROM
+    re'
+  - WHERE id NOT IN (SELECT id FROM readings_new);
+  - DROP TABLE readings;
+  - ALTER TABLE readings_new RENAME TO readings;
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    After your script:
+      - readings is a STRICT table: id INTEGER PRIMARY KEY, sensor TEXT NOT NULL, celsius REAL NOT NULL, taken_at TEXT NOT NULL; inserting text into celsius fails;
+      - the 4 rows that convert (ids 1, 2, 3, 7) are in readings with celsius as a REAL number (22.0, 19.0 ...);
+      - the rows that cannot be converted (ids 4, 5, 6) are kept in a table readings_rejected(id, sensor, celsius, taken_at, reason) with a non-empty reason;
+      - nothing else changed: 7 rows in total across both tables.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE readings (id INTEGER PRIMARY KEY, sensor TEXT, celsius, taken_at TEXT);
+      INSERT INTO readings (id, sensor, celsius, taken_at) VALUES
+        (1, 's1', 21.5, '2026-10-01 10:00:00'), (2, 's1', '22.0', '2026-10-01 11:00:00'), (3, 's2', 19, '2026-10-01 10:00:00'),
+        (4, 's2', 'n/a', '2026-10-01 11:00:00'), (5, 's3', '', '2026-10-01 10:00:00'), (6, 's3', 'twenty', '2026-10-01 11:00:00'), (7, 's1', 23.25, '2026-10-01 12:00:00');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- Create the STRICT table, copy convertible rows, quarantine the rest, then swap the names.
+    readonly: false
+  visible_tests:
+  - name: readings is STRICT
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert 'STRICT' in scalar("SELECT sql FROM sqlite_master WHERE name = 'readings'").upper()
+  - name: celsius refuses text
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      try:
+          db.execute("INSERT INTO readings (sensor, celsius, taken_at) VALUES ('s9', 'warm', '2026-10-02')")
+          raise AssertionError('text was accepted')
+      except sqlite3.IntegrityError:
+          pass
+  hidden_tests:
+  - name: the convertible rows are numbers
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, celsius, typeof(celsius) FROM readings ORDER BY id') == [(1,21.5,'real'),(2,22.0,'real'),(3,19.0,'real'),(7,23.25,'real')]
+  - name: the bad rows are quarantined with a reason
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = rows('SELECT id, celsius, reason FROM readings_rejected ORDER BY id')
+      assert [x[0] for x in r] == [4, 5, 6] and all(x[2] for x in r), r
+  - name: nothing was lost
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM readings') + scalar('SELECT COUNT(*) FROM readings_rejected') == 7
+  - name: the average is no longer poisoned
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert abs(scalar('SELECT AVG(celsius) FROM readings') - 21.4375) < 1e-9
+  - name: the old untyped table is gone
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert not [t for t in tables() if t not in ('readings', 'readings_rejected')]
+  - name: NOT NULL is enforced
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      try:
+          db.execute("INSERT INTO readings (sensor, celsius, taken_at) VALUES (NULL, 1.0, 'x')")
+          raise AssertionError('NULL sensor accepted')
+      except sqlite3.IntegrityError:
+          pass
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE TABLE readings_new (id INTEGER PRIMARY KEY, sensor TEXT NOT NULL, celsius REAL NOT NULL, taken_at TEXT NOT NULL) STRICT;
+  CREATE TABLE readings_rejected (id INTEGER PRIMARY KEY, sensor TEXT, celsius, taken_at TEXT, reason TEXT NOT NULL);
+  INSERT INTO readings_new SELECT id, sensor, CAST(celsius AS REAL), taken_at FROM readings
+   WHERE typeof(celsius) IN ('real', 'integer') OR (typeof(celsius) = 'text' AND celsius <> '' AND celsius NOT GLOB '*[^0-9.-]*' AND celsius GLOB '*[0-9]*');
+  INSERT INTO readings_rejected SELECT id, sensor, celsius, taken_at, 'not a number: ' || quote(celsius) FROM readings
+   WHERE id NOT IN (SELECT id FROM readings_new);
+  DROP TABLE readings;
+  ALTER TABLE readings_new RENAME TO readings;

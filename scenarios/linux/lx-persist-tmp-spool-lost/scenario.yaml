@@ -1,0 +1,162 @@
+title: The Upload Queue Disappears at Every Reboot
+slug: lx-persist-tmp-spool-lost
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: Last month''s reboot emptied the upload queue and 40 customer exports were never sent. Three
+  jobs are pending now and another reboot is planned. Keep the queue across reboots and do not lose the pending
+  jobs.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: /etc/sysconfig/uploadd has SPOOL_DIR=/tmp/uploadd; the pending jobs are in /tmp/uploadd/queue.
+
+
+  OBJECTIVE: A worker keeps its spool under /tmp, which is emptied at boot: move it to persistent storage without
+  losing the pending jobs.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: tmpfiles rules are read from /usr/lib/tmpfiles.d, /run/tmpfiles.d and /etc/tmpfiles.d (types D, R,
+  x); age-based cleaning (systemd-tmpfiles-clean.timer) is not modelled. uploadd is a stub daemon: it checks that
+  the spool exists and is writable by its user and records the settings it started with.'
+objectives:
+- Find where uploadd keeps its queue
+- Create a persistent spool directory with the right owner and mode
+- Move the pending jobs and point the service at the new directory
+- Reboot and confirm the queue survived
+initial_state: /etc/sysconfig/uploadd has SPOOL_DIR=/tmp/uploadd; the pending jobs are in /tmp/uploadd/queue.
+hints:
+- order: 1
+  cost: 0
+  content: '`cat /etc/sysconfig/uploadd` and `ls -R /tmp/uploadd`. Remember what happens to /tmp at boot (systemd-tmpfiles:
+    `cat /usr/lib/tmpfiles.d/tmp.conf`).'
+- order: 2
+  cost: 10
+  content: 'Data that must survive a reboot belongs under /var (for a spool: /var/spool or /var/lib), not /tmp or
+    /run.'
+- order: 3
+  cost: 25
+  content: Create the new directory, give it to the service account (`chown -R uploadd:uploadd`, mode 750), and
+    `mv` the queue directory in. Never `chmod 777`.
+- order: 4
+  cost: 40
+  content: Update SPOOL_DIR in /etc/sysconfig/uploadd and `systemctl restart uploadd`; a start that cannot write
+    the spool fails with 73/CANTCREAT.
+- order: 5
+  cost: 60
+  content: mkdir -p /var/spool/uploadd; mv /tmp/uploadd/queue /var/spool/uploadd/; chown -R uploadd:uploadd /var/spool/uploadd;
+    chmod 750 /var/spool/uploadd; sed -i 's|^SPOOL_DIR=.*|SPOOL_DIR=/var/spool/uploadd|' /etc/sysconfig/uploadd;
+    systemctl restart uploadd; reboot
+summary: 'A worker keeps its spool under /tmp, which is emptied at boot: move it to persistent storage without losing
+  the pending jobs.'
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- tmp
+- tmpfiles
+- persistence
+- spool
+- boot
+- ownership
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- What is emptied at boot (/tmp, /run) and what is not (/var, /var/tmp)
+- Choosing a persistent location
+- Move data first, then repoint the service
+- Verify with a reboot
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The Upload Queue Disappears at Every Reboot
+  description: 'A worker keeps its spool under /tmp, which is emptied at boot: move it to persistent storage without
+    losing the pending jobs.'
+  background: /etc/sysconfig/uploadd has SPOOL_DIR=/tmp/uploadd; the pending jobs are in /tmp/uploadd/queue.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Create /var/spool/uploadd owned by uploadd (750), move the queue directory into it, set SPOOL_DIR in
+    /etc/sysconfig/uploadd, restart uploadd and reboot to prove it.
+  files_changed: []
+  commands_run:
+  - Create /var/spool/uploadd owned by uploadd (750), move the queue directory into it, set SPOOL_DIR in /etc/sysconfig/uploadd,
+    restart uploadd and reboot to prove it.
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: A persistent spool directory exists, owned by uploadd, closed to others
+    instruction: A persistent spool directory exists, owned by uploadd, closed to others. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: A persistent spool directory exists, owned by uploadd, closed to others
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The three pending jobs are inside the new spool and SPOOL_DIR points to it
+    instruction: The three pending jobs are inside the new spool and SPOOL_DIR points to it. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: The three pending jobs are inside the new spool and SPOOL_DIR points to it
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: uploadd runs with the new SPOOL_DIR
+    instruction: uploadd runs with the new SPOOL_DIR. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: uploadd runs with the new SPOOL_DIR
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: After a reboot uploadd was started by the boot and the jobs are still queued
+    instruction: After a reboot uploadd was started by the boot and the jobs are still queued. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: After a reboot uploadd was started by the boot and the jobs are still queued
+limitations:
+- tmpfiles rules are read from /usr/lib/tmpfiles.d, /run/tmpfiles.d and /etc/tmpfiles.d (types D, R, x); age-based
+  cleaning (systemd-tmpfiles-clean.timer) is not modelled.
+- 'uploadd is a stub daemon: it checks that the spool exists and is writable by its user and records the settings
+  it started with.'

@@ -1,0 +1,186 @@
+title: HPA Shows <unknown> and Never Scales web
+slug: k8s-hpa-missing-requests
+technology: kubernetes
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1320
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: HPA Shows <unknown> and Never Scales web.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
+  CoreDNS, an NGINX ingress controller, a metrics-server where the lab needs one, and a toolbox pod (curl, wget,
+  nslookup, nc) for testing from inside the cluster. The shop namespace runs the web Deployment with a HorizontalPodAutoscaler.
+  kubectl and ssh <node> work in the lab terminal; YAML can be edited in the Manifest editor.
+
+
+  SYMPTOM: During a promotion web is hot but kubectl get hpa shows <unknown>/50% and 2 replicas. Once that is solved
+  the HPA still hits its replica ceiling.
+
+
+  OBJECTIVE: Find why an HPA reports <unknown>, give the pods the CPU requests it needs, lift the replica cap and
+  let autoscaling settle.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: CPU load is synthetic: the lab declares how much CPU the web workload is under and `kubectl top`
+  / the HPA share it evenly across the ready pods. The HPA jumps straight to the replica count its formula gives
+  (no 5-minute stabilisation window, no scale-up rate limit) and only CPU utilisation metrics are modelled. A training
+  model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a container does
+  when it starts is decided from a small contract per image (listening port, health paths, required environment
+  and files, memory working set). Timings are instant, port-forward is not available (`kubectl top` and the HPA
+  read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'
+initial_state: During a promotion web is hot but kubectl get hpa shows <unknown>/50% and 2 replicas. Once that is
+  solved the HPA still hits its replica ceiling.
+objectives:
+- Read the HPA conditions to find why it cannot compute utilisation
+- Give the web containers a cpu request
+- Raise maxReplicas to what the load needs
+- Verify the replica count settles near the target
+hints:
+- order: 1
+  cost: 0
+  content: An HPA publishes its reasoning as conditions and events. Start by describing it instead of changing anything.
+- order: 2
+  cost: 10
+  content: 'kubectl describe hpa web -n shop: ScalingActive is False and the message says why it cannot get a cpu
+    utilisation for the pods.'
+- order: 3
+  cost: 25
+  content: Utilisation is usage as a percentage of the request. A container with only a memory limit has no cpu
+    request, so there is nothing to divide by.
+- order: 4
+  cost: 40
+  content: kubectl set resources deployment web -n shop --requests=cpu=250m. After the rollout the HPA measures,
+    and then it reports ScalingLimited because maxReplicas is too small.
+- order: 5
+  cost: 60
+  content: The needed replicas are about total cpu / (target x request). kubectl patch hpa web -n shop --type=merge
+    -p '{"spec":{"maxReplicas":10}}', then watch kubectl get hpa web -n shop until TARGETS is near 50%.
+summary: Find why an HPA reports <unknown>, give the pods the CPU requests it needs, lift the replica cap and let
+  autoscaling settle.
+estimated_minutes: 22
+xp_reward: 180
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- hpa
+- autoscaling
+- metrics
+- resources
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- How the HPA computes utilisation from requests
+- Reading HPA conditions and events
+- Why a replica cap and a missing request both look like 'autoscaling does not work'
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: HPA Shows <unknown> and Never Scales web
+  description: Find why an HPA reports <unknown>, give the pods the CPU requests it needs, lift the replica cap
+    and let autoscaling settle.
+  background: During a promotion web is hot but kubectl get hpa shows <unknown>/50% and 2 replicas. Once that is
+    solved the HPA still hits its replica ceiling.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A web container has no cpu request, the HPA is still capped by maxReplicas or not settled, the
+      HPA was deleted or its target moved outside 30-70%, minReplicas dropped below 2, or the image changed.
+solution:
+  summary: kubectl describe hpa web -n shop (missing cpu request); kubectl set resources deployment web -n shop
+    --requests=cpu=250m; kubectl patch hpa web -n shop --type=merge -p maxReplicas 10; kubectl get hpa until settled;
+    curl http://web.shop/ from the toolbox.
+  files_changed: []
+  commands_run:
+  - kubectl describe hpa web -n shop (missing cpu request); kubectl set resources deployment web -n shop --requests=cpu=250m;
+    kubectl patch hpa web -n shop --type=merge -p maxReplicas 10; kubectl get hpa until settled; curl http://web.shop/
+    from the toolbox.
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Read the HPA's conditions or the namespace events to see why it does not scale
+    instruction: 'kubectl describe hpa web -n shop: the ScalingActive condition names the missing metric. Press
+      Check this task when you are done; the check reads the live cluster state.'
+    expected_output: Read the HPA's conditions or the namespace events to see why it does not scale
+  - step: 2
+    task: requests
+    command: '# task:requests'
+    next_on: task_check
+    title: Every web container declares a cpu request and the HPA reports ScalingActive=Tr…
+    instruction: 'Utilisation is a percentage of the request: kubectl set resources deployment web -n shop --requests=cpu=250m
+      (the rollout replaces the pods). Press Check this task when you are done; the check reads the live cluster
+      state.'
+    expected_output: Every web container declares a cpu request and the HPA reports ScalingActive=True
+  - step: 3
+    task: capacity
+    command: '# task:capacity'
+    next_on: task_check
+    title: The HPA is not capped by maxReplicas (ScalingLimited=False)
+    instruction: kubectl describe hpa web shows 'the desired replica count is more than the maximum replica count'.
+      Raise maxReplicas (kubectl patch hpa web -n shop ...). Press Check this task when you are done; the check
+      reads the live cluster state.
+    expected_output: The HPA is not capped by maxReplicas (ScalingLimited=False)
+  - step: 4
+    task: converged
+    command: '# task:converged'
+    next_on: task_check
+    title: web runs at the replica count the HPA wants, at or near the target utilisation,…
+    instruction: kubectl get hpa web -n shop -w shows REPLICAS rise; kubectl top pods -n shop shows the load spread;
+      curl http://web.shop/ from the toolbox. Press Check this task when you are done; the check reads the live
+      cluster state.
+    expected_output: web runs at the replica count the HPA wants, at or near the target utilisation, and answers
+      200
+limitations:
+- 'CPU load is synthetic: the lab declares how much CPU the web workload is under and `kubectl top` / the HPA share
+  it evenly across the ready pods. The HPA jumps straight to the replica count its formula gives (no 5-minute stabilisation
+  window, no scale-up rate limit) and only CPU utilisation metrics are modelled.'
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small contract per image (listening port, health paths, required
+  environment and files, memory working set). Timings are instant, port-forward is not available (`kubectl top`
+  and the HPA read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'

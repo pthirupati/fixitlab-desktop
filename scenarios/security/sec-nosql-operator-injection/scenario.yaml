@@ -1,0 +1,166 @@
+title: 'Document-database API: operator injection and regex search'
+slug: sec-nosql-operator-injection
+technology: security
+category: Fix
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Document-database API: operator injection and regex search.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: The login passes the JSON body straight into the database filter, so {"username": "admin", "password":
+  {"$ne": ""}} logs in without a password; order filters accept ?customer[$ne]=x and expose other customers'' orders;
+  the user search treats the term as a regular expression. Accept only plain strings where strings are expected,
+  never operator objects or lists, and escape the search term, without rejecting legitimate input (one user''s real
+  password is the text $ne).
+
+
+  OBJECTIVE: Accept only plain strings in login and filters so operator objects cannot bypass checks, and escape
+  regular-expression search terms.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: mongolite models equality, $ne/$eq/$gt/$gte/$lt/$in/$nin/$exists/$regex and $or only. A real driver
+  has many more operators ($where, $function); the same principle applies to all of them: validate types, never
+  pass request objects into a query. Your files run in the same sandbox as the coding labs (a container with no
+  network in production, an rlimit-bounded subprocess in development); if it is unavailable the check fails closed
+  instead of passing. Like every coding lab, the hidden cases live in the harness file inside that sandbox, so code
+  that reads its own sandbox could see them: that is cheating, and the grading here is not designed to stop it.'
+objectives:
+- Refuse operator objects, lists and non-strings in credentials
+- Apply the same rule to query-string filters
+- Escape regex metacharacters in search terms
+- Keep a password that looks like an operator working
+initial_state: 'The login passes the JSON body straight into the database filter, so {"username": "admin", "password":
+  {"$ne": ""}} logs in without a password; order filters accept ?customer[$ne]=x and expose other customers'' orders;
+  the user search treats the term as a regular expression. Accept only plain strings where strings are expected,
+  never operator objects or lists, and escape the search term, without rejecting legitimate input (one user''s real
+  password is the text $ne).'
+hints:
+- order: 1
+  cost: 0
+  content: 'The body is JSON, so a password can be an object such as {''$ne'': ''''}: what does the query then compare?'
+- order: 2
+  cost: 10
+  content: 'A helper like `def _s(v): return v if type(v) is str else None` makes every untrusted value a string
+    or nothing.'
+- order: 3
+  cost: 25
+  content: In login(), return None when either value is not a str; query with those exact strings so a literal password
+    '$ne' still works.
+- order: 4
+  cost: 40
+  content: 'my_orders: coerce customer and status with the same helper and return [] when customer is missing or
+    not a string.'
+- order: 5
+  cost: 60
+  content: 'search_users: {''$regex'': re.escape(term)} after checking type(term) is str.'
+summary: Accept only plain strings in login and filters so operator objects cannot bypass checks, and escape regular-expression
+  search terms.
+estimated_minutes: 30
+xp_reward: 230
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- secure-coding
+- nosql-injection
+- mongodb
+- owasp-a03
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- Operator injection through JSON and qs-style parsing
+- Type validation at the boundary
+- Regex search terms are code
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Document-database API: operator injection and regex search'
+  description: Accept only plain strings in login and filters so operator objects cannot bypass checks, and escape
+    regular-expression search terms.
+  background: 'The login passes the JSON body straight into the database filter, so {"username": "admin", "password":
+    {"$ne": ""}} logs in without a password; order filters accept ?customer[$ne]=x and expose other customers''
+    orders; the user search treats the term as a regular expression. Accept only plain strings where strings are
+    expected, never operator objects or lists, and escape the search term, without rejecting legitimate input (one
+    user''s real password is the text $ne).'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: An operator object or regex metacharacter changes a query, or a legitimate credential or search
+      stops working.
+solution:
+  summary: type(v) is str guards in login, my_orders and search_users, plus re.escape(term) in the $regex query.
+  files_changed: []
+  commands_run:
+  - type(v) is str guards in login, my_orders and search_users, plus re.escape(term) in the $regex query.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: login accepts only string username and password, so operator objects, lists, nulls and nu…
+    instruction: 'if not (isinstance(u, str) and isinstance(p, str)): return None, then query with those exact strings.
+      Press Check this task when you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: login accepts only string username and password, so operator objects, lists, nulls and numbers
+      cannot bypass the check; real credentials still work
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: 'my_orders only filters by plain strings: operator objects, lists and unknown keys are ref…'
+    instruction: Coerce each parameter with a helper that returns the value only when type(v) is str; refuse (return
+      []) when customer is missing or not a string. Press Check this task when you are done; the check runs your
+      files against the lab's hidden cases.
+    expected_output: 'my_orders only filters by plain strings: operator objects, lists and unknown keys are refused
+      or ignored, defaults and normal queries still work'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: search_users escapes the term and cannot raise or hang on regex syntax; substring search …
+    instruction: '{''$regex'': re.escape(term)} (and check isinstance(term, str)), or filter in Python with `term
+      in username`. Press Check this task when you are done; the check runs your files against the lab''s hidden
+      cases.'
+    expected_output: search_users escapes the term and cannot raise or hang on regex syntax; substring search still
+      works
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- 'mongolite models equality, $ne/$eq/$gt/$gte/$lt/$in/$nin/$exists/$regex and $or only. A real driver has many
+  more operators ($where, $function); the same principle applies to all of them: validate types, never pass request
+  objects into a query.'
+- 'Your files run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded
+  subprocess in development); if it is unavailable the check fails closed instead of passing. Like every coding
+  lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox could see
+  them: that is cheating, and the grading here is not designed to stop it.'

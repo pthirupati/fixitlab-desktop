@@ -1,0 +1,168 @@
+title: After a Docker Restart the Queue Is Down and the Batch Job Loops Forever
+slug: dock-restart-policy-daemon-restart
+technology: docker
+category: Build
+difficulty: medium
+lab_mode: simulation
+simulation_type: docker
+time_limit: 1320
+max_score: 100
+is_free: true
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: After a Docker Restart the Queue Is Down and the Batch
+  Job Loops Forever.
+
+
+  ENVIRONMENT: FixitLab''s Docker host console: a single lab host with a Docker CLI terminal, the project folder
+  (Dockerfile, compose file, env files) in a file editor, and container, image, network and volume inventories.
+  All commands run in the lab environment; no real containers are started.
+
+
+  SYMPTOM: queue stayed stopped after a daemon restart; batch restarts continuously because BATCH_MODE is invalid
+  and its policy is always.
+
+
+  OBJECTIVE: Give queue a restart policy, recreate batch with a valid BATCH_MODE and on-failure:5, then restart
+  the Docker daemon to prove it.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated container, volume or secret disturbed) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: The daemon is a model: `systemctl restart docker` stops containers (live-restore is off) and restarts
+  those whose policy asks for it; boot order and restart back-off timing are simplified. An application that fails
+  at start-up is a scripted model with a list of accepted BATCH_MODE values.'
+initial_state: queue stayed stopped after a daemon restart; batch restarts continuously because BATCH_MODE is invalid
+  and its policy is always.
+objectives:
+- Read a crash loop
+- Change a restart policy on a running container
+- Choose on-failure with a retry limit
+- Verify behaviour across a daemon restart
+hints:
+- order: 1
+  cost: 0
+  content: Two containers, two different policy mistakes.
+- order: 2
+  cost: 10
+  content: docker ps shows batch Restarting; docker logs batch lists the accepted BATCH_MODE values.
+- order: 3
+  cost: 25
+  content: A restart policy can be changed live with docker update, but an environment variable cannot.
+- order: 4
+  cost: 40
+  content: queue needs unless-stopped. batch needs a valid mode and on-failure:5 so a bad start stops instead of
+    looping.
+- order: 5
+  cost: 60
+  content: docker update --restart unless-stopped queue; docker rm -f batch; docker run -d --name batch --restart
+    on-failure:5 -e BATCH_MODE=incremental acme/batch:1.0; sudo systemctl restart docker; docker start batch.
+summary: Give queue a restart policy, recreate batch with a valid BATCH_MODE and on-failure:5, then restart the
+  Docker daemon to prove it.
+estimated_minutes: 22
+xp_reward: 170
+prerequisites:
+- Basic docker literacy
+tags:
+- fix
+- hands-on
+- docker
+- containers
+- restart-policy
+- daemon
+- crash-loop
+linked_tutorial: docker-containers-zero-hero
+what_you_will_learn:
+- always, unless-stopped and on-failure
+- docker update --restart
+- What a daemon restart does to containers
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Docker host
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - docker
+  - docker-compose
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: After a Docker Restart the Queue Is Down and the Batch Job Loops Forever
+  description: Give queue a restart policy, recreate batch with a valid BATCH_MODE and on-failure:5, then restart
+    the Docker daemon to prove it.
+  background: queue stayed stopped after a daemon restart; batch restarts continuously because BATCH_MODE is invalid
+    and its policy is always.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: queue has no restart policy or did not return after the daemon restart, batch is not valid /
+      not on-failure with a small limit, the daemon was not restarted, or db/queue/batch are not all running.
+solution:
+  summary: docker update --restart unless-stopped queue; docker rm -f batch; docker run -d --name batch --restart
+    on-failure:5 -e BATCH_MODE=incremental acme/batch:1.0; sudo systemctl restart docker; docker start batch
+  files_changed: []
+  commands_run:
+  - docker update --restart unless-stopped queue; docker rm -f batch; docker run -d --name batch --restart on-failure:5
+    -e BATCH_MODE=incremental acme/batch:1.0; sudo systemctl restart docker; docker start batch
+  reference_docs: docker-containers-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Read the crash loop
+    instruction: docker ps shows batch as Restarting; docker logs batch says which BATCH_MODE values are accepted.
+      Press Check this task when you are done; the check reads the live engine state.
+    expected_output: Read the crash loop
+  - step: 2
+    task: queue
+    command: '# task:queue'
+    next_on: task_check
+    title: '`queue` has a restart policy'
+    instruction: docker update --restart unless-stopped queue (a policy can be changed on a running container).
+      Press Check this task when you are done; the check reads the live engine state.
+    expected_output: '`queue` has a restart policy'
+  - step: 3
+    task: batch
+    command: '# task:batch'
+    next_on: task_check
+    title: '`batch` has a valid mode and `--restart on-failure:5`'
+    instruction: 'An existing container''s env cannot change: docker rm -f batch; docker run -d --name batch --restart
+      on-failure:5 -e BATCH_MODE=incremental acme/batch:1.0 Press Check this task when you are done; the check reads
+      the live engine state.'
+    expected_output: '`batch` has a valid mode and `--restart on-failure:5`'
+  - step: 4
+    task: revived
+    command: '# task:revived'
+    next_on: task_check
+    title: 'Restart the daemon: queue comes back by itself'
+    instruction: sudo systemctl restart docker, then docker ps. Containers with `always`/`unless-stopped` return;
+      those without stay stopped. Press Check this task when you are done; the check reads the live engine state.
+    expected_output: 'Restart the daemon: queue comes back by itself'
+  - step: 5
+    task: stable
+    command: '# task:stable'
+    next_on: task_check
+    title: db, queue and batch are all up and batch is not looping
+    instruction: docker start batch (on-failure policies are not restarted by the daemon); docker ps; docker inspect
+      -f '{{.RestartCount}}' batch stays small. Press Check this task when you are done; the check reads the live
+      engine state.
+    expected_output: db, queue and batch are all up and batch is not looping
+consoles:
+- docker
+limitations:
+- 'The daemon is a model: `systemctl restart docker` stops containers (live-restore is off) and restarts those whose
+  policy asks for it; boot order and restart back-off timing are simplified.'
+- An application that fails at start-up is a scripted model with a list of accepted BATCH_MODE values.

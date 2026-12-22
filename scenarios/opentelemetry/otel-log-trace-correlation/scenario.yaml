@@ -1,0 +1,155 @@
+title: The Error Log Links to a Trace That Does Not Exist
+slug: otel-log-trace-correlation
+technology: Opentelemetry
+category: Core Skills
+difficulty: hard
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1800
+max_score: 100
+is_free: true
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: On-call clicks the trace_id of an ERROR log line in Loki and Tempo says ''not found''. Two
+  things are wrong: the Python service logs without a trace id, and the Collector keeps a random 20% of traces,
+  so most failed requests are not stored. Every ERROR log must lead to its complete trace; Tempo stays within 40%
+  of requests.
+
+
+  ENVIRONMENT: FixitLab''s OpenTelemetry console: a Collector configuration (collector.yaml), the per-service SDK
+  environment (services.yaml) and read-only backends (traces, metrics, logs) fed by a deterministic synthetic workload
+  of 60 shop requests.
+
+
+  SYMPTOM: Clicking the trace id of an ERROR log in Loki says ''trace not found'' in Tempo.
+
+
+  OBJECTIVE: Make every ERROR log lead to its trace: enable log correlation in the Python service and replace random
+  sampling by sampling that keeps errors.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated
+  against the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry
+  is a deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are
+  not byte-identical. Only the components and options the model knows are reproduced (see `otelcol components`);
+  other valid contrib components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all). Timing is scripted: SDK batch
+  delays, batch/tail-sampling waits and the memory spike are deterministic numbers, not measured; retry queues,
+  exporter back-pressure and real memory use are not modelled. Tempo, Prometheus and Loki are models: the viewers
+  and the curl-able APIs (search, query, query_range) return their documented JSON shapes for those endpoints only;
+  Jaeger and Zipkin UIs are not modelled and the trace viewer is this console''s own. The SDK side is the OTEL_*
+  environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides, auto-instrumentation specifics
+  and declarative file configuration are only modelled where a lab needs them (propagators, samplers, protocol/endpoint,
+  semantic-convention opt-in, temporality, metric views).'
+objectives:
+- Find the service whose logs have no trace id
+- Enable log correlation
+- Explain why random sampling loses failures
+- Use tail sampling within budget
+initial_state: Clicking the trace id of an ERROR log in Loki says 'trace not found' in Tempo.
+hints:
+- order: 1
+  cost: 0
+  content: '`backend logs --severity ERROR` shows a TRACE column; one service leaves it empty.'
+- order: 2
+  cost: 10
+  content: 'checkout is a Python service: its logging instrumentation only adds trace ids when OTEL_PYTHON_LOG_CORRELATION
+    is true.'
+- order: 3
+  cost: 25
+  content: The probabilistic_sampler in the traces pipeline keeps 20% of traces without looking at whether they
+    failed.
+- order: 4
+  cost: 40
+  content: tail_sampling decides after seeing a trace; a status_code policy with ERROR keeps failed requests.
+- order: 5
+  cost: 60
+  content: Add a tail_sampling processor with a status_code ERROR policy and a probabilistic baseline (about 15%)
+    in place of probabilistic_sampler; set OTEL_PYTHON_LOG_CORRELATION to true for checkout.
+estimated_minutes: 30
+xp_reward: 180
+summary: 'Make every ERROR log lead to its trace: enable log correlation in the Python service and replace random
+  sampling by sampling that keeps errors.'
+tags:
+- fix
+- hands-on
+- opentelemetry
+- collector
+- observability
+- logs
+- correlation
+- tail_sampling
+what_you_will_learn:
+- Log and trace correlation
+- OTEL_PYTHON_LOG_CORRELATION
+- Why failures need tail sampling
+consoles:
+- otel
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: ids
+    command: '# task:ids'
+    next_on: task_check
+    title: Log records of all four services carry a trace_id
+    instruction: '`backend logs --service checkout` shows the TRACE column empty for one service. Press Check this
+      task when you are done; the check reads the live state of the environment.'
+    expected_output: Log records of all four services carry a trace_id
+  - step: 2
+    task: resolve
+    command: '# task:resolve'
+    next_on: task_check
+    title: Every ERROR log line resolves to a complete trace in Tempo
+    instruction: 'A random sampler cannot promise to keep the failed requests: decide per trace, after seeing it.
+      Press Check this task when you are done; the check reads the live state of the environment.'
+    expected_output: Every ERROR log line resolves to a complete trace in Tempo
+  - step: 3
+    task: all
+    command: '# task:all'
+    next_on: task_check
+    title: Ids on every log line, all ERROR traces stored, at most 40% of requests
+    instruction: Keep a baseline of ordinary traces too, but stay within budget. Press Check this task when you
+      are done; the check reads the live state of the environment.
+    expected_output: Ids on every log line, all ERROR traces stored, at most 40% of requests
+tasks:
+- id: task_1
+  title: The Error Log Links to a Trace That Does Not Exist
+  description: 'Make every ERROR log lead to its trace: enable log correlation in the Python service and replace
+    random sampling by sampling that keeps errors.'
+  background: Clicking the trace id of an ERROR log in Loki says 'trace not found' in Tempo.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A log has no trace id, an ERROR log points to a missing trace, or Tempo exceeds 40% of requests.
+solution:
+  summary: Set OTEL_PYTHON_LOG_CORRELATION=true on checkout; replace probabilistic_sampler by tail_sampling (status_code
+    ERROR + 15% probabilistic) in the traces pipeline; apply both files.
+  files_changed: []
+  commands_run:
+  - Set OTEL_PYTHON_LOG_CORRELATION=true on checkout; replace probabilistic_sampler by tail_sampling (status_code
+    ERROR + 15% probabilistic) in the traces pipeline; apply both files.
+  reference_docs: opentelemetry-collector
+limitations:
+- 'This is a MODEL of an OpenTelemetry pipeline, not the real Collector or SDKs: configuration is validated against
+  the component grammar of the contrib distribution (around v0.120) that the model knows, and the telemetry is a
+  deterministic synthetic stream of 60 shop requests; error messages follow the Collector''s style but are not byte-identical.'
+- Only the components and options the model knows are reproduced (see `otelcol components`); other valid contrib
+  components are accepted and do nothing. OTTL supports a subset (comparisons, IsMatch/HasPrefix/HasSuffix/Len/Concat/ToLowerCase;
+  set, delete_key, delete_matching_keys, keep_keys, replace_pattern, truncate_all).
+- 'Timing is scripted: SDK batch delays, batch/tail-sampling waits and the memory spike are deterministic numbers,
+  not measured; retry queues, exporter back-pressure and real memory use are not modelled.'
+- 'Tempo, Prometheus and Loki are models: the viewers and the curl-able APIs (search, query, query_range) return
+  their documented JSON shapes for those endpoints only; Jaeger and Zipkin UIs are not modelled and the trace viewer
+  is this console''s own.'
+- 'The SDK side is the OTEL_* environment of `services.yaml` (a simplified manifest): per-signal endpoint overrides,
+  auto-instrumentation specifics and declarative file configuration are only modelled where a lab needs them (propagators,
+  samplers, protocol/endpoint, semantic-convention opt-in, temporality, metric views).'
+scenario_type: fix

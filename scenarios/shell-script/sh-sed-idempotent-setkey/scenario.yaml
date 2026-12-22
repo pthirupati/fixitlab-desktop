@@ -1,0 +1,156 @@
+title: setkey.sh Mangles Similar Keys, Slashes and Ampersands
+slug: sh-sed-idempotent-setkey
+technology: shell-script
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The config helper changes `xPORT=1` when asked for PORT, breaks on values with slashes, turns
+  `&` into the matched text and silently does nothing for new keys.
+
+
+  ENVIRONMENT: One FixitLab bash lab host (hostname build-host-01). You are student, working in /home/student/lab
+  on a training host that behaves like a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `bash setkey.sh app.conf LOG_PATH /data/logs/app.log` fails with a sed error.
+
+
+  OBJECTIVE: Idempotent, safe in-place edits of key=value files: exact key matching, special characters, backups
+  and appending.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true when your script is run for real against hidden test
+  inputs (new inputs every session), and the collateral-damage constraint must still hold. The checklist updates
+  as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic string.
+
+
+  LIMITATIONS: Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory
+  are staged. The terminal is a training shell: system commands such as systemctl are not available to a script
+  you run here. Hidden test inputs change every session; matching the sample output is not enough.'
+objectives:
+- Match the key exactly (whole name before =)
+- Handle / & and . in values and keys
+- Write a backup only when something changes
+- Append missing keys and fix a missing final newline
+initial_state: '`bash setkey.sh app.conf LOG_PATH /data/logs/app.log` fails with a sed error.'
+hints:
+- order: 1
+  cost: 0
+  content: 'Run it on app.conf for PORT and look at `xPORT`: `s/PORT=.*/` matches the end of that name too.'
+- order: 2
+  cost: 10
+  content: 'Anchor the match: `^PORT=`. In sed the replacement treats `&` and the delimiter specially, and keys
+    with dots are regexes. awk with `-v` assignments avoids both problems.'
+- order: 3
+  cost: 25
+  content: 'awk: `awk -F= -v k="$key" -v v="$value" ''$1 == k {print k "=" v; next} {print}'' file` replaces only
+    an exact key; write to a temp file then `cat tmp > file`.'
+- order: 4
+  cost: 40
+  content: Detect the key with `awk -F= -v k="$key" '$1 == k {f=1} END {exit !f}'`; compare the current value to
+    decide `unchanged` before copying the .bak.
+- order: 5
+  cost: 60
+  content: 'To append safely: `[ -z "$(tail -c1 "$file")" ] || echo >> "$file"` adds the missing newline, then `printf
+    ''%s=%s\n''`.'
+summary: 'Idempotent, safe in-place edits of key=value files: exact key matching, special characters, backups and
+  appending.'
+estimated_minutes: 30
+xp_reward: 250
+prerequisites:
+- Basic shell script literacy
+tags:
+- bash
+- sed
+- awk
+- idempotent
+- config-files
+- backup
+linked_tutorial: bash-shell-zero-hero
+what_you_will_learn:
+- Why s/KEY=.*/ is unsafe
+- awk -v for data, not code
+- Idempotency
+- Temp file then replace
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab bash lab host
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - awk
+  - sed
+  - grep
+  - find
+  credentials:
+  - user: student
+    password: lab123
+tasks:
+- id: task_1
+  title: setkey.sh Mangles Similar Keys, Slashes and Ampersands
+  description: 'Idempotent, safe in-place edits of key=value files: exact key matching, special characters, backups
+    and appending.'
+  background: '`bash setkey.sh app.conf LOG_PATH /data/logs/app.log` fails with a sed error.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: awk exact-key replace via temp file, cp -p to .bak only when changing, append with newline repair, validation.
+  files_changed: []
+  commands_run:
+  - awk exact-key replace via temp file, cp -p to .bak only when changing, append with newline repair, validation.
+  reference_docs: bash-shell-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: An existing key is replaced exactly, with a backup, and nothing else changes
+    instruction: An existing key is replaced exactly, with a backup, and nothing else changes. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: An existing key is replaced exactly, with a backup, and nothing else changes
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Slashes, ampersands and dots are literal
+    instruction: Slashes, ampersands and dots are literal. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: Slashes, ampersands and dots are literal
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: A missing key is appended (even if the file lacks a final newline)
+    instruction: A missing key is appended (even if the file lacks a final newline). Work in the terminal, then
+      press Check this task; the check reads the live state of the host.
+    expected_output: A missing key is appended (even if the file lacks a final newline)
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: Idempotent runs, commented keys, invalid key and missing file
+    instruction: Idempotent runs, commented keys, invalid key and missing file. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: Idempotent runs, commented keys, invalid key and missing file
+limitations:
+- Scripts are run by real bash in an isolated sandbox with no network; only the files in your lab directory are
+  staged.
+- 'The terminal is a training shell: system commands such as systemctl are not available to a script you run here.'
+- Hidden test inputs change every session; matching the sample output is not enough.

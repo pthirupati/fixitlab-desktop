@@ -1,0 +1,161 @@
+title: 'Session cookies: stop deserialising attacker-controlled pickles'
+slug: sec-deserialisation-safe-formats
+technology: security
+category: Fix
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: Session cookies: stop deserialising attacker-controlled pickles.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: The admin console stores its session in a pickled cookie and evaluates saved filters with eval(). Both
+  execute attacker input. Replace pickle with a data-only format, authenticate the cookie so it cannot be forged
+  or tampered with, and parse the saved filter without executing it. The grader''s ''attacks'' plant a harmless
+  marker in the process environment when code runs; nothing else happens.
+
+
+  OBJECTIVE: Replace a pickle session cookie and an eval-based filter parser with a signed data-only format and
+  literal parsing.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: The ''remote code execution'' is a harmless marker set in the sandbox process environment, not a
+  command; the pickle opcodes are the real attack technique. Signing makes the cookie tamper-proof, not secret:
+  anything you put in it is readable by the user. Rotating SECRET_KEY and expiring sessions are the next steps and
+  are not graded here. Your files run in the same sandbox as the coding labs (a container with no network in production,
+  an rlimit-bounded subprocess in development); if it is unavailable the check fails closed instead of passing.
+  Like every coding lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own
+  sandbox could see them: that is cheating, and the grading here is not designed to stop it.'
+objectives:
+- Stop deserialising untrusted pickles
+- Authenticate cookies so forged and tampered ones are rejected
+- Parse saved filters as literals only
+- Keep legitimate sessions and filters working
+initial_state: The admin console stores its session in a pickled cookie and evaluates saved filters with eval().
+  Both execute attacker input. Replace pickle with a data-only format, authenticate the cookie so it cannot be forged
+  or tampered with, and parse the saved filter without executing it. The grader's 'attacks' plant a harmless marker
+  in the process environment when code runs; nothing else happens.
+hints:
+- order: 1
+  cost: 0
+  content: 'Run the public tests: the pickle case plants a harmless marker when code runs.'
+- order: 2
+  cost: 10
+  content: pickle executes code by design when loading. Use a data-only format such as JSON for the session.
+- order: 3
+  cost: 25
+  content: JSON alone lets an attacker write their own cookie. Add an HMAC-SHA256 over the payload with SECRET_KEY.
+- order: 4
+  cost: 40
+  content: Verify with hmac.compare_digest and raise on any failure; handle str and bytes input and damaged or truncated
+    cookies.
+- order: 5
+  cost: 60
+  content: 'ast.literal_eval parses Python literals and refuses calls, attributes and operators: replace eval with
+    it.'
+summary: Replace a pickle session cookie and an eval-based filter parser with a signed data-only format and literal
+  parsing.
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- secure-coding
+- deserialisation
+- hmac
+- owasp-a08
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- Why pickle and eval on untrusted data are code execution
+- Signed cookies
+- literal_eval versus eval
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'Session cookies: stop deserialising attacker-controlled pickles'
+  description: Replace a pickle session cookie and an eval-based filter parser with a signed data-only format and
+    literal parsing.
+  background: The admin console stores its session in a pickled cookie and evaluates saved filters with eval().
+    Both execute attacker input. Replace pickle with a data-only format, authenticate the cookie so it cannot be
+    forged or tampered with, and parse the saved filter without executing it. The grader's 'attacks' plant a harmless
+    marker in the process environment when code runs; nothing else happens.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A crafted pickle or expression still runs, a forged or tampered cookie is accepted, or a legitimate
+      session or filter fails.
+solution:
+  summary: json + base64 + HMAC for the cookie with compare_digest; ast.literal_eval for filters.
+  files_changed: []
+  commands_run:
+  - json + base64 + HMAC for the cookie with compare_digest; ast.literal_eval for filters.
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: load_session no longer executes code from the cookie, and sessions still round-trip
+    instruction: Use json (data only) for dump_session/load_session. pickle.loads on untrusted bytes is code execution
+      by design. Press Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: load_session no longer executes code from the cookie, and sessions still round-trip
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: 'Cookies are signed: forged, tampered, truncated and mixed cookies are rejected; your own …'
+    instruction: HMAC-SHA256 over the serialised payload with SECRET_KEY; compare with hmac.compare_digest; raise
+      on mismatch or bad format. Press Check this task when you are done; the check runs your files against the
+      lab's hidden cases.
+    expected_output: 'Cookies are signed: forged, tampered, truncated and mixed cookies are rejected; your own are
+      accepted'
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: parse_filter accepts literals only (no eval)
+    instruction: ast.literal_eval parses Python literals and refuses calls, attribute access and operators. Press
+      Check this task when you are done; the check runs your files against the lab's hidden cases.
+    expected_output: parse_filter accepts literals only (no eval)
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- The 'remote code execution' is a harmless marker set in the sandbox process environment, not a command; the pickle
+  opcodes are the real attack technique.
+- 'Signing makes the cookie tamper-proof, not secret: anything you put in it is readable by the user. Rotating SECRET_KEY
+  and expiring sessions are the next steps and are not graded here.'
+- 'Your files run in the same sandbox as the coding labs (a container with no network in production, an rlimit-bounded
+  subprocess in development); if it is unavailable the check fails closed instead of passing. Like every coding
+  lab, the hidden cases live in the harness file inside that sandbox, so code that reads its own sandbox could see
+  them: that is cheating, and the grading here is not designed to stop it.'

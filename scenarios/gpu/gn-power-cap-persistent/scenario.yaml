@@ -1,0 +1,169 @@
+title: 'Training Is 35% Slower: A Boot Service Caps GPU Power'
+slug: gn-power-cap-persistent
+technology: gpu
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+time_limit: 1500
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The platform team has raised a ticket: Training Is 35% Slower: A Boot Service Caps GPU Power.
+
+
+  ENVIRONMENT: A GPU server you reach through the lab terminal (typed commands, real command grammar) and a Files
+  tab for its configuration files: gpu-node-07, Ubuntu 22.04, NVIDIA data-centre GPUs, Docker, containerd and a
+  single-node Kubernetes. A live checklist shows each task as the node reaches that state.
+
+
+  SYMPTOM: Training throughput dropped after last week''s change window. nvidia-smi shows the GPUs at 450 W with
+  a power-cap throttle reason; cold CUDA starts are also slow.
+
+
+  OBJECTIVE: Find what caps the GPUs'' power, restore full power in a way that survives a service restart, and enable
+  persistence properly.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live state of the node and every constraint
+  (production workloads untouched, existing settings kept, nothing hidden) must hold. The checklist updates as you
+  work and each task can be checked on its own; nothing is checked by a marker file, and one-command shortcuts that
+  skip the diagnosis fail a constraint.
+
+
+  LIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure
+  is computed by a small deterministic model from the node state, never measured; do not use these numbers to size
+  or tune real hardware. Power draw follows a linear utilisation model capped by the limit; clock reduction under
+  a cap is a square-root rule of thumb, not a measurement. `nvidia-smi -pm` is deprecated in favour of nvidia-persistenced;
+  the lab prints that warning as the real tool does.'
+initial_state: Training throughput dropped after last week's change window. nvidia-smi shows the GPUs at 450 W with
+  a power-cap throttle reason; cold CUDA starts are also slow.
+objectives:
+- Read the clocks event reasons and find what applies the cap
+- Restore the default power limit on every GPU
+- Fix the boot unit so it no longer re-applies the cap
+- Enable the persistence daemon and confirm nothing reverts when gpu-power restarts
+hints:
+- order: 1
+  cost: 0
+  content: nvidia-smi -q -d PERFORMANCE lists why clocks are held back. SW Power Cap means the power limit is below
+    what the load wants.
+- order: 2
+  cost: 10
+  content: 'A limit set with nvidia-smi -pl lasts only until a reset or reboot, so something re-applies it: look
+    at the unit named in the change ticket.'
+- order: 3
+  cost: 25
+  content: Setting the limit back by hand fixes today. The unit must stop re-applying 450 W, and systemd uses the
+    unit text it loaded last, not the file on disk.
+- order: 4
+  cost: 40
+  content: Edit the unit, systemctl daemon-reload, then restart gpu-power to see what a boot would do. Persistence
+    mode belongs to nvidia-persistenced rather than nvidia-smi -pm.
+- order: 5
+  cost: 60
+  content: nvidia-smi -pl 700; sed -i 's/-pl 450/-pl 700/' the unit; daemon-reload; systemctl enable --now nvidia-persistenced;
+    systemctl restart gpu-power.
+summary: Find what caps the GPUs' power, restore full power in a way that survives a service restart, and enable
+  persistence properly.
+estimated_minutes: 25
+xp_reward: 170
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- gpu
+- nvidia
+- power-cap
+- persistence
+- systemd
+linked_tutorial: gpu-nvidia-zero-hero
+what_you_will_learn:
+- Reading clocks event reasons
+- Why runtime settings need a persistent source
+- systemd daemon-reload semantics and persistence mode
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Training Is 35% Slower: A Boot Service Caps GPU Power'
+  description: Find what caps the GPUs' power, restore full power in a way that survives a service restart, and
+    enable persistence properly.
+  background: Training throughput dropped after last week's change window. nvidia-smi shows the GPUs at 450 W with
+    a power-cap throttle reason; cold CUDA starts are also slow.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Some GPU is below its default power limit, the unit would re-apply the cap, or the persistence
+      daemon is not enabled and running.
+solution:
+  summary: nvidia-smi -pl 700; edit gpu-power.service; systemctl daemon-reload; systemctl enable --now nvidia-persistenced;
+    systemctl restart gpu-power.
+  files_changed: []
+  commands_run:
+  - nvidia-smi -pl 700; edit gpu-power.service; systemctl daemon-reload; systemctl enable --now nvidia-persistenced;
+    systemctl restart gpu-power.
+  reference_docs: gpu-fundamentals
+consoles:
+- gpu
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Read the throttle reasons and find what sets the cap
+    instruction: nvidia-smi -q -d PERFORMANCE -i 0; systemctl cat gpu-power. Press Check this task when you are
+      done; the check reads the live state of the node.
+    expected_output: Read the throttle reasons and find what sets the cap
+  - step: 2
+    task: restore
+    command: '# task:restore'
+    next_on: task_check
+    title: Restore the default power limit on every GPU now
+    instruction: nvidia-smi -pl 700 (the limit is within the board's min/max). Press Check this task when you are
+      done; the check reads the live state of the node.
+    expected_output: Restore the default power limit on every GPU now
+  - step: 3
+    task: unit
+    command: '# task:unit'
+    next_on: task_check
+    title: Fix the boot unit so it no longer re-applies the cap
+    instruction: Edit /etc/systemd/system/gpu-power.service, then systemctl daemon-reload. Press Check this task
+      when you are done; the check reads the live state of the node.
+    expected_output: Fix the boot unit so it no longer re-applies the cap
+  - step: 4
+    task: persistence
+    command: '# task:persistence'
+    next_on: task_check
+    title: Enable the persistence daemon, restart gpu-power and confirm nothing reverts
+    instruction: systemctl enable --now nvidia-persistenced; systemctl restart gpu-power. Press Check this task
+      when you are done; the check reads the live state of the node.
+    expected_output: Enable the persistence daemon, restart gpu-power and confirm nothing reverts
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- Power draw follows a linear utilisation model capped by the limit; clock reduction under a cap is a square-root
+  rule of thumb, not a measurement.
+- '`nvidia-smi -pm` is deprecated in favour of nvidia-persistenced; the lab prints that warning as the real tool
+  does.'

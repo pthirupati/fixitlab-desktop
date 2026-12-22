@@ -1,0 +1,140 @@
+title: Alerts say node-3:9100 but the CMDB only knows node-3
+slug: prom-instance-label-rewrite
+technology: prometheus
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: prometheus
+infrastructure_type: docker
+time_limit: 1200
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The observability team has raised a ticket: Alerts say node-3:9100 but the CMDB only knows
+  node-3.
+
+
+  ENVIRONMENT: FixitLab''s Prometheus stack: a Prometheus server with prometheus.yml and rule files, Alertmanager,
+  node and api exporters, and a Lab workbench to edit configuration, reload services, query and wait for alert timers.
+
+
+  SYMPTOM: Alerts carry instance="node-3:9100" but the ticketing integration needs hostnames.
+
+
+  OBJECTIVE: Rewrite the node job''s instance label to the plain hostname without changing the scrape address.
+
+
+  HOW IT IS GRADED: every task in the checklist must hold on what the console derives from your configuration (targets,
+  query results, alert states, who is notified) and every constraint (nothing else broken, no security control weakened)
+  must hold. The checklist updates as you work; nothing is checked by a marker file and one-click fix tools are
+  disabled.
+
+
+  LIMITATIONS: A training model of Prometheus, Alertmanager and Grafana, not the real products: configuration is
+  validated by this model''s own checks (modelled on promtool/amtool messages), never by a real binary. Series are
+  authored for the lab: counters have a constant slope and gauges a constant value, there is no history, and rate()/increase()
+  need two samples in the window (window >= 2x the scrape interval) but do not model edge extrapolation. A virtual
+  clock only moves when you press Wait, so `for:` durations, silences and mute timings are deterministic. Nothing
+  is sent anywhere: delivery is computed against a catalogue of endpoints defined by the lab.'
+initial_state: Alerts carry instance="node-3:9100" but the ticketing integration needs hostnames.
+objectives:
+- Open the Prometheus console from the lab toolbar and sign in (lab_prometheus / lab_prometheus@123)
+- Read the current instance labels
+- Write the hostname into instance with relabeling
+- Keep scraping :9100
+- Leave other jobs alone
+hints:
+- order: 1
+  cost: 0
+  content: 'Targets: the instance label is host:port by default.'
+- order: 2
+  cost: 10
+  content: relabel_configs run before the scrape and can write labels from __address__.
+- order: 3
+  cost: 25
+  content: A replace rule with a capture group can strip the port.
+- order: 4
+  cost: 40
+  content: Target the instance label, not __address__, or the scrape breaks.
+- order: 5
+  cost: 60
+  content: 'On the node job: source_labels [__address__], regex ''([^:]+):\d+'', target_label instance, reload.'
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: labels
+    command: '# task:labels'
+    next_on: task_check
+    title: Node instance labels are node-1, node-2, node-3
+    instruction: relabel_configs run before the scrape and can write the instance label from __address__. Press
+      Check this task when you are done; the check reads the live simulator state.
+    expected_output: Node instance labels are node-1, node-2, node-3
+  - step: 2
+    task: scrape
+    command: '# task:scrape'
+    next_on: task_check
+    title: The node targets are still scraped on :9100
+    instruction: A replace rule that targets __address__ would break the scrape; target the instance label. Press
+      Check this task when you are done; the check reads the live simulator state.
+    expected_output: The node targets are still scraped on :9100
+  - step: 3
+    task: alert
+    command: '# task:alert'
+    next_on: task_check
+    title: NodeHighCPU fires for node-3 and its summary has no port
+    instruction: 'Reload and wait for the for: period. Press Check this task when you are done; the check reads
+      the live simulator state.'
+    expected_output: NodeHighCPU fires for node-3 and its summary has no port
+summary: Rewrite the node job's instance label to the plain hostname without changing the scrape address.
+estimated_minutes: 20
+xp_reward: 140
+prerequisites:
+- Basic prometheus literacy
+tags:
+- fix
+- hands-on
+- prometheus
+- monitoring
+- relabel
+what_you_will_learn:
+- Instance label rewriting
+- Capture groups
+- Scoping a change to one job
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Prometheus console
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - prometheus
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Alerts say node-3:9100 but the CMDB only knows node-3
+  description: Rewrite the node job's instance label to the plain hostname without changing the scrape address.
+  background: Alerts carry instance="node-3:9100" but the ticketing integration needs hostnames.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Instance labels are unchanged, the scrape address broke, or other jobs changed.
+solution:
+  summary: 'node job relabel_configs: replace __address__ ([^:]+):\d+ -> instance.'
+  files_changed: []
+  commands_run:
+  - 'node job relabel_configs: replace __address__ ([^:]+):\d+ -> instance.'
+  reference_docs: prometheus-fundamentals
+limitations:
+- 'A training model of Prometheus, Alertmanager and Grafana, not the real products: configuration is validated by
+  this model''s own checks (modelled on promtool/amtool messages), never by a real binary.'
+- 'Series are authored for the lab: counters have a constant slope and gauges a constant value, there is no history,
+  and rate()/increase() need two samples in the window (window >= 2x the scrape interval) but do not model edge
+  extrapolation.'
+- 'A virtual clock only moves when you press Wait, so `for:` durations, silences and mute timings are deterministic.
+  Nothing is sent anywhere: delivery is computed against a catalogue of endpoints defined by the lab.'

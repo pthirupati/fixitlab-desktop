@@ -1,0 +1,261 @@
+title: 'Two tellers, one balance: the lost update'
+slug: sq-lost-update-version-guard
+technology: sqlite
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: |-
+  CONTEXT: Two tellers, one balance: the lost update. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  SYMPTOM / STARTING STATE: Two tellers opened account 1 at the same time, both saw 10,000, both saved a new balance. The second save silently overwrote the first: a withdrawal vanished.
+
+  OBJECTIVE: Make concurrent read-modify-write updates safe by enforcing a version check inside the database.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: SQLite serialises writers, so the race is replayed deterministically by interleaving statements in the test. MySQL and PostgreSQL would also offer SELECT ... FOR UPDATE and isolation levels.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: recognise the lost-update anomaly in a read-modify-write cycle'
+initial_state: 'Two tellers opened account 1 at the same time, both saw 10,000, both saved a new balance. The second
+  save silently overwrote the first: a withdrawal vanished. solution.sql contains the starting point; the tests
+  fail until you finish it.'
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Replay the incident by hand: both tellers read version 1. Teller A writes version 2. What version
+    does the row have when teller B''s UPDATE arrives, and what version is B trying to write?'
+- order: 2
+  cost: 10
+  content: 'APPROACH - A stale writer announces itself: its new version is not (current version + 1). You can compare
+    NEW.version with OLD.version inside a trigger.'
+- order: 3
+  cost: 25
+  content: WHICH TOOL - CREATE TRIGGER ... BEFORE UPDATE ON accounts BEGIN ... END; and SELECT RAISE(ABORT, 'message')
+    WHERE <bad condition>; aborts the statement and rolls its changes back.
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - Use two guards in one trigger: one for NEW.version <> OLD.version + 1 and one for NEW.balance_cents
+    < 0.'
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - This is optimistic locking. The same idea on other engines is 'UPDATE ... WHERE id =
+    ? AND version = ?' and checking that one row changed; the trigger makes the check impossible to forget.
+summary: Make concurrent read-modify-write updates safe by enforcing a version check inside the database.
+estimated_minutes: 30
+xp_reward: 200
+prerequisites:
+- Basic SQLite SQL literacy
+tags:
+- fix
+- hands-on
+- sqlite
+- transactions
+- concurrency
+- lost-update
+- triggers
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Recognise the lost-update anomaly in a read-modify-write cycle
+- Enforce optimistic locking in the database instead of trusting clients
+- Use RAISE(ABORT) so a rejected statement leaves no partial effect
+limitations:
+- SQLite serialises writers, so the race is replayed deterministically by interleaving statements in the test. MySQL
+  and PostgreSQL would also offer SELECT ... FOR UPDATE and isolation levels.
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Two tellers, one balance: the lost update'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    Every writer follows the same protocol: read (balance, version), compute the new balance, then
+
+        UPDATE accounts SET balance_cents = :new, version = :version_read + 1 WHERE id = :id;
+
+    Today nothing checks that the row is still at the version the writer read, so the later of two concurrent writers wins and the earlier write is lost. You cannot rely on every application to be careful: enforce it in the database with a trigger in solution.sql.
+
+    Rules for an UPDATE of accounts:
+      - it must carry version = (current version) + 1; anything else (a stale version, no version bump, skipping ahead) is rejected with an error and changes nothing;
+      - a balance below zero is rejected;
+      - inserts, and writers that follow the protocol, keep working, on every account independently.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE accounts (
+        id INTEGER PRIMARY KEY,
+        owner TEXT NOT NULL,
+        balance_cents INTEGER NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1
+      );
+      INSERT INTO accounts(id, owner, balance_cents) VALUES (1, 'north', 10000), (2, 'south', 5000), (3, 'east', 750);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- accounts exists (see schema.sql). Add the guard.
+    readonly: false
+  visible_tests:
+  - name: a writer that follows the protocol succeeds
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE accounts SET balance_cents = 9000, version = 2 WHERE id = 1')
+      assert rows('SELECT balance_cents, version FROM accounts WHERE id = 1') == [(9000, 2)]
+  - name: a stale writer is rejected and the first write survives
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      # both tellers read version 1
+      db.execute('UPDATE accounts SET balance_cents = 9000, version = 2 WHERE id = 1')   # teller A
+      assert raises('UPDATE accounts SET balance_cents = 8500, version = 2 WHERE id = 1')  # teller B, stale
+      assert rows('SELECT balance_cents, version FROM accounts WHERE id = 1') == [(9000, 2)]
+  hidden_tests:
+  - name: a rejected writer can re-read and retry
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE accounts SET balance_cents = 9000, version = 2 WHERE id = 1')
+      assert raises('UPDATE accounts SET balance_cents = 8500, version = 2 WHERE id = 1')
+      v = scalar('SELECT version FROM accounts WHERE id = 1')
+      db.execute('UPDATE accounts SET balance_cents = 8500, version = ? WHERE id = 1', (v + 1,))
+      assert rows('SELECT balance_cents, version FROM accounts WHERE id = 1') == [(8500, 3)]
+  - name: a writer that forgets the version is rejected
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('UPDATE accounts SET balance_cents = balance_cents - 10 WHERE id = 1')
+      assert scalar('SELECT balance_cents FROM accounts WHERE id = 1') == 10000
+  - name: skipping versions ahead is rejected
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('UPDATE accounts SET balance_cents = 1, version = 5 WHERE id = 1')
+  - name: overdrafts are rejected even with the right version
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises('UPDATE accounts SET balance_cents = -1, version = 2 WHERE id = 3')
+      assert rows('SELECT balance_cents, version FROM accounts WHERE id = 3') == [(750, 1)]
+  - name: accounts are independent
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute('UPDATE accounts SET balance_cents = 4000, version = 2 WHERE id = 2')
+      db.execute('UPDATE accounts SET balance_cents = 9500, version = 2 WHERE id = 1')
+      assert scalar('SELECT SUM(version) FROM accounts') == 2 + 2 + 1
+  - name: new accounts can still be opened and then updated
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO accounts(owner, balance_cents) VALUES ('west', 100)")
+      assert scalar("SELECT version FROM accounts WHERE owner = 'west'") == 1
+      db.execute("UPDATE accounts SET balance_cents = 50, version = 2 WHERE owner = 'west'")
+      assert scalar("SELECT balance_cents FROM accounts WHERE owner = 'west'") == 50
+  - name: the data itself was not altered by the fix
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT id, balance_cents, version FROM accounts ORDER BY id') == [(1, 10000, 1), (2, 5000, 1), (3, 750, 1)]
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE TRIGGER accounts_guard BEFORE UPDATE ON accounts
+  BEGIN
+    SELECT RAISE(ABORT, 'stale or missing version: write version = version you read + 1')
+    WHERE NEW.version <> OLD.version + 1;
+    SELECT RAISE(ABORT, 'insufficient funds') WHERE NEW.balance_cents < 0;
+  END;

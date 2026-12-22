@@ -1,0 +1,251 @@
+title: Keep Only the Latest Event Per User (and Index It)
+slug: mysql-dedup-row-number
+technology: mysql
+category: Build
+description: 'CONTEXT: A team operating MySQL has raised a ticket for `Keep Only the Latest Event Per
+  User (and Index It)`. A customer-facing workflow is degraded and the on-call engineer (you) must diagnose
+  and resolve it. Business impact: reduced service reliability and blocked users until the underlying
+  state is repaired.
+
+  ENVIRONMENT: You are working in FixitLab''s offline MySQL instance. The architecture is a single lab-primary
+  node exposing mysql client, InnoDB, grants, and slow query log; treat it as the production host for
+  this incident. All tools run locally — no paid APIs or external cloud calls are required.
+
+  SYMPTOM / STARTING STATE: An events table records many rows per user over time, and a "current status"
+  view should keep only the most recent event per user. Implement the dedup with ROW_NUMBER(), and add
+  the index that lets a single-user lookup use a SEARCH on the index instead of a full table SCAN.
+
+  OBJECTIVE: Rank each user''s events newest-first with ROW_NUMBER() in a CTE; Keep only rank 1 to get
+  one current row per user; Break ties deterministically when two events share a timestamp. Acceptance
+  criteria: the change is minimal and reversible, and success means all hidden tests pass.
+
+  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
+  already on the host. Make the smallest configuration change that moves the system toward the objective
+  (edit the relevant mysql client, InnoDB, grants, and slow query log), changing one thing at a time.
+  Check your work continuously against the objective — success means all hidden tests pass.
+
+  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
+  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
+  once.
+
+  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
+  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
+  Never stack unverified changes.
+
+  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
+  marker files — the checker validates real system state.'
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+jira_priority: High
+time_limit: 1800
+max_score: 100
+is_free: true
+dual_terminal: false
+objectives:
+- Rank each user's events newest-first with ROW_NUMBER() in a CTE
+- Keep only rank 1 to get one current row per user
+- Break ties deterministically when two events share a timestamp
+- Add a (user_id, ts) index so a single-user lookup uses an index SEARCH, not a full SCAN
+initial_state: An events table records many rows per user over time, and a "current status" view should
+  keep only the most recent event per user. Implement the dedup with ROW_NUMBER(), and add the index that
+  lets a single-user lookup use a SEARCH on the index instead of a full table SCAN.
+solution_explanation: 'ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY ts DESC, id DESC) numbers each
+  user''s events with
+
+  the newest as 1; wrapping it in a CTE and filtering WHERE rn = 1 yields exactly one current row per
+
+  user. Adding id DESC to the window''s ORDER BY makes ties (two events sharing a timestamp)
+
+  deterministic — the later-inserted row wins. Separately, a composite index on (user_id, ts) lets the
+
+  planner satisfy a "give me this user''s events newest-first" lookup with an index SEARCH (a B-tree
+
+  seek to the user, then an ordered range) instead of reading and sorting the whole table — the
+
+  difference between an O(log n) seek and an O(n) full scan as the table grows.
+
+  '
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: implement
+  instructions: "Implement solution(conn) so it:\n  1) Creates an index named idx_events_user_ts on events(user_id,\
+    \ ts) if it does not exist, so a\n     per-user newest-first lookup can use an index SEARCH instead\
+    \ of a full table SCAN.\n  2) Returns one row (user_id, status, ts) per user — the user's MOST RECENT\
+    \ event — ordered by\n     user_id. When two events share the same ts, the one with the larger id\
+    \ wins.\nUse ROW_NUMBER() in a CTE to rank and keep only the newest per user.\nClick Run to try it,\
+    \ then Check Solution to grade against all tests.\n"
+  files:
+  - path: solution.py
+    content: "import sqlite3\n\ndef solution(conn):\n    # TODO (1): create a composite index so a single-user,\
+      \ newest-first\n    # lookup uses an index SEARCH instead of a full table SCAN:\n    #   CREATE\
+      \ INDEX IF NOT EXISTS idx_events_user_ts ON events(user_id, ts)\n    #\n    # TODO (2): rank each\
+      \ user's events newest-first with ROW_NUMBER() in a\n    # CTE (PARTITION BY user_id ORDER BY ts\
+      \ DESC, id DESC), then keep rn = 1.\n    # Return (user_id, status, ts) ordered by user_id.\n  \
+      \  #\n    # This stub returns every event (no dedup) and creates no index, so it\n    # is intentionally\
+      \ wrong.\n    return conn.execute(\n        \"SELECT user_id, status, ts FROM events ORDER BY user_id\"\
+      \n    ).fetchall()\n"
+    readonly: false
+  visible_tests:
+  - name: keeps the newest event per user
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ events (id INTEGER PRIMARY KEY, user_id INTEGER, status TEXT, ts TEXT);\"\n    \"INSERT INTO events\
+      \ (id, user_id, status, ts) VALUES \"\n    \"(1,1,'signup','2024-01-01'),(2,1,'active','2024-02-01'),(3,1,'churned','2024-03-01'),\"\
+      \n    \"(4,2,'signup','2024-01-15'),(5,2,'active','2024-02-15'),(6,3,'signup','2024-01-20');\"\n\
+      )\nassert solution(conn) == [\n    (1,'churned','2024-03-01'),\n    (2,'active','2024-02-15'),\n\
+      \    (3,'signup','2024-01-20'),\n], solution(conn)\n"
+  - name: exactly one row per user
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ events (id INTEGER PRIMARY KEY, user_id INTEGER, status TEXT, ts TEXT);\"\n    \"INSERT INTO events\
+      \ (id, user_id, status, ts) VALUES \"\n    \"(1,1,'signup','2024-01-01'),(2,1,'active','2024-02-01'),(3,1,'churned','2024-03-01'),\"\
+      \n    \"(4,2,'signup','2024-01-15'),(5,2,'active','2024-02-15'),(6,3,'signup','2024-01-20');\"\n\
+      )\nids = [r[0] for r in solution(conn)]\nassert ids == [1, 2, 3], ids\nassert len(ids) == len(set(ids)),\
+      \ ids\n"
+  hidden_tests:
+  - name: creates the composite index
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ events (id INTEGER PRIMARY KEY, user_id INTEGER, status TEXT, ts TEXT);\"\n    \"INSERT INTO events\
+      \ (id, user_id, status, ts) VALUES (1,1,'a','2024-01-01');\"\n)\nsolution(conn)\nnames = [r[0] for\
+      \ r in conn.execute(\n    \"SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='events'\
+      \ AND sql IS NOT NULL\"\n).fetchall()]\nassert 'idx_events_user_ts' in names, names\n"
+  - name: per-user lookup uses an index SEARCH not a full SCAN
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ events (id INTEGER PRIMARY KEY, user_id INTEGER, status TEXT, ts TEXT);\"\n    \"INSERT INTO events\
+      \ (id, user_id, status, ts) VALUES \"\n    \"(1,1,'a','2024-01-01'),(2,1,'b','2024-02-01'),(3,2,'c','2024-01-15');\"\
+      \n)\nsolution(conn)\nplan = conn.execute(\n    \"EXPLAIN QUERY PLAN SELECT status, ts FROM events\
+      \ WHERE user_id = 1 ORDER BY ts DESC\"\n).fetchall()\ndetail = ' '.join(str(p[-1]) for p in plan)\n\
+      assert 'idx_events_user_ts' in detail, detail\nassert 'SCAN events' not in detail, detail\n"
+  - name: ties on timestamp broken by larger id
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ events (id INTEGER PRIMARY KEY, user_id INTEGER, status TEXT, ts TEXT);\"\n    \"INSERT INTO events\
+      \ (id, user_id, status, ts) VALUES \"\n    \"(1,5,'old','2024-01-01'),(2,5,'new','2024-01-01');\"\
+      \n)\nassert solution(conn) == [(5,'new','2024-01-01')], solution(conn)\n"
+  - name: single event passes through
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
+      \ events (id INTEGER PRIMARY KEY, user_id INTEGER, status TEXT, ts TEXT);\"\n    \"INSERT INTO events\
+      \ (id, user_id, status, ts) VALUES (1,9,'only','2024-06-01');\"\n)\nassert solution(conn) == [(9,'only','2024-06-01')],\
+      \ solution(conn)\n"
+  timeout: 8
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT — what to observe and why:
+
+    Do not touch anything yet. First observe the symptom: keep only the latest event per user (and index
+    it) is not behaving as the scenario objectives require. This lab is about keep only the latest event
+    per user (and index it) — how keep only the latest event per user (and index it) behaves in a MySQL
+    environment. Read the objectives and the current state, and note precisely what looks wrong versus
+    healthy before you form any theory.'
+- order: 2
+  cost: 10
+  content: 'APPROACH — the troubleshooting method:
+
+    Work from evidence, not guesses. For keep only the latest event per user (and index it) problems the
+    reliable method is: (1) reproduce/observe the failure, (2) narrow from the whole system down to the
+    one component that owns the symptom, (3) change exactly one thing, (4) re-check. Execute the maintenance
+    in small, reversible steps, taking a snapshot or backup first if the change is risky.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL — the diagnostic command(s):
+
+    Open `solution.py`, read the instructions, and run the visible tests to see which assertion fails
+    first.'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — isolate the subsystem:
+
+    1. From the evidence above, decide which single part of keep only the latest event per user (and index
+    it) is at fault.
+
+    2. Re-run the most relevant of mysql client, InnoDB, grants, and slow query log focused on just that
+    part to confirm it.
+
+    3. State a one-line hypothesis: the smallest change that would move the state from ''keep only the
+    latest event per user (and index it) is not behaving as the scenario objectives require'' toward ''all
+    hidden tests pass''.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
+
+    1. Edit `solution.py` with the smallest correct change.
+
+    2. Re-run visible tests, then Check Solution (includes hidden tests).
+
+    3. Confirm every test passes.
+
+    WHY: coding labs grade against hidden test cases, not marker files.'
+summary: Complete the keep only the latest event per user (and index it) mysql lab and verify success
+  with the checker
+estimated_minutes: 30
+xp_reward: 100
+prerequisites:
+- Basic mysql literacy
+tags:
+- do
+- hands-on
+- mysql
+linked_tutorial: mysql-dba-zero-hero
+what_you_will_learn:
+- Rank each user's events newest-first with ROW_NUMBER() in a CTE
+- Keep only rank 1 to get one current row per user
+- Break ties deterministically when two events share a timestamp
+- Add a (user_id, ts) index so a single-user lookup uses an index SEARCH, not a full SCAN
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab MySQL instance
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - mysql
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Keep Only the Latest Event Per User (and Index It)
+  description: Restore healthy behavior for Keep Only the Latest Event Per User (and Index It) by investigating
+    the failure, applying the smallest safe fix, and validating the outcome.
+  background: 'This mysql lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
+      submit again.
+solution:
+  summary: The solution passes all hidden tests by implementing the required behavior in code.
+  files_changed: []
+  commands_run: []
+  reference_docs: mysql-fundamentals
+guided_mode:
+  enabled: true
+  steps:
+  - step: 1
+    title: Inspect current state
+    instruction: Run a read-only diagnostic before changing anything.
+    command: check.sh
+    expected_output: Output shows the current failure mode
+    explanation: Evidence-first troubleshooting avoids guessing.
+    next_on: command_success
+  - step: 2
+    title: Apply the minimal fix
+    instruction: Make one reversible change aligned with the objectives.
+    command: '# your fix command here'
+    expected_output: State moves toward the objective
+    explanation: Small changes make rollback easy if the hypothesis was wrong.
+    next_on: command_success
+  - step: 3
+    title: Verify with the grader
+    instruction: Run the same verification the checker uses.
+    command: check.sh
+    expected_output: all hidden tests pass
+    explanation: The lab passes only when real state is healthy.
+    next_on: command_success

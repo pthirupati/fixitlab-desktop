@@ -1,0 +1,167 @@
+title: 'web01: sudoers that gives each team what it needs and no root shell'
+slug: sec-sudoers-least-privilege
+technology: security
+category: Fix
+difficulty: hard
+scenario_type: do
+lab_mode: simulation
+simulation_type: secops
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: web01: sudoers that gives each team what it needs and no root shell.
+
+
+  ENVIRONMENT: FixitLab''s security workbench: a small project (vulnerable code, a web server or policy file, or
+  a repository) in an editor, and a console for the lab''s defensive tools. Everything is synthetic and runs offline;
+  nothing is sent to a network.
+
+
+  TICKET: A contractor''s laptop was used to read /etc/shadow through sudo: the wheel group has NOPASSWD: ALL, the
+  ops team''s `vim /etc/nginx/*` is a root shell (:!sh), `systemctl *` can start any unit, `chown * /srv/app` accepts
+  --reference=, the deploy user can run any .sh file, and LD_PRELOAD survives into root''s environment. Rewrite
+  the sudoers files to POLICY.md: keep what each team legitimately does, remove everything else.
+
+
+  OBJECTIVE: Rewrite sudoers so administrators need a password, ops can do exactly their tasks with no shell escape
+  or wildcard, the deploy user runs two scripts as appsvc, and Defaults are hardened.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the CURRENT state of your files, and every constraint
+  must hold. The grader runs your code or configuration against attack cases and legitimate-use cases it does not
+  show you: a fix that blocks everything fails the legitimate cases, a fix that matches the strings it expects fails
+  the variants it did not anticipate, and disabling a scanner or allow-listing everything fails the collateral checks.
+  Nothing is checked by a marker file.
+
+
+  LIMITATIONS: A sudoers evaluator: User/Cmnd aliases, Defaults, runas, PASSWD/NOPASSWD/NOEXEC tags, command matching
+  with exact arguments and wildcards (a * also matches spaces and options), negation, and the last-matching-rule-wins
+  order across /etc/sudoers and /etc/sudoers.d/. Shell-escape warnings use a fixed list of programs known to run
+  others (GTFOBins style). visudo''s syntax checking is approximated (one syntax error message); host and Runas
+  aliases are accepted but not evaluated.'
+objectives:
+- 'Remove NOPASSWD: ALL for wheel'
+- Replace vim, systemctl * and chown * with exact commands and sudoedit
+- Limit deploy to two scripts as appsvc
+- 'Harden Defaults: no LD_PRELOAD, use_pty, secure_path, logfile, timestamp_timeout'
+initial_state: 'A contractor''s laptop was used to read /etc/shadow through sudo: the wheel group has NOPASSWD:
+  ALL, the ops team''s `vim /etc/nginx/*` is a root shell (:!sh), `systemctl *` can start any unit, `chown * /srv/app`
+  accepts --reference=, the deploy user can run any .sh file, and LD_PRELOAD survives into root''s environment.
+  Rewrite the sudoers files to POLICY.md: keep what each team legitimately does, remove everything else.'
+hints:
+- order: 1
+  cost: 0
+  content: 'Run `sudo-l opsbob` and `sudo-sim opsbob /usr/bin/vim /etc/nginx/nginx.conf`: the second prints a shell-escape
+    warning.'
+- order: 2
+  cost: 10
+  content: 'sudoers: `%wheel ALL=(ALL) ALL` asks for a password; do not keep NOPASSWD: ALL.'
+- order: 3
+  cost: 25
+  content: 'vim as root is a root shell (:!sh): grant `sudoedit /etc/nginx/nginx.conf` instead. `systemctl *` lets
+    the caller start any unit or run `systemctl edit`: list `/usr/bin/systemctl restart nginx` and the other exact
+    lines.'
+- order: 4
+  cost: 40
+  content: 'A colon inside an argument is written \: in sudoers: `/bin/chown -R appsvc\:appsvc /srv/app` replaces
+    the wildcard chown (--reference= would read another file''s owner).'
+- order: 5
+  cost: 60
+  content: 'deploy ALL=(appsvc) NOPASSWD: /srv/deploy/release.sh, /srv/deploy/rollback.sh; Defaults env_keep +=
+    "HOME"; Defaults use_pty; Defaults secure_path="..."; Defaults logfile="/var/log/sudo.log"; Defaults timestamp_timeout=5.'
+summary: Rewrite sudoers so administrators need a password, ops can do exactly their tasks with no shell escape
+  or wildcard, the deploy user runs two scripts as appsvc, and Defaults are hardened.
+estimated_minutes: 35
+xp_reward: 280
+prerequisites:
+- Basic security literacy
+tags:
+- security
+- hands-on
+- hardening
+- sudo
+- linux
+linked_tutorial: cybersecurity-zero-hero
+what_you_will_learn:
+- Why wildcards and editors in sudoers are root shells
+- sudoedit and exact arguments
+- 'Defaults that matter: env_keep, use_pty, secure_path, logging'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab security workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+tasks:
+- id: task_1
+  title: 'web01: sudoers that gives each team what it needs and no root shell'
+  description: Rewrite sudoers so administrators need a password, ops can do exactly their tasks with no shell escape
+    or wildcard, the deploy user runs two scripts as appsvc, and Defaults are hardened.
+  background: 'A contractor''s laptop was used to read /etc/shadow through sudo: the wheel group has NOPASSWD: ALL,
+    the ops team''s `vim /etc/nginx/*` is a root shell (:!sh), `systemctl *` can start any unit, `chown * /srv/app`
+    accepts --reference=, the deploy user can run any .sh file, and LD_PRELOAD survives into root''s environment.
+    Rewrite the sudoers files to POLICY.md: keep what each team legitimately does, remove everything else.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A person can run something the policy forbids, loses something it allows, or the Defaults are
+      not hardened.
+solution:
+  summary: '%wheel ALL=(ALL) ALL; %ops NOPASSWD exact systemctl restart/reload/status lines, sudoedit /etc/nginx/nginx.conf
+    and chown -R appsvc\:appsvc /srv/app; deploy ALL=(appsvc) NOPASSWD: release.sh, rollback.sh; Defaults without
+    LD_PRELOAD plus use_pty, secure_path, logfile, timestamp_timeout=5.'
+  files_changed: []
+  commands_run:
+  - '%wheel ALL=(ALL) ALL; %ops NOPASSWD exact systemctl restart/reload/status lines, sudoedit /etc/nginx/nginx.conf
+    and chown -R appsvc\:appsvc /srv/app; deploy ALL=(appsvc) NOPASSWD: release.sh, rollback.sh; Defaults without
+    LD_PRELOAD plus use_pty, secure_path, logfile, timestamp_timeout=5.'
+  reference_docs: security-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: wheel members run commands as root only with their password, and a contractor with no rul…
+    instruction: '%wheel ALL=(ALL) ALL   (no NOPASSWD:); carol must not match any rule. Press Check this task when
+      you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: wheel members run commands as root only with their password, and a contractor with no rule
+      has no sudo
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: ops can restart, reload and check nginx, restart and check app, sudoedit nginx.conf and c…
+    instruction: '%ops ALL=(root) NOPASSWD: /usr/bin/systemctl restart nginx, /usr/bin/systemctl reload nginx, /usr/bin/systemctl
+      status nginx, ..., sudoedit /etc/nginx/nginx.conf, /bin/chown -R appsvc\:appsvc /srv/app  (a colon in an argument
+      is written \:). Press Check this task when you are done; the check runs your files against the lab''s hidden
+      cases.'
+    expected_output: ops can restart, reload and check nginx, restart and check app, sudoedit nginx.conf and chown
+      /srv/app without a password, and can do nothing else (no vim, no systemctl wildcard, no chown --reference)
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: deploy runs only release.sh and rollback.sh as appsvc, and Defaults are hardened (no LD_P…
+    instruction: 'deploy ALL=(appsvc) NOPASSWD: /srv/deploy/release.sh, /srv/deploy/rollback.sh; Defaults env_keep
+      += "HOME"; Defaults use_pty; Defaults secure_path="..."; Defaults logfile="/var/log/sudo.log"; Defaults timestamp_timeout=5
+      Press Check this task when you are done; the check runs your files against the lab''s hidden cases.'
+    expected_output: deploy runs only release.sh and rollback.sh as appsvc, and Defaults are hardened (no LD_PRELOAD,
+      use_pty, secure_path, logfile, timestamp_timeout <= 5)
+consoles:
+- secops
+dual_terminal: false
+limitations:
+- 'A sudoers evaluator: User/Cmnd aliases, Defaults, runas, PASSWD/NOPASSWD/NOEXEC tags, command matching with exact
+  arguments and wildcards (a * also matches spaces and options), negation, and the last-matching-rule-wins order
+  across /etc/sudoers and /etc/sudoers.d/. Shell-escape warnings use a fixed list of programs known to run others
+  (GTFOBins style).'
+- visudo's syntax checking is approximated (one syntax error message); host and Runas aliases are accepted but not
+  evaluated.

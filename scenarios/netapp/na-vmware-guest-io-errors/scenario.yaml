@@ -1,0 +1,193 @@
+title: api-prod-01 Throws I/O Errors on /data
+slug: na-vmware-guest-io-errors
+technology: netapp
+category: VMware Integration
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: netapp
+infrastructure_type: docker
+time_limit: '1800'
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+cross_technology: false
+vmware_link: true
+summary: Trace guest I/O errors from inside a VM through vCenter to a volume that was taken offline on the array,
+  then prove the repair from the guest.
+estimated_minutes: '30'
+xp_reward: '250'
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- cross-technology
+- datastore
+- guest
+- iscsi
+- lun
+- netapp
+- troubleshooting
+- vmware
+- vmware-integration
+what_you_will_learn:
+- Reading storage failures from inside a guest (dmesg, df, failed writes)
+- Tracing a VM symptom through vCenter to a volume or LUN on the array
+- Proving a repair from the guest instead of trusting an alarm
+description: 'CONTEXT: Ticket VIR-3401: the nightly export on api-prod-01 has stopped. The data lives on a 50 GB
+  disk mounted at /data, on datastore-ssd-01, which is a VMFS datastore on an iSCSI LUN from the NetApp.
+
+
+  IMPACT: The finance export is missing and the application logs are filling with write errors.
+
+
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, an HA pair), Storage VMs svm-prod
+  and svm-dr, aggregates aggr1 and aggr2, volume vol_vmware_san holding the LUN /vol/vol_vmware_san/ds01 for datastore-ssd-01.
+  The VMware console is part of the same lab: open the console of api-prod-01 and log in as root with the training
+  password shown on screen. Changes on the array show in vCenter and inside the guest the next time they are read.
+  Nothing here touches real storage.
+
+
+  SYMPTOM: The application on api-prod-01 stopped writing its nightly report. Logging in to the VM, writes to /data
+  fail with Input/output error and dmesg shows failed block I/O on the data disk.
+
+
+  OBJECTIVE: datastore-ssd-01 is accessible again and api-prod-01 can write to /data.
+
+
+  TASK: Work through the checklist in order. Start in the guest: run dmesg and df -h, then follow the trail through
+  vCenter to the array. Press Check this task when you are done; the check reads the live cluster state. RULES:
+  Do not delete or recreate the datastore or the LUN; the data must survive.
+
+  LIMITATIONS: A training model of an ONTAP cluster, System Manager, a vCenter and a Linux guest, not NetApp, VMware
+  or Linux software. Guest behaviour covers only the commands the lab needs (dmesg, df, lsblk, mount, touch, ls);
+  real guests also remount read-only or hang depending on the kernel and filesystem. Multipathing and path failover
+  are not modelled.'
+initial_state: The application on api-prod-01 stopped writing its nightly report. Logging in to the VM, writes to
+  /data fail with Input/output error and dmesg shows failed block I/O on the data disk.
+objectives:
+- vol_vmware_san is online on the array
+- datastore-ssd-01 is accessible from both hosts in vCenter
+- api-prod-01 can write to /data again
+hints:
+- order: 1
+  cost: 10
+  content: 'Where to look: The guest is the first witness. In api-prod-01 run dmesg and df -h; they tell you the
+    disk is failing, not why. The disk is a file on datastore-ssd-01, so the next place to look is the datastore
+    in vCenter, and after that the array it comes from.'
+- order: 2
+  cost: 20
+  content: 'Step by step: In vCenter open datastore-ssd-01 and read why it is inaccessible; the reason names the
+    LUN or its volume. On the NetApp check the state of vol_vmware_san. A LUN inside an offline volume is unavailable
+    to every host. Bring the volume back, confirm vCenter shows the datastore accessible, then test from the guest.'
+- order: 3
+  cost: 40
+  content: 'Full solution: NetApp: Storage > Volumes > vol_vmware_san > Online (CLI: volume online -vserver svm-prod
+    -volume vol_vmware_san). VMware: check datastore-ssd-01 is accessible on esxi-01 and esxi-02. Inside api-prod-01:
+    touch /data/recovery-check, then ls /data.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: vol_vmware_san is online on the array
+  description: Find why the LUN under datastore-ssd-01 is unavailable and bring vol_vmware_san back online
+  background: Trace guest I/O errors from inside a VM through vCenter to a volume that was taken offline on the
+    array, then prove the repair from the guest.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Follow the failure from the guest through vCenter to the array, repair it, then prove it from
+      the guest.
+- id: task_2
+  title: datastore-ssd-01 is accessible from both hosts in vCenter
+  description: Confirm in vCenter that datastore-ssd-01 is accessible from both hosts
+  background: Trace guest I/O errors from inside a VM through vCenter to a volume that was taken offline on the
+    array, then prove the repair from the guest.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Follow the failure from the guest through vCenter to the array, repair it, then prove it from
+      the guest.
+- id: task_3
+  title: api-prod-01 can write to /data again
+  description: Prove from inside api-prod-01 that /data works again by creating /data/recovery-check
+  background: Trace guest I/O errors from inside a VM through vCenter to a volume that was taken offline on the
+    array, then prove the repair from the guest.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Follow the failure from the guest through vCenter to the array, repair it, then prove it from
+      the guest.
+solution:
+  summary: 'NetApp: bring vol_vmware_san online. VMware: confirm datastore-ssd-01 is accessible on both hosts. Guest:
+    touch /data/recovery-check.'
+  files_changed: []
+  commands_run:
+  - volume online -vserver svm-prod -volume vol_vmware_san
+  - touch /data/recovery-check
+  reference_docs: netapp-fundamentals
+consoles:
+- netapp
+- vmware
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: storage
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+- id: esxi-01
+  role: hypervisor
+  hostname: esxi-01.fixitlab.local
+  persona: vmware
+  appears_in:
+  - vmware
+  - netapp
+- id: esxi-02
+  role: hypervisor
+  hostname: esxi-02.fixitlab.local
+  persona: vmware
+  appears_in:
+  - vmware
+  - netapp
+limitations:
+- Simulation of an ONTAP cluster, System Manager, a vCenter and a Linux guest, not NetApp, VMware or Linux software.
+  Datastore state is derived live from the simulated array; the guest sees I/O errors while the datastore is inaccessible.
+- The guest model covers only the commands the lab needs; multipathing and path failover are not modelled.
+guided_mode:
+  enabled: true
+  authored: true
+  steps:
+  - step: 1
+    title: Find why the LUN under datastore-ssd-01 is unavailable and bring vol_vmware_s…
+    instruction: Find why the LUN under datastore-ssd-01 is unavailable and bring vol_vmware_san back online Press
+      Check this task when you are done; the check reads the live cluster state.
+    command: '# task:volume'
+    task: volume
+    expected_output: vol_vmware_san is online on the array
+    next_on: task_check
+  - step: 2
+    title: Confirm in vCenter that datastore-ssd-01 is accessible from both hosts
+    instruction: Confirm in vCenter that datastore-ssd-01 is accessible from both hosts Press Check this task when
+      you are done; the check reads the live cluster state.
+    command: '# task:datastore'
+    task: datastore
+    expected_output: datastore-ssd-01 is accessible from both hosts in vCenter
+    next_on: task_check
+  - step: 3
+    title: Prove from inside api-prod-01 that /data works again by creating /data/recove…
+    instruction: Prove from inside api-prod-01 that /data works again by creating /data/recovery-check Press Check
+      this task when you are done; the check reads the live cluster state.
+    command: '# task:guest'
+    task: guest
+    expected_output: api-prod-01 can write to /data again
+    next_on: task_check
+hosted_as: vmware

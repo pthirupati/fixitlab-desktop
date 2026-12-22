@@ -1,0 +1,150 @@
+title: 'The DNS Fix Disappears After Every Reboot: NetworkManager Owns resolv.conf'
+slug: lx-dns-resolvconf-overwritten
+technology: linux
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: During the outage someone edited /etc/resolv.conf to use the new resolver 10.20.0.9 and it
+  worked. After the maintenance reboot names stopped resolving again. The old resolver 10.20.0.2 no longer exists.
+  Make the change permanent the right way and show it survives a reboot.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `cat /etc/resolv.conf` says it was edited by hand; `nmcli connection show eth0` still lists ipv4.dns
+  10.20.0.2.
+
+
+  OBJECTIVE: A hand-edited /etc/resolv.conf is overwritten from the NetworkManager profile at boot: fix the profile,
+  apply it, and prove it with a reboot.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: NetworkManager is modelled for ipv4.method/addresses/gateway/dns/routes and `connection up`; at boot
+  the active profile rewrites addresses, routes and resolv.conf.'
+objectives:
+- Find which component writes /etc/resolv.conf
+- Change ipv4.dns in the NetworkManager profile
+- Apply the profile
+- Reboot and resolve a name
+initial_state: '`cat /etc/resolv.conf` says it was edited by hand; `nmcli connection show eth0` still lists ipv4.dns
+  10.20.0.2.'
+hints:
+- order: 1
+  cost: 0
+  content: '`cat /etc/resolv.conf`, `nmcli connection show eth0 | grep dns`: on RHEL, NetworkManager generates resolv.conf
+    from the active profile.'
+- order: 2
+  cost: 10
+  content: 'Edits to /etc/resolv.conf are lost whenever NetworkManager re-applies the profile (connection up, restart,
+    reboot). Fix the PROFILE: `nmcli connection modify eth0 ipv4.dns 10.20.0.9`.'
+- order: 3
+  cost: 25
+  content: Apply with `nmcli connection up eth0`; the file is regenerated from the profile. Test with `getent hosts
+    vault.corp.example`.
+- order: 4
+  cost: 40
+  content: Keep the static address and gateway in the profile unchanged.
+- order: 5
+  cost: 60
+  content: nmcli connection modify eth0 ipv4.dns 10.20.0.9; nmcli connection up eth0; getent hosts vault.corp.example;
+    reboot
+summary: 'A hand-edited /etc/resolv.conf is overwritten from the NetworkManager profile at boot: fix the profile,
+  apply it, and prove it with a reboot.'
+estimated_minutes: 20
+xp_reward: 200
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- dns
+- networkmanager
+- nmcli
+- resolv.conf
+- reboot
+- persistence
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Who owns /etc/resolv.conf
+- nmcli connection modify/up
+- Persistent network configuration
+- Verifying with getent hosts
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - dnf
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'The DNS Fix Disappears After Every Reboot: NetworkManager Owns resolv.conf'
+  description: 'A hand-edited /etc/resolv.conf is overwritten from the NetworkManager profile at boot: fix the profile,
+    apply it, and prove it with a reboot.'
+  background: '`cat /etc/resolv.conf` says it was edited by hand; `nmcli connection show eth0` still lists ipv4.dns
+    10.20.0.2.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: nmcli connection modify eth0 ipv4.dns 10.20.0.9, nmcli connection up eth0, then reboot to prove it.
+  files_changed: []
+  commands_run:
+  - nmcli connection modify eth0 ipv4.dns 10.20.0.9, nmcli connection up eth0, then reboot to prove it.
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The eth0 profile lists 10.20.0.9 as its resolver
+    instruction: The eth0 profile lists 10.20.0.9 as its resolver. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The eth0 profile lists 10.20.0.9 as its resolver
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: vault.corp.example resolves now (profile applied)
+    instruction: vault.corp.example resolves now (profile applied). Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: vault.corp.example resolves now (profile applied)
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: After a reboot vault.corp.example still resolves
+    instruction: After a reboot vault.corp.example still resolves. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: After a reboot vault.corp.example still resolves
+limitations:
+- NetworkManager is modelled for ipv4.method/addresses/gateway/dns/routes and `connection up`; at boot the active
+  profile rewrites addresses, routes and resolv.conf.

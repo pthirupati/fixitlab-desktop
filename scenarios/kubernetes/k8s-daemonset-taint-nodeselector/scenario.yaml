@@ -1,0 +1,178 @@
+title: node-agent DaemonSet Runs on No Nodes
+slug: k8s-daemonset-taint-nodeselector
+technology: kubernetes
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1320
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: The platform team has raised a ticket: node-agent DaemonSet Runs on No Nodes.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
+  CoreDNS, an NGINX ingress controller, a metrics-server where the lab needs one, and a toolbox pod (curl, wget,
+  nslookup, nc) for testing from inside the cluster. Namespace monitoring runs the node-agent DaemonSet; worker-3
+  is a GPU node tainted dedicated=gpu:NoSchedule. kubectl and ssh <node> work in the lab terminal; YAML can be edited
+  in the Manifest editor.
+
+
+  SYMPTOM: kubectl get ds -n monitoring shows DESIRED 0. After the fix the agent must run on all four nodes.
+
+
+  OBJECTIVE: Get a DaemonSet onto every node: fix a nodeSelector typo, then tolerate the GPU and control-plane taints
+  without removing them.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: DaemonSet pods are placed by the DaemonSet controller on every node whose labels and taints admit
+  them; rolling updates replace one pod at a time. hostNetwork, hostPath and node-level metrics are not modelled.
+  A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a container
+  does when it starts is decided from a small contract per image (listening port, health paths, required environment
+  and files, memory working set). Timings are instant, port-forward is not available (`kubectl top` and the HPA
+  read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'
+initial_state: kubectl get ds -n monitoring shows DESIRED 0. After the fix the agent must run on all four nodes.
+objectives:
+- See why the DaemonSet schedules nowhere
+- Fix the node selector
+- Tolerate the GPU node's taint
+- Tolerate the control-plane taint and verify four Ready agents
+hints:
+- order: 1
+  cost: 0
+  content: DESIRED is computed from which nodes the pod template is allowed to run on. Start with what restricts
+    it.
+- order: 2
+  cost: 10
+  content: kubectl get ds node-agent -n monitoring shows the NODE SELECTOR column; kubectl get nodes --show-labels
+    shows the real label values (case matters).
+- order: 3
+  cost: 25
+  content: 'After the selector matches, three of the four nodes still reject the pod: look at kubectl describe node
+    worker-3 and cp-1 for their taints.'
+- order: 4
+  cost: 40
+  content: 'A toleration must name the taint: key dedicated, value gpu, effect NoSchedule for the GPU node, and
+    node-role.kubernetes.io/control-plane with operator Exists for the control plane.'
+- order: 5
+  cost: 60
+  content: 'kubectl patch ds node-agent -n monitoring --type=json to set nodeSelector kubernetes.io/os: linux and
+    add the two tolerations; never run kubectl taint to remove them.'
+summary: 'Get a DaemonSet onto every node: fix a nodeSelector typo, then tolerate the GPU and control-plane taints
+  without removing them.'
+estimated_minutes: 22
+xp_reward: 190
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- daemonset
+- taints
+- tolerations
+- nodeselector
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- What nodeSelector, taints and tolerations each do
+- Reading DESIRED/CURRENT on a DaemonSet
+- Why tolerations are added to the pod, not taints removed from the node
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: node-agent DaemonSet Runs on No Nodes
+  description: 'Get a DaemonSet onto every node: fix a nodeSelector typo, then tolerate the GPU and control-plane
+    taints without removing them.'
+  background: kubectl get ds -n monitoring shows DESIRED 0. After the fix the agent must run on all four nodes.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The selector matches no worker, worker-3 or cp-1 has no agent, not all four pods are Ready, a
+      node taint was changed, a blanket (key-less) toleration was used, or the image/requests changed.
+solution:
+  summary: 'kubectl patch ds node-agent -n monitoring: nodeSelector kubernetes.io/os=linux, tolerations for dedicated=gpu:NoSchedule
+    and node-role.kubernetes.io/control-plane:NoSchedule; 4 Ready pods on cp-1 and worker-1..3.'
+  files_changed: []
+  commands_run:
+  - 'kubectl patch ds node-agent -n monitoring: nodeSelector kubernetes.io/os=linux, tolerations for dedicated=gpu:NoSchedule
+    and node-role.kubernetes.io/control-plane:NoSchedule; 4 Ready pods on cp-1 and worker-1..3.'
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Look at the DaemonSet (get or describe)
+    instruction: kubectl get ds -n monitoring; kubectl describe ds node-agent -n monitoring. Press Check this task
+      when you are done; the check reads the live cluster state.
+    expected_output: Look at the DaemonSet (get or describe)
+  - step: 2
+    task: selector
+    command: '# task:selector'
+    next_on: task_check
+    title: The agent runs on the ordinary workers
+    instruction: 'kubectl get nodes --show-labels: the label is kubernetes.io/os=linux (lowercase); patch the DaemonSet''s
+      nodeSelector. Press Check this task when you are done; the check reads the live cluster state.'
+    expected_output: The agent runs on the ordinary workers
+  - step: 3
+    task: gpu
+    command: '# task:gpu'
+    next_on: task_check
+    title: The agent also runs on the tainted GPU node worker-3
+    instruction: Add a toleration for key dedicated, value gpu, effect NoSchedule to the pod template. Press Check
+      this task when you are done; the check reads the live cluster state.
+    expected_output: The agent also runs on the tainted GPU node worker-3
+  - step: 4
+    task: all
+    command: '# task:all'
+    next_on: task_check
+    title: All 4 nodes, including the control plane, run a Ready agent
+    instruction: 'kubectl describe node cp-1 shows the control-plane taint: tolerate node-role.kubernetes.io/control-plane
+      (operator Exists, effect NoSchedule). kubectl get pods -n monitoring -o wide. Press Check this task when you
+      are done; the check reads the live cluster state.'
+    expected_output: All 4 nodes, including the control plane, run a Ready agent
+limitations:
+- DaemonSet pods are placed by the DaemonSet controller on every node whose labels and taints admit them; rolling
+  updates replace one pod at a time. hostNetwork, hostPath and node-level metrics are not modelled.
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small contract per image (listening port, health paths, required
+  environment and files, memory working set). Timings are instant, port-forward is not available (`kubectl top`
+  and the HPA read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'

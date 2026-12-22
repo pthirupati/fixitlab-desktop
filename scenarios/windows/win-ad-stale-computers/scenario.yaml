@@ -1,0 +1,151 @@
+title: Clean Up Stale Computer Accounts Without Touching the DR Servers
+slug: win-ad-stale-computers
+technology: windows
+category: Fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: windows
+time_limit: 1500
+max_score: 100
+is_free: true
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: The data-centre operations team has raised a ticket: Clean Up Stale Computer Accounts Without
+  Touching the DR Servers.
+
+
+  ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS) and DC02, the
+  file server FS01, the application server WIN-SRV-APP01, DHCP01, the engineering workstation WS-ENG-04 and the
+  admin workstation ADMIN-WS01.
+
+
+  SYMPTOM: The AD hygiene report lists computers inactive for 90+ days. DECOM-2026-09 names PC-OLD-014 to PC-OLD-018.
+  Two DR servers also show up but are powered off by design.
+
+
+  OBJECTIVE: Disable and move only the five decommissioned workstations to the Disabled Computers OU, leave the
+  DR servers alone and re-run the report.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live server state and every constraint
+  (no collateral damage, no weakened security setting) must hold. The checklist updates as you work and each task
+  can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented
+  subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware. LastLogonDate is a single attribute
+  (the replicated lastLogonTimestamp lag of up to 14 days is not modelled); the Recycle Bin, tombstones and computer-name
+  reuse are not.'
+initial_state: The AD hygiene report lists computers inactive for 90+ days. DECOM-2026-09 names PC-OLD-014 to PC-OLD-018.
+  Two DR servers also show up but are powered off by design.
+objectives:
+- List inactive computer accounts older than 90 days
+- Disable the five decommissioned workstations
+- Move them to OU=Disabled Computers (30-day hold, no deletion)
+- Re-run the report after the clean-up
+hints:
+- order: 1
+  cost: 0
+  content: Inactive is not the same as decommissioned. Read the descriptions before you disable anything.
+- order: 2
+  cost: 10
+  content: Search-ADAccount -ComputersOnly -AccountInactive -TimeSpan 90.00:00:00 lists seven computers; Get-ADComputer
+    -Filter * -Properties Description shows why two are different.
+- order: 3
+  cost: 25
+  content: 'DR-SQL01 and DR-FS01 say ''powered off by design (BCP-117)'': leave them enabled in OU=Servers. Only
+    PC-OLD-014..018 are on the decommission list.'
+- order: 4
+  cost: 40
+  content: Disable-ADAccount -Identity 'PC-OLD-014$' (and 015 to 018); computer accounts end in a dollar sign.
+- order: 5
+  cost: 60
+  content: 'Move-ADObject -Identity (Get-ADComputer PC-OLD-014).DistinguishedName -TargetPath ''OU=Disabled Computers,DC=corp,DC=fixitlab,DC=local'';
+    a foreach loop does all five. Do not Remove-ADComputer. Key term: apps.vmware_sim.windows_labs'
+summary: Disable and move only the five decommissioned workstations to the Disabled Computers OU, leave the DR servers
+  alone and re-run the report.
+estimated_minutes: 25
+xp_reward: 180
+prerequisites:
+- Basic windows literacy
+tags:
+- fix
+- hands-on
+- windows
+- powershell
+- active-directory
+- computer-accounts
+- hygiene
+linked_tutorial: windows-server-zero-hero
+what_you_will_learn:
+- Finding inactive computer accounts
+- Reading descriptions to avoid disabling the wrong ones
+- Disable and move before delete
+environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS) and DC02, the
+  file server FS01, the application server WIN-SRV-APP01, DHCP01, the engineering workstation WS-ENG-04 and the
+  admin workstation ADMIN-WS01.'
+tasks:
+- id: task_1
+  title: Clean Up Stale Computer Accounts Without Touching the DR Servers
+  description: Disable and move only the five decommissioned workstations to the Disabled Computers OU, leave the
+    DR servers alone and re-run the report.
+  background: The AD hygiene report lists computers inactive for 90+ days. DECOM-2026-09 names PC-OLD-014 to PC-OLD-018.
+    Two DR servers also show up but are powered off by design.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: A decommissioned computer is still enabled or not moved, a DR server or active PC was disabled/moved,
+      an account was deleted, or the report was not re-run.
+solution:
+  summary: Search-ADAccount -ComputersOnly -AccountInactive -TimeSpan 90.00:00:00; foreach ($n in 'PC-OLD-014',...)
+    { Disable-ADAccount -Identity "$n$"; Move-ADObject ... -TargetPath 'OU=Disabled Computers,...' }; re-run the
+    search.
+  files_changed: []
+  commands_run:
+  - Search-ADAccount -ComputersOnly -AccountInactive -TimeSpan 90.00:00:00; foreach ($n in 'PC-OLD-014',...) { Disable-ADAccount
+    -Identity "$n$"; Move-ADObject ... -TargetPath 'OU=Disabled Computers,...' }; re-run the search.
+  reference_docs: windows-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: audit
+    command: '# task:audit'
+    next_on: task_check
+    title: List inactive computer accounts older than 90 days
+    instruction: Search-ADAccount -ComputersOnly -AccountInactive -TimeSpan 90.00:00:00 | Select Name,LastLogonDate.
+      Press Check this task when you are done; the check reads the live server state.
+    expected_output: List inactive computer accounts older than 90 days
+  - step: 2
+    task: disable
+    command: '# task:disable'
+    next_on: task_check
+    title: The five decommissioned workstations are disabled
+    instruction: Disable-ADAccount -Identity 'PC-OLD-014$' (and 015-018). Press Check this task when you are done;
+      the check reads the live server state.
+    expected_output: The five decommissioned workstations are disabled
+  - step: 3
+    task: move
+    command: '# task:move'
+    next_on: task_check
+    title: They are moved to OU=Disabled Computers
+    instruction: Move-ADObject -Identity (Get-ADComputer PC-OLD-014).DistinguishedName -TargetPath 'OU=Disabled
+      Computers,DC=corp,DC=fixitlab,DC=local'. Press Check this task when you are done; the check reads the live
+      server state.
+    expected_output: They are moved to OU=Disabled Computers
+  - step: 4
+    task: verify
+    command: '# task:verify'
+    next_on: task_check
+    title: The inactive-accounts report is re-run after the clean-up
+    instruction: Search-ADAccount -ComputersOnly -AccountInactive -TimeSpan 90.00:00:00 again. Press Check this
+      task when you are done; the check reads the live server state.
+    expected_output: The inactive-accounts report is re-run after the clean-up
+limitations:
+- 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
+  of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
+  time moves a little with each command; nothing was measured on real hardware.'
+- LastLogonDate is a single attribute (the replicated lastLogonTimestamp lag of up to 14 days is not modelled);
+  the Recycle Bin, tombstones and computer-name reuse are not.

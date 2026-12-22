@@ -1,0 +1,332 @@
+"""Update system: app updates (notify + link) and scenario/content packs (in-place).
+
+Trust model (no signing key needed): the manifest is fetched over HTTPS from the
+project's own site, and every pack's SHA-256 and size listed in it are checked
+before anything is unpacked. If a manifest carries an Ed25519 "signature" it MUST
+verify (a wrong signature is always rejected); a manifest with no signature is
+accepted unless FIXITLAB_REQUIRE_SIGNED=1 is set. Publishing therefore needs no
+private key, only access to the site and the GitHub Releases.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from django.conf import settings
+
+from . import config_store
+from .jobs import Job
+from .update_keys import TRUSTED_PUBLIC_KEYS_B64
+
+logger = logging.getLogger(__name__)
+
+MAX_MANIFEST_BYTES = 1024 * 1024
+MAX_PACK_BYTES = 500 * 1024 * 1024
+MAX_UNPACKED_BYTES = 2 * 1024 * 1024 * 1024
+MAX_PACK_FILES = 200_000
+CHECK_MIN_INTERVAL = 600  # seconds between network checks unless forced
+_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+_VER_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._+-]{0,31}$")
+
+
+class UpdateError(Exception):
+    pass
+
+
+# --------------------------------------------------------------------------- #
+# Versions / platform
+# --------------------------------------------------------------------------- #
+def parse_version(v: str) -> tuple:
+    """'1.2.10' -> (1,2,10); '2026.12.1' -> (2026,12,1). Non-numeric tails sort lower."""
+    parts = []
+    for piece in re.split(r"[.\-+]", str(v)):
+        parts.append((1, int(piece)) if piece.isdigit() else (0, piece))
+    return tuple(parts)
+
+
+def is_newer(latest: str, current: str) -> bool:
+    try:
+        return parse_version(latest) > parse_version(current)
+    except Exception:
+        return False
+
+
+def platform_key() -> str:
+    import platform
+
+    machine = platform.machine().lower()
+    if sys.platform == "darwin":
+        return "mac-arm64" if machine in ("arm64", "aarch64") else "mac-x64"
+    if sys.platform == "win32":
+        return "win-x64"
+    return "linux-x64"
+
+
+# --------------------------------------------------------------------------- #
+# Signature
+# --------------------------------------------------------------------------- #
+def canonical_bytes(manifest: dict) -> bytes:
+    body = {k: v for k, v in manifest.items() if k != "signature"}
+    return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def verify_manifest(manifest: dict, trusted_keys: list[str] | None = None) -> bool:
+    sig_b64 = manifest.get("signature")
+    if not isinstance(sig_b64, str):
+        return False
+    try:
+        sig = base64.b64decode(sig_b64, validate=True)
+    except Exception:
+        return False
+    data = canonical_bytes(manifest)
+    for key_b64 in (trusted_keys if trusted_keys is not None else TRUSTED_PUBLIC_KEYS_B64):
+        try:
+            Ed25519PublicKey.from_public_bytes(base64.b64decode(key_b64)).verify(sig, data)
+            return True
+        except (InvalidSignature, ValueError):
+            continue
+    return False
+
+
+def manifest_trusted(manifest: dict) -> bool:
+    """Signed manifests must verify; unsigned ones are accepted over HTTPS unless signing is required."""
+    if manifest.get("signature") is not None:
+        return verify_manifest(manifest)
+    return os.environ.get("FIXITLAB_REQUIRE_SIGNED", "") != "1"
+
+
+# --------------------------------------------------------------------------- #
+# Fetch + check
+# --------------------------------------------------------------------------- #
+def manifest_url() -> str:
+    return getattr(settings, "UPDATE_MANIFEST_URL", "")
+
+
+def _state_path() -> Path:
+    return Path(settings.DATA_DIR) / "update_state.json"
+
+
+def _read_state() -> dict:
+    try:
+        return json.loads(_state_path().read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_state(state: dict) -> None:
+    _state_path().write_text(json.dumps(state))
+
+
+def _require_https(url: str) -> None:
+    if not url.lower().startswith("https://") and not os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS"):
+        raise UpdateError("Updates must be fetched over HTTPS")
+
+
+def fetch_manifest(url: str | None = None, timeout: float = 8.0) -> dict:
+    url = url or manifest_url()
+    if not url:
+        raise UpdateError("No update server is configured")
+    _require_https(url)
+    req = urllib.request.Request(url, headers={"User-Agent": "FixItLab-Desktop"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 https enforced above
+            raw = resp.read(MAX_MANIFEST_BYTES + 1)
+    except urllib.error.HTTPError as exc:  # reached a server, but it has no manifest (yet) / is erroring
+        raise UpdateError(f"The update server answered {exc.code}. Try again later.") from exc
+    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+        raise UpdateError(f"offline: {exc.__class__.__name__}") from exc
+    if len(raw) > MAX_MANIFEST_BYTES:
+        raise UpdateError("Manifest too large")
+    try:
+        manifest = json.loads(raw.decode())
+    except ValueError as exc:
+        raise UpdateError("Manifest is not valid JSON") from exc
+    if not isinstance(manifest, dict) or manifest.get("schema") != 1:
+        raise UpdateError("Unsupported manifest")
+    if not manifest_trusted(manifest):
+        raise UpdateError("Update list failed its integrity check; ignoring it")
+    return manifest
+
+
+def evaluate(manifest: dict, current_app_version: str, installed_packs: dict) -> dict:
+    app = manifest.get("app") or {}
+    key = platform_key()
+    downloads = app.get("downloads") or {}
+    latest = str(app.get("version", ""))
+    min_ver = str(manifest.get("min_app_version", "0"))
+    packs = []
+    for p in manifest.get("packs") or []:
+        if not (isinstance(p, dict) and _ID_RE.match(str(p.get("id", ""))) and _VER_RE.match(str(p.get("version", "")))):
+            continue
+        installed = installed_packs.get(p["id"], "")
+        packs.append({
+            "id": p["id"],
+            "title": str(p.get("title", p["id"]))[:80],
+            "installed": installed,
+            "latest": p["version"],
+            "size": int(p.get("size", 0) or 0),
+            "notes": str(p.get("notes", ""))[:500],
+            "update_available": (not installed) or is_newer(p["version"], installed),
+            # A pack that needs a newer app than this one must not be offered.
+            "compatible": not is_newer(str(p.get("min_app_version", "0")), current_app_version),
+        })
+    return {
+        "app": {
+            "current": current_app_version,
+            "latest": latest,
+            "update_available": bool(latest) and is_newer(latest, current_app_version),
+            "required": is_newer(min_ver, current_app_version),
+            "notes": str(app.get("notes", ""))[:1000],
+            "download_url": downloads.get(key, "") if str(downloads.get(key, "")).startswith("https://") else "",
+            "platform": key,
+        },
+        "packs": packs,
+    }
+
+
+def check(force: bool = False, url: str | None = None) -> dict:
+    """Return update status. Never raises: offline / bad signature are reported as state."""
+    cfg = config_store.load()
+    current = getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0")
+    state = _read_state()
+    now = time.time()
+    if not force and state.get("checked_at") and now - state["checked_at"] < CHECK_MIN_INTERVAL and state.get("result"):
+        res = state["result"]
+        # Re-evaluate against what is installed *now* (a pack may have just been installed).
+        if state.get("manifest"):
+            res = {**res, **evaluate(state["manifest"], current, cfg["packs"])}
+        return {**res, "cached": True}
+    try:
+        manifest = fetch_manifest(url)
+        result = {"online": True, "error": "", **evaluate(manifest, current, cfg["packs"])}
+        state = {"checked_at": now, "manifest": manifest, "result": result}
+        _write_state(state)
+        return {**result, "cached": False, "checked_at": now}
+    except UpdateError as exc:
+        offline = str(exc).startswith("offline")
+        prev = state.get("result") or {}
+        return {
+            **prev, "online": not offline, "error": "" if offline else str(exc), "offline": offline,
+            "cached": bool(prev), "checked_at": state.get("checked_at"),
+            "app": prev.get("app") or {"current": current, "latest": "", "update_available": False,
+                                       "required": False, "notes": "", "download_url": "", "platform": platform_key()},
+            "packs": prev.get("packs") or [],
+        }
+
+
+def any_update_available(result: dict) -> bool:
+    return bool(result.get("app", {}).get("update_available")) or any(
+        p["update_available"] and p["compatible"] for p in result.get("packs", []))
+
+
+# --------------------------------------------------------------------------- #
+# Pack install
+# --------------------------------------------------------------------------- #
+def _safe_extract(zf: zipfile.ZipFile, dest: Path) -> None:
+    total = 0
+    infos = zf.infolist()
+    if len(infos) > MAX_PACK_FILES:
+        raise UpdateError("Pack has too many files")
+    dest_resolved = dest.resolve()
+    for info in infos:
+        name = info.filename
+        p = Path(name)
+        if p.is_absolute() or ".." in p.parts or name.startswith(("/", "\\")):
+            raise UpdateError("Pack contains an unsafe path")
+        if (info.external_attr >> 16) & 0o170000 == 0o120000:
+            raise UpdateError("Pack contains a symlink")
+        total += info.file_size
+        if total > MAX_UNPACKED_BYTES:
+            raise UpdateError("Pack is too large when unpacked")
+        target = (dest / name).resolve()
+        if dest_resolved not in target.parents and target != dest_resolved:
+            raise UpdateError("Pack contains an unsafe path")
+    zf.extractall(dest)
+
+
+def find_pack_in_manifest(manifest: dict, pack_id: str) -> dict:
+    for p in manifest.get("packs") or []:
+        if isinstance(p, dict) and p.get("id") == pack_id:
+            return p
+    raise UpdateError("Pack not found in the signed manifest")
+
+
+def install_pack(job: Job, pack_id: str, *, manifest: dict | None = None, seed: bool = True) -> None:
+    if not _ID_RE.match(pack_id or ""):
+        raise UpdateError("Invalid pack id")
+    manifest = manifest or (_read_state().get("manifest")) or fetch_manifest()
+    if not manifest_trusted(manifest):  # cached manifests are re-verified, never trusted blindly
+        raise UpdateError("Update list failed its integrity check")
+    pack = find_pack_in_manifest(manifest, pack_id)
+    version, url = str(pack.get("version", "")), str(pack.get("url", ""))
+    sha, size = str(pack.get("sha256", "")).lower(), int(pack.get("size", 0) or 0)
+    if not _VER_RE.match(version) or not re.fullmatch(r"[0-9a-f]{64}", sha):
+        raise UpdateError("Pack entry is malformed")
+    if size <= 0 or size > MAX_PACK_BYTES:
+        raise UpdateError("Pack size is out of range")
+    if is_newer(str(pack.get("min_app_version", "0")), getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0")):
+        raise UpdateError("This pack needs a newer version of the app. Update the app first.")
+    _require_https(url)
+
+    packs_root = Path(settings.SCENARIO_PACKS_DIR)
+    packs_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="fxl-pack-", dir=packs_root) as tmp:
+        tmpdir = Path(tmp)
+        archive = tmpdir / "pack.zip"
+        digest = hashlib.sha256()
+        got = 0
+        job.update(0, f"Downloading {pack.get('title', pack_id)}…")
+        req = urllib.request.Request(url, headers={"User-Agent": "FixItLab-Desktop"})
+        with urllib.request.urlopen(req, timeout=60) as resp, open(archive, "wb") as out:  # noqa: S310
+            while True:
+                chunk = resp.read(1024 * 256)
+                if not chunk:
+                    break
+                got += len(chunk)
+                if got > size:  # the signed size is a hard cap
+                    raise UpdateError("Download is larger than the signed size")
+                digest.update(chunk)
+                out.write(chunk)
+                job.update(got * 100 / size * 0.7, f"Downloading… {got // 1024 // 1024} MB")
+        if got != size or digest.hexdigest() != sha:
+            raise UpdateError("Download failed verification (checksum mismatch); nothing was installed")
+
+        job.update(72, "Verifying and unpacking…")
+        staging = tmpdir / "unpacked"
+        staging.mkdir()
+        with zipfile.ZipFile(archive) as zf:
+            _safe_extract(zf, staging)
+
+        final = packs_root / pack_id / version
+        final.parent.mkdir(parents=True, exist_ok=True)
+        if final.exists():
+            shutil.rmtree(final)
+        shutil.move(str(staging), str(final))
+
+    if seed:
+        job.update(78, "Applying new content…")
+        from django.core.management import call_command
+
+        call_command("seed_scenarios", dir=str(final), verbosity=0)
+
+    packs = dict(config_store.load()["packs"])
+    previous = packs.get(pack_id)
+    packs[pack_id] = version
+    config_store.save({"packs": packs})
+    if previous and previous != version:
+        shutil.rmtree(packs_root / pack_id / previous, ignore_errors=True)
+    job.finish(f"{pack.get('title', pack_id)} {version} installed")

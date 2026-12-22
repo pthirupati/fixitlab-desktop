@@ -1,0 +1,159 @@
+title: Diagnose DHCP failures
+slug: ws-dhcp-failure
+technology: wireshark
+category: Fix
+description: 'CONTEXT: Four machines on VLAN 10 report DHCP problems: one never gets an address, one gets a rejection,
+  and one ended up on a strange subnet. Reconstruct each client''s exchange (identify clients by MAC, not by IP:
+  they have none yet) and decide what went wrong for each, including whether an unauthorised server is answering.
+
+
+  ENVIRONMENT: FixitLab''s Wireshark console on a synthetic, deterministic capture: packet list, capture and display
+  filters, packet details, Follow TCP Stream, Statistics (Conversations, I/O Graph, Expert Information) and a Findings
+  panel.
+
+
+  SYMPTOM: Machines on VLAN 10 report DHCP problems: no address, a rejection, and an address on the wrong subnet.
+
+
+  OBJECTIVE: Reconstruct four clients'' DHCP exchanges by MAC and diagnose a silent server, a NAK and a rogue server.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live session state AND every finding you record
+  must match what the capture shows. A filter alone does not pass a task; a wrong conclusion fails it. The checklist
+  updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+difficulty: hard
+lab_mode: simulation
+simulation_type: wireshark
+coding_mode: false
+jira_priority: High
+time_limit: 1500
+max_score: 100
+is_free: false
+dual_terminal: false
+objectives:
+- Isolate one client's exchange by hardware address
+- Filter the NAK
+- Diagnose each client
+- Name the unauthorised DHCP server
+initial_state: 'Machines on VLAN 10 report DHCP problems: no address, a rejection, and an address on the wrong subnet.'
+hints:
+- order: 1
+  cost: 0
+  content: DHCP clients have no IP yet; the stable key is their hardware address.
+- order: 2
+  cost: 10
+  content: dhcp.hw.mac_addr appears in both requests and replies.
+- order: 3
+  cost: 25
+  content: 'Message types: Discover 1, Offer 2, Request 3, ACK 5, NAK 6.'
+- order: 4
+  cost: 40
+  content: Repeated Discovers with no Offer, a NAK, and Offers from more than one server are three different stories.
+- order: 5
+  cost: 60
+  content: Look at the DHCP Server Identifier of each Offer a client received.
+summary: Reconstruct four clients' DHCP exchanges by MAC and diagnose a silent server, a NAK and a rogue server.
+estimated_minutes: 25
+xp_reward: 150
+prerequisites:
+- Basic wireshark literacy
+tags:
+- fix
+- hands-on
+- wireshark
+- packet-analysis
+- dhcp
+- rogue-server
+linked_tutorial: wireshark-zero-hero
+what_you_will_learn:
+- The DHCP exchange
+- NAK versus no response
+- Rogue DHCP detection
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab capture lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - systemctl
+  - wireshark
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Diagnose DHCP failures
+  description: Reconstruct four clients' DHCP exchanges by MAC and diagnose a silent server, a NAK and a rogue server.
+  background: 'Machines on VLAN 10 report DHCP problems: no address, a rejection, and an address on the wrong subnet.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'A task above is not complete: a filter showed unrelated frames, a finding does not match the
+      capture, or the NAK frame was never opened.'
+solution:
+  summary: Filter dhcp.hw.mac_addr == <client MAC> and dhcp.option.dhcp == 6; record a cause per client, the NAK
+    frame and the rogue server address.
+  files_changed: []
+  commands_run:
+  - Filter dhcp.hw.mac_addr == <client MAC> and dhcp.option.dhcp == 6; record a cause per client, the NAK frame
+    and the rogue server address.
+  reference_docs: wireshark-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: clientA
+    command: '# task:clientA'
+    next_on: task_check
+    title: Show exactly client 00:50:56:12:34:01's DHCP traffic
+    instruction: dhcp.hw.mac_addr is the client hardware address, present in requests and replies. Press Check this
+      task when you are done; the check reads the live capture-analysis state.
+    expected_output: Show exactly client 00:50:56:12:34:01's DHCP traffic
+  - step: 2
+    task: nak
+    command: '# task:nak'
+    next_on: task_check
+    title: Show the DHCP NAK
+    instruction: 'DHCP message types: 1 Discover, 2 Offer, 3 Request, 5 ACK, 6 NAK (dhcp.option.dhcp). Press Check
+      this task when you are done; the check reads the live capture-analysis state.'
+    expected_output: Show the DHCP NAK
+  - step: 3
+    task: ab
+    command: '# task:ab'
+    next_on: task_check
+    title: Record the cause for clients A and B and the NAK frame (open it)
+    instruction: 'A client that keeps broadcasting Discover with no Offer is talking to nobody. A NAK is an answer:
+      why was the request refused? Press Check this task when you are done; the check reads the live capture-analysis
+      state.'
+    expected_output: Record the cause for clients A and B and the NAK frame (open it)
+  - step: 4
+    task: conclude
+    command: '# task:conclude'
+    next_on: task_check
+    title: Diagnose client D and name the unauthorised server
+    instruction: Count the distinct DHCP Server Identifiers that sent Offers to D. Press Check this task when you
+      are done; the check reads the live capture-analysis state.
+    expected_output: Diagnose client D and name the unauthorised server
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+scenario_type: fix

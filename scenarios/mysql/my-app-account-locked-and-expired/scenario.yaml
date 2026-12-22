@@ -1,0 +1,242 @@
+title: 'The app cannot log in: the account is locked and its password has expired'
+slug: my-app-account-locked-and-expired
+technology: mysql
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: |-
+  CONTEXT: The app cannot log in: the account is locked and its password has expired. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
+
+  SYMPTOM / STARTING STATE: The application gets ERROR 3118 Access denied: Account is locked. Another account, legacy_job, is also locked, but a contractor left last month and that lock is deliberate.
+
+  OBJECTIVE: Unlock the application account and renew its password without touching the contractor account that was locked on purpose.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error.
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: tell a locked account from an expired password and fix both'
+initial_state: 'The application gets ERROR 3118 Access denied: Account is locked. Another account, legacy_job, is
+  also locked, but a contractor left last month and that lock is deliberate. solution.sql contains the starting
+  point; the tests fail until you finish it.'
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Run the login test: ERROR 3118 (HY000): Access denied for user ''app''@''10.0.1.9''. Account
+    is locked. Then SELECT user, host, account_locked, password_expired FROM mysql.user;'
+- order: 2
+  cost: 10
+  content: 'APPROACH - Two separate states: locked (Y) and expired (Y). Unlocking is not enough: an expired password
+    restricts the session until it is changed.'
+- order: 3
+  cost: 25
+  content: WHICH TOOL - ALTER USER 'app'@'10.0.1.%' ACCOUNT UNLOCK; unlocks only that account (the Host part is
+    part of the account name).
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - Renew the password in the same script: ALTER USER ''app''@''10.0.1.%'' IDENTIFIED BY ''<new
+    password from your vault>''; that resets password_expired to N.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION - Do not unlock legacy_job and do not set default_password_lifetime = 0 to dodge expiry.
+    Verify: \! mysql -u app -h 10.0.1.9 -e "SELECT 1" Write the statements in solution.sql and use Run to check
+    each one.'
+summary: Unlock the application account and renew its password without touching the contractor account that was
+  locked on purpose.
+estimated_minutes: 20
+xp_reward: 150
+prerequisites:
+- Basic MySQL SQL literacy
+tags:
+- fix
+- hands-on
+- mysql
+- accounts
+- account-locked
+- password-expired
+- alter-user
+linked_tutorial: mysql-dba-zero-hero
+what_you_will_learn:
+- Tell a locked account from an expired password and fix both
+- Scope an ALTER USER to one account (user@host) and leave deliberate locks alone
+- Verify a login with the client, not by reading the table
+limitations:
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
+environment:
+  nodes:
+  - role: primary
+    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'The app cannot log in: the account is locked and its password has expired'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run:
+  - ALTER USER 'app'@'10.0.1.%' ACCOUNT UNLOCK;
+  - ALTER USER 'app'@'10.0.1.%' IDENTIFIED BY 'lab-renewed-pass-2026';
+  reference_docs: mysql-dba-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  dialect: mysql
+  instructions: |
+    Try the login first: `\! mysql -u app -h 10.0.1.9 -e "SELECT 1"`  and inspect mysql.user (account_locked, password_expired).
+
+    After your script:
+      - app@10.0.1.% is unlocked and its password is renewed (not expired), so `\! mysql -u app -h 10.0.1.9 -e "SELECT 1"` connects;
+      - legacy_job stays locked; api is untouched;
+      - the password policy is not weakened (default_password_lifetime stays 90).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE heartbeat (id INTEGER PRIMARY KEY);
+      INSERT INTO mysql.user (Host, User, account_locked, password_expired, authentication_string) VALUES
+        ('10.0.1.%', 'app',        'Y', 'Y', '***'),
+        ('10.0.1.%', 'legacy_job', 'Y', 'N', '***'),
+        ('%',        'api',        'N', 'N', '***');
+      INSERT INTO mysql.privs VALUES ('app','10.0.1.%','db','lab',NULL,'SELECT',0), ('legacy_job','10.0.1.%','db','lab',NULL,'SELECT',0), ('api','%','db','lab',NULL,'SELECT',0);
+      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='90' WHERE VARIABLE_NAME='default_password_lifetime';
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- \! mysql -u app -h 10.0.1.9 -e "SELECT 1"
+      -- SELECT user, host, account_locked, password_expired FROM mysql.user;
+    readonly: false
+  visible_tests:
+  - name: the app account can connect
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ok, msg = engine.connect_check('app', 'lab', '10.0.1.9')
+      assert ok, msg
+  - name: legacy_job is still locked
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ok, msg = engine.connect_check('legacy_job', 'lab', '10.0.1.9')
+      assert not ok and 'locked' in msg, msg
+  hidden_tests:
+  - name: the password is renewed
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT password_expired, account_locked FROM mysql.user WHERE user='app'") == [('N', 'N')]
+  - name: the connection does not say password expired
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      ok, msg = engine.connect_check('app', 'lab', '10.0.1.9')
+      assert 'expired' not in msg, msg
+  - name: legacy_job stays locked
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT account_locked FROM mysql.user WHERE user='legacy_job'") == [('Y',)]
+  - name: api was not touched
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT account_locked, password_expired FROM mysql.user WHERE user='api'") == [('N', 'N')]
+  - name: the app account kept its grants (it was not recreated)
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT level, db, privilege FROM mysql.privs WHERE user='app'") == [('db', 'lab', 'SELECT')]
+  - name: password lifetime policy untouched
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert sql("SHOW VARIABLES LIKE 'default_password_lifetime'")[0][1] == '90'
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  ALTER USER 'app'@'10.0.1.%' ACCOUNT UNLOCK;
+  ALTER USER 'app'@'10.0.1.%' IDENTIFIED BY 'lab-renewed-pass-2026';

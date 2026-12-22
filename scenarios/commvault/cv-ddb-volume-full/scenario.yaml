@@ -1,0 +1,145 @@
+title: 'Deduplicated backups hold: the DDB volume has under 10% free'
+slug: cv-ddb-volume-full
+technology: commvault
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: commvault
+infrastructure_type: docker
+time_limit: 1500
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+cross_technology: false
+vmware_link: false
+summary: Restore headroom on a deduplication database volume without turning dedup off or sealing the store.
+estimated_minutes: 25
+xp_reward: 180
+prerequisites:
+- Basic backup and recovery concepts (full vs. incremental, retention)
+tags:
+- fix
+- commvault
+- deduplication
+- ddb
+- capacity
+what_you_will_learn:
+- What a DDB needs to accept data
+- Why sealing is a last resort
+- Capacity limits below the application
+description: 'CONTEXT: The backup team has raised a ticket: Deduplicated backups hold: the DDB volume has under
+  10% free.
+
+
+  ENVIRONMENT: FixitLab''s training Command Center for a small CommCell: clients web01, db01 and app01 (plus lab-specific
+  servers), storage policies Gold-Retention-30d and Silver-Retention-7d, libraries DiskLib-01 and CloudLib-S3, MediaAgents
+  MA-01 and MA-02. Sign in with the lab credentials shown on the login card. Everything you see is computed from
+  the lab''s CommCell state; nothing real is touched.
+
+
+  SYMPTOM: web01''s backup waits with ''DDB volume ... below the safety threshold''. DDB-01 lives on a 500 GB volume
+  that is 94% used; the LUN can grow to 900 GB at most.
+
+
+  OBJECTIVE: Restore headroom on a deduplication database volume without turning dedup off or sealing the store.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live engine state and every constraint
+  (no unrelated device configuration disturbed, no workaround that only hides the fault) must hold. The checklist
+  updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of a CommCell console, not Commvault software: names and behaviour follow the product
+  documentation for the part a lab needs, job timelines are seconds, and nothing was compared with a licensed install.
+  The CommServe clock only moves when you press ''advance time''.'
+initial_state: web01's backup waits with 'DDB volume ... below the safety threshold'. DDB-01 lives on a 500 GB volume
+  that is 94% used; the LUN can grow to 900 GB at most.
+objectives:
+- Read the DDB wait reason
+- Check DDB-01's free space against the 10% threshold
+- Extend the volume within the LUN limit
+- Complete the backup with deduplication still on
+hints:
+- order: 1
+  cost: 0
+  content: Job Controller shows the waiting reason of the web01 job. It names a DDB volume.
+- order: 2
+  cost: 10
+  content: 'Storage -> Deduplication shows DDB-01: used, capacity, free percentage and the LUN limit.'
+- order: 3
+  cost: 25
+  content: Sealing the store would make every client send a full baseline and turning dedup off would grow the library;
+    neither fixes the volume.
+- order: 4
+  cost: 40
+  content: The volume is 500 GB with 468 GB used. To have at least 15% free it must be about 560 GB or more, and
+    never above 900 GB.
+- order: 5
+  cost: 60
+  content: 'Deduplication -> DDB-01: Extend volume by 100 (or more, up to 400), then run a backup of web01. (console
+    action ddb_expand).'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Commvault CommCell environment
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated Commvault Command Center
+  pre_installed:
+  - commvault-command-center
+  credentials:
+  - user: admin
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Deduplicated backups hold: the DDB volume has under 10% free'
+  description: Restore headroom on a deduplication database volume without turning dedup off or sealing the store.
+  background: web01's backup waits with 'DDB volume ... below the safety threshold'. DDB-01 lives on a 500 GB volume
+    that is 94% used; the LUN can grow to 900 GB at most.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: DDB-01 has under 15% free, was sealed, exceeds its LUN, or web01 has no completed backup.
+solution:
+  summary: Extend the DDB-01 volume by 100 to 400 GB so free space is at least 15%, then back up web01. (console
+    action ddb_expand)
+  files_changed: []
+  commands_run:
+  - Extend the DDB-01 volume by 100 to 400 GB so free space is at least 15%, then back up web01. (console action
+    ddb_expand)
+  reference_docs: commvault-fundamentals
+consoles:
+- commvault
+lab_servers:
+- id: db01
+  role: primary
+  hostname: db01
+  persona: linux
+  appears_in:
+  - commvault
+limitations:
+- 'A training model of a CommCell console, not Commvault software: names and behaviour follow the product documentation
+  for the part a lab needs, job timelines are seconds, and nothing was compared with a licensed install.'
+- The CommServe clock only moves when you press 'advance time'.
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: headroom
+    command: '# task:headroom'
+    next_on: task_check
+    title: Give DDB-01's volume at least 15% free
+    instruction: 'Storage -> Deduplication engines -> DDB-01: extend the volume. Press Check this task when you
+      are done; the check reads the live engine state.'
+    expected_output: Give DDB-01's volume at least 15% free
+  - step: 2
+    task: backup
+    command: '# task:backup'
+    next_on: task_check
+    title: Back up web01
+    instruction: Run a backup of web01 and wait for it to finish. Press Check this task when you are done; the check
+      reads the live engine state.
+    expected_output: Back up web01

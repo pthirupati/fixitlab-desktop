@@ -1,0 +1,169 @@
+title: 'TLS handshake failures: version, cipher or certificate?'
+slug: ws-tls-handshake
+technology: wireshark
+category: Fix
+description: 'CONTEXT: Three internal sites fail to connect over HTTPS, each for a different reason, and the browser
+  errors all look alike. The capture was taken in front of the server VLAN. Use the TLS alert messages and handshake
+  contents to decide, per site, what actually failed. (Note: in TLS 1.3 the certificate is encrypted; these failing
+  handshakes use TLS 1.2 or older.)
+
+
+  ENVIRONMENT: FixitLab''s Wireshark console on a synthetic, deterministic capture: packet list, capture and display
+  filters, packet details, Follow TCP Stream, Statistics (Conversations, I/O Graph, Expert Information) and a Findings
+  panel.
+
+
+  SYMPTOM: Three internal HTTPS sites fail with similar browser errors. The capture covers all three handshakes
+  and one healthy TLS 1.3 session.
+
+
+  OBJECTIVE: Use TLS alert messages and the handshake contents to decide, per site, whether a failure is a version,
+  cipher or certificate problem.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live session state AND every finding you record
+  must match what the capture shows. A filter alone does not pass a task; a wrong conclusion fails it. The checklist
+  updates as you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every
+  run. Display filters follow Wireshark''s grammar (checked against wiki.wireshark.org/DisplayFilters and the field
+  names in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark''s.
+  TCP expert flags are produced by a simplified re-implementation of Wireshark''s sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
+  are computed from the scripted capture; byte counts are scaled down from real incidents.'
+difficulty: hard
+lab_mode: simulation
+simulation_type: wireshark
+coding_mode: false
+jira_priority: High
+time_limit: 1500
+max_score: 100
+is_free: false
+dual_terminal: false
+objectives:
+- Filter the TLS alerts
+- Find the Certificate message
+- Read alert codes and the certificate validity period
+- Give a root cause for each site
+initial_state: Three internal HTTPS sites fail with similar browser errors. The capture covers all three handshakes
+  and one healthy TLS 1.3 session.
+hints:
+- order: 1
+  cost: 0
+  content: A failed handshake usually ends in an alert record; Wireshark has a field for it.
+- order: 2
+  cost: 10
+  content: 'Handshake messages have numeric types: ClientHello is 1, ServerHello 2, Certificate 11.'
+- order: 3
+  cost: 25
+  content: Who SENT each alert, and after which handshake message, is as informative as the alert text.
+- order: 4
+  cost: 40
+  content: Compare what the ClientHello offers (version, cipher suites) with what the server accepts; the certificate
+    dates are in the Certificate message details.
+- order: 5
+  cost: 60
+  content: TLS 1.3 encrypts the certificate, so a visible certificate means an earlier protocol version; check the
+    capture date against the notAfter date.
+summary: Use TLS alert messages and the handshake contents to decide, per site, whether a failure is a version,
+  cipher or certificate problem.
+estimated_minutes: 25
+xp_reward: 150
+prerequisites:
+- Basic wireshark literacy
+tags:
+- fix
+- hands-on
+- wireshark
+- packet-analysis
+- tls
+- certificate
+linked_tutorial: wireshark-zero-hero
+what_you_will_learn:
+- TLS alerts
+- Version and cipher negotiation
+- Reading certificate validity
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab capture lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - systemctl
+  - wireshark
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'TLS handshake failures: version, cipher or certificate?'
+  description: Use TLS alert messages and the handshake contents to decide, per site, whether a failure is a version,
+    cipher or certificate problem.
+  background: Three internal HTTPS sites fail with similar browser errors. The capture covers all three handshakes
+    and one healthy TLS 1.3 session.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'A task above is not complete: a filter showed unrelated frames, a finding does not match the
+      capture, or the Certificate frame was never opened.'
+solution:
+  summary: Filter tls.alert_message and tls.handshake.type == 11; open the Certificate frame; record the alert code,
+    the stream and notAfter date, and a cause for each site.
+  files_changed: []
+  commands_run:
+  - Filter tls.alert_message and tls.handshake.type == 11; open the Certificate frame; record the alert code, the
+    stream and notAfter date, and a cause for each site.
+  reference_docs: wireshark-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: alerts
+    command: '# task:alerts'
+    next_on: task_check
+    title: Show the TLS alert messages and nothing else
+    instruction: tls.alert_message is present only on alert records. Press Check this task when you are done; the
+      check reads the live capture-analysis state.
+    expected_output: Show the TLS alert messages and nothing else
+  - step: 2
+    task: cert
+    command: '# task:cert'
+    next_on: task_check
+    title: Show the frame that carries the server's Certificate handshake message
+    instruction: 'Handshake messages have a type number: tls.handshake.type == 11 is Certificate (1 is ClientHello,
+      2 ServerHello). Press Check this task when you are done; the check reads the live capture-analysis state.'
+    expected_output: Show the frame that carries the server's Certificate handshake message
+  - step: 3
+    task: read
+    command: '# task:read'
+    next_on: task_check
+    title: Record the alert code in the billing handshake, the expired handshake's stream,…
+    instruction: 'Alert descriptions are numbers: 40 handshake_failure, 45 certificate_expired, 70 protocol_version.
+      The validity dates are in the packet details. Press Check this task when you are done; the check reads the
+      live capture-analysis state.'
+    expected_output: Record the alert code in the billing handshake, the expired handshake's stream, and its notAfter
+      date (open the Certificate frame)
+  - step: 4
+    task: conclude
+    command: '# task:conclude'
+    next_on: task_check
+    title: Give the root cause for each of the three sites
+    instruction: Compare what the ClientHello offers (version, cipher suites) with who sent the alert and when.
+      Press Check this task when you are done; the check reads the live capture-analysis state.
+    expected_output: Give the root cause for each of the three sites
+limitations:
+- The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
+- Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
+  in the display filter reference), but only the fields this lab knows exist; the dissector is not Wireshark's.
+- TCP expert flags are produced by a simplified re-implementation of Wireshark's sequence analysis (no SACK, window
+  scaling, keep-alive or window-full detection) and timings are scripted.
+- Statistics (Conversations, I/O graph) are computed from the scripted capture; byte counts are scaled down from
+  real incidents.
+scenario_type: fix

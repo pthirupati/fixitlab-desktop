@@ -1,0 +1,895 @@
+title: 'RAG returns the wrong chunk: chunk size, overlap and tokenisation'
+slug: ml-rag-retrieval
+technology: ai-ml
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 2700
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: RAG returns the wrong chunk: chunk size, overlap and tokenisation. A team that ships ML and
+  LLM features has raised a ticket and the engineer on call (you) fixes it in the Python editor.
+
+
+  ENVIRONMENT: FixitLab Python editor, standard library only, no network and no paid API. Everything the lab needs
+  (a deterministic dataset generator, a stub model, a stub LLM) is written out in solution.py under the LAB WORLD
+  marker so you can read it; Check Solution grades your code against its own pristine copy, so editing that part
+  changes nothing.
+
+
+  SYMPTOM / STARTING STATE: The help-bot answers a refund question with the shipping policy, or quotes half of the
+  right sentence.
+
+
+  OBJECTIVE: Retrieval-augmented answers are only as good as the chunk that comes back. The index in solution.py
+  has three defects:
+
+
+  WORK TO DO: read the instructions in the editor, press Run to see the current behaviour, change the code or prompt
+  in the part above the LAB WORLD marker, and press Run again. Work from the output, one change at a time.
+
+
+  VERIFY: Check Solution runs every visible and hidden test against what your code or prompt actually produces.
+  Any correct solution passes; the grader checks outputs, not wording.
+
+
+  LIMITATIONS: The retriever is tf-idf cosine over words, not a neural embedding model; neural embeddings change
+  the numbers, not the chunking lesson. The corpus has four short documents and fifteen questions, so thresholds
+  are deliberately forgiving.
+
+  '
+objectives:
+- 'Reproduce the problem: press Run and read what the code or the prompt produces'
+- Change the part of solution.py above the LAB WORLD marker until the output is right
+- 'Pass Check Solution: hidden tests cover cases you have not seen'
+initial_state: The help-bot answers a refund question with the shipping policy, or quotes half of the right sentence.
+  solution.py is runnable; the tests fail until you fix it.
+hints:
+- order: 1
+  cost: 0
+  content: ORIENT — Run it, then read the three lines it prints. Is the answer sentence inside the chunk that is
+    retrieved, and does that chunk fit in the budget?
+- order: 2
+  cost: 10
+  content: 'APPROACH — Retrieval quality is decided before any similarity is computed: by what the tokens are, and
+    by where the document is cut. Check both against a sentence you know the answer to.'
+- order: 3
+  cost: 25
+  content: WHICH TOOL — Print chunk_words() on a 10-word string with size 4 and overlap 1. Count which words appear.
+    Then print tokenize('Refund?') and tokenize('refund') and compare.
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN — Window k starts at k * (size - overlap), not k * (size + overlap), and the final window
+    must be kept even if it is shorter. For constants: big chunks mix topics and bust the budget; tiny chunks cut
+    the answer in half unless they overlap.'
+- order: 5
+  cost: 60
+  content: 'NEAR-SOLUTION — chunk_words: start = 0; loop: append words[start:start+size]; stop when start+size >=
+    len(words); else start += size - overlap. tokenize: re.findall(r''[a-z0-9]+'', text.lower()) minus STOPWORDS.
+    Try sizes between 24 and 40 with overlaps of 6-12 using evaluate().'
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: "Retrieval-augmented answers are only as good as the chunk that comes back. The index in solution.py\
+    \ has three defects:\n  tokenize(): lower-case alphanumeric tokens, STOPWORDS removed ('Refund?' must match\
+    \ 'refund').\n  chunk_words(text, size, overlap): windows of `size` words advancing by size - overlap; the last\
+    \ window ends at the last word; no window entirely inside the previous one; '' -> []; ValueError for size <=\
+    \ 0, overlap < 0 or overlap >= size. (The starter steps by size + overlap and drops the tail, so words vanish\
+    \ from the index.)\n  CHUNK_WORDS / OVERLAP_WORDS: every chunk must fit the 40-word context budget, and the\
+    \ answer sentence must land inside the retrieved chunk. Use evaluate() in Run to experiment; the grader also\
+    \ asks questions you have not seen.\nCheck Solution runs all of it.\nClick Run to try it, then Check Solution\
+    \ to grade.\n"
+  files:
+  - path: solution.py
+    content: "\"\"\"RAG help-bot answers refund questions with the shipping policy. Fix the indexing.\n\nThe retriever\
+      \ (see the lab world below) embeds the question and every chunk as tf-idf vectors built from YOUR tokenize()\n\
+      and returns the closest chunk. Three things you own: tokenize(), chunk_words() and the two size constants.\n\
+      \"\"\"\n\nSTOPWORDS = set(\"a an the and or of to is are be it for on in at by with do does how what which\
+      \ can i my you your we our \"\n                \"if when that this after before from as\".split())\n\nCHUNK_WORDS\
+      \ = 400      # words per chunk\nOVERLAP_WORDS = 0      # words shared by consecutive chunks\n\n\ndef tokenize(text):\n\
+      \    \"\"\"Lower-case alphanumeric tokens with STOPWORDS removed, duplicates kept: 'How long is the Refund\
+      \ window?'\n    -> ['long', 'refund', 'window'].\"\"\"\n    return text.split()\n\n\ndef chunk_words(text,\
+      \ size, overlap):\n    \"\"\"Split `text` on whitespace into windows of `size` words that advance by (size\
+      \ - overlap) words.\n    The last window must end at the last word and no window may be entirely contained\
+      \ in the previous one.\n    '' -> []. ValueError if size <= 0, overlap < 0 or overlap >= size. Each chunk\
+      \ is the words re-joined with one space.\"\"\"\n    words = text.split()\n    step = size + overlap\n    return\
+      \ [\" \".join(words[i:i + size]) for i in range(0, len(words) - size + 1, step)]\n\n\n# ==========================================================================\n\
+      # LAB WORLD - deterministic stub (reference copy; the grader uses its own pristine copy)\n# ==========================================================================\n\
+      import math, re\n\nDOCS = {\n    \"returns\": \"Returns and refunds. You may return most items within 30 days\
+      \ of delivery for a full refund to the original payment method. Items must be unused and in their original\
+      \ packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the\
+      \ Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued\
+      \ within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within\
+      \ 48 hours with a photo and we will send a free replacement instead.\",\n    \"shipping\": \"Shipping and\
+      \ delivery. Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars\
+      \ ship free. Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States,\
+      \ Canada and the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day.\
+      \ Tracking numbers are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after\
+      \ 10 business days, contact support and we will open a trace with the carrier.\",\n    \"security\": \"Account\
+      \ security. Enable two factor authentication from Settings, then Security, to protect your account with a\
+      \ code from an authenticator app. Passwords must contain at least 12 characters. If you forget your password\
+      \ choose Reset password on the sign in page and a link valid for 30 minutes is emailed to you. After 5 failed\
+      \ sign in attempts the account is locked for 15 minutes. Support will never ask for your password or your\
+      \ authentication code. To close your account, email privacy and we delete personal data within 30 days.\"\
+      ,\n    \"billing\": \"Billing and plans. The Pro plan costs 12 dollars per month or 120 dollars per year.\
+      \ Annual plans can be cancelled within 14 days of purchase for a full refund. Invoices are emailed on the\
+      \ first day of each billing period and can also be downloaded from Settings, then Billing. Payments are accepted\
+      \ by credit card and PayPal; bank transfers are available for Enterprise plans only. If a card is declined\
+      \ we retry three times over seven days before the subscription is paused. Upgrading mid cycle charges only\
+      \ the prorated difference.\",\n}\n\n# (question, the exact phrase that must be INSIDE the retrieved chunk\
+      \ for the answer to be usable)\nQUESTIONS = [\n    (\"How long do I have to return an item for a refund?\"\
+      , \"within 30 days of delivery\"),\n    (\"How quickly are refunds issued after my parcel is received?\",\
+      \ \"within 5 business days after the warehouse receives the parcel\"),\n    (\"What should I do if my item\
+      \ arrives damaged?\", \"report it within 48 hours with a photo\"),\n    (\"Is shipping free?\", \"orders above\
+      \ 50 dollars ship free\"),\n    (\"Which countries do you ship to?\", \"the United States, Canada and the\
+      \ United Kingdom only\"),\n    (\"How long is the password reset link valid?\", \"a link valid for 30 minutes\"\
+      ),\n    (\"How do I enable two factor authentication?\", \"from Settings, then Security\"),\n    (\"Can I\
+      \ pay by bank transfer?\", \"bank transfers are available for Enterprise plans only\"),\n    (\"What happens\
+      \ when my card is declined?\", \"we retry three times over seven days\"),\n    (\"Can I cancel an annual plan\
+      \ for a refund?\", \"within 14 days of purchase for a full refund\"),\n]\n\nBUDGET_WORDS = 40      # the prompt\
+      \ template leaves room for at most this many words of retrieved context per chunk\nSTOP = set(\"a an the and\
+      \ or of to is are be it for on in at by with do does how what which can i my you your we our \"\n        \
+      \   \"if when that this after before from as\".split())\n\n\ndef retrieve(question, chunks, tokenize):\n \
+      \   \"\"\"tf-idf cosine similarity between the tokenised question and each tokenised chunk. Returns chunk\
+      \ indices, best first.\"\"\"\n    docs = [tokenize(c) for c in chunks]\n    n = len(docs)\n    df = {}\n \
+      \   for d in docs:\n        for t in set(d):\n            df[t] = df.get(t, 0) + 1\n    idf = lambda t: math.log((n\
+      \ + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts = {}\n        for t in tokens:\n\
+      \            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t) for t, c in counts.items()}\n\
+      \n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\n    scored\
+      \ = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x * x for x in dv.values()))\
+      \ or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\n    return [i\
+      \ for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n\
+      \    \"\"\"Index every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words).\"\
+      \"\"\n    chunks = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n\
+      \    if not chunks:\n        return 0, len(questions), 0          # an empty index answers nothing\n    hits\
+      \ = 0\n    for q, gold in questions:\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits\
+      \ += gold.lower() in \" \".join(top.split()).lower()\n    return hits, len(questions), max(len(c.split())\
+      \ for c in chunks)\n\n\nif __name__ == \"__main__\":\n    hits, n, biggest = evaluate(chunk_words, CHUNK_WORDS,\
+      \ OVERLAP_WORDS, tokenize)\n    print(\"chunk=%d overlap=%d  answer-in-top-chunk: %d/%d   largest chunk: %d\
+      \ words (budget %d)\"\n          % (CHUNK_WORDS, OVERLAP_WORDS, hits, n, biggest, BUDGET_WORDS))\n    if biggest\
+      \ == 0:\n        print(\"  your chunker produced no chunks at all for these settings\")\n    for size, overlap\
+      \ in ((12, 0), (30, 10), (60, 15)):\n        try:\n            print(\"  try size=%d overlap=%d ->\" % (size,\
+      \ overlap), evaluate(chunk_words, size, overlap, tokenize))\n        except Exception as exc:\n          \
+      \  print(\"  try size=%d overlap=%d -> error: %s\" % (size, overlap, exc))\n"
+    readonly: false
+  visible_tests:
+  - name: tokenize lower-cases, strips punctuation and drops stop words
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within
+      30 days of delivery for a full refund to the original payment method. Items must be unused and in their original
+      packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the
+      Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued
+      within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within
+      48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery.
+      Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free.
+      Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and
+      the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers
+      are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days,
+      contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two
+      factor authentication from Settings, then Security, to protect your account with a code from an authenticator
+      app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the
+      sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account
+      is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your
+      account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The
+      Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days
+      of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be
+      downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are
+      available for Enterprise plans only. If a card is declined we retry three times over seven days before the
+      subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the
+      exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How
+      long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds
+      issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What
+      should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?",
+      "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada
+      and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How
+      do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?",
+      "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?",
+      "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days
+      of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most
+      this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at
+      by with do does how what which can i my you your we our "\n           "if when that this after before from
+      as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised
+      question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in
+      chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] =
+      df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts
+      = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t)
+      for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values()))
+      or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x
+      * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn *
+      dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index
+      every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks
+      = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return
+      0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top
+      = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return
+      hits, len(questions), max(len(c.split()) for c in chunks)\n'', W.__dict__)
+
+      assert tokenize("How long is the Refund window?") == ["long", "refund", "window"], tokenize("How long is the
+      Refund window?")
+
+      '
+  - name: chunk_words windows overlap by exactly `overlap` words
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within
+      30 days of delivery for a full refund to the original payment method. Items must be unused and in their original
+      packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the
+      Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued
+      within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within
+      48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery.
+      Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free.
+      Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and
+      the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers
+      are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days,
+      contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two
+      factor authentication from Settings, then Security, to protect your account with a code from an authenticator
+      app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the
+      sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account
+      is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your
+      account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The
+      Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days
+      of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be
+      downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are
+      available for Enterprise plans only. If a card is declined we retry three times over seven days before the
+      subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the
+      exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How
+      long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds
+      issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What
+      should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?",
+      "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada
+      and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How
+      do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?",
+      "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?",
+      "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days
+      of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most
+      this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at
+      by with do does how what which can i my you your we our "\n           "if when that this after before from
+      as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised
+      question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in
+      chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] =
+      df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts
+      = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t)
+      for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values()))
+      or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x
+      * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn *
+      dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index
+      every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks
+      = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return
+      0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top
+      = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return
+      hits, len(questions), max(len(c.split()) for c in chunks)\n'', W.__dict__)
+
+      words = ["w%d" % i for i in range(10)]
+
+      chunks = chunk_words(" ".join(words), 4, 1)
+
+      assert chunks == ["w0 w1 w2 w3", "w3 w4 w5 w6", "w6 w7 w8 w9"], chunks
+
+      '
+  hidden_tests:
+  - name: chunk_words keeps every word, including the tail
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('import math, re\\n\\nDOCS = {\\n    \"returns\"\
+      : \"Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original\
+      \ payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot\
+      \ be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping\
+      \ label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives\
+      \ the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement\
+      \ instead.\",\\n    \"shipping\": \"Shipping and delivery. Standard shipping takes 3 to 5 business days and\
+      \ costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days\
+      \ for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before\
+      \ 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by\
+      \ the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace\
+      \ with the carrier.\",\\n    \"security\": \"Account security. Enable two factor authentication from Settings,\
+      \ then Security, to protect your account with a code from an authenticator app. Passwords must contain at\
+      \ least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid\
+      \ for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes.\
+      \ Support will never ask for your password or your authentication code. To close your account, email privacy\
+      \ and we delete personal data within 30 days.\",\\n    \"billing\": \"Billing and plans. The Pro plan costs\
+      \ 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for\
+      \ a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from\
+      \ Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for\
+      \ Enterprise plans only. If a card is declined we retry three times over seven days before the subscription\
+      \ is paused. Upgrading mid cycle charges only the prorated difference.\",\\n}\\n\\n# (question, the exact\
+      \ phrase that must be INSIDE the retrieved chunk for the answer to be usable)\\nQUESTIONS = [\\n    (\"How\
+      \ long do I have to return an item for a refund?\", \"within 30 days of delivery\"),\\n    (\"How quickly\
+      \ are refunds issued after my parcel is received?\", \"within 5 business days after the warehouse receives\
+      \ the parcel\"),\\n    (\"What should I do if my item arrives damaged?\", \"report it within 48 hours with\
+      \ a photo\"),\\n    (\"Is shipping free?\", \"orders above 50 dollars ship free\"),\\n    (\"Which countries\
+      \ do you ship to?\", \"the United States, Canada and the United Kingdom only\"),\\n    (\"How long is the\
+      \ password reset link valid?\", \"a link valid for 30 minutes\"),\\n    (\"How do I enable two factor authentication?\"\
+      , \"from Settings, then Security\"),\\n    (\"Can I pay by bank transfer?\", \"bank transfers are available\
+      \ for Enterprise plans only\"),\\n    (\"What happens when my card is declined?\", \"we retry three times\
+      \ over seven days\"),\\n    (\"Can I cancel an annual plan for a refund?\", \"within 14 days of purchase for\
+      \ a full refund\"),\\n]\\n\\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many\
+      \ words of retrieved context per chunk\\nSTOP = set(\"a an the and or of to is are be it for on in at by with\
+      \ do does how what which can i my you your we our \"\\n           \"if when that this after before from as\"\
+      .split())\\n\\n\\ndef retrieve(question, chunks, tokenize):\\n    \"\"\"tf-idf cosine similarity between the\
+      \ tokenised question and each tokenised chunk. Returns chunk indices, best first.\"\"\"\\n    docs = [tokenize(c)\
+      \ for c in chunks]\\n    n = len(docs)\\n    df = {}\\n    for d in docs:\\n        for t in set(d):\\n  \
+      \          df[t] = df.get(t, 0) + 1\\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\\n\\\
+      n    def vec(tokens):\\n        counts = {}\\n        for t in tokens:\\n            counts[t] = counts.get(t,\
+      \ 0) + 1\\n        return {t: c * idf(t) for t, c in counts.items()}\\n\\n    qv = vec(tokenize(question))\\\
+      n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\\n    scored = []\\n    for i, d in enumerate(docs):\\\
+      n        dv = vec(d)\\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\\n        scored.append((-sum(qv[t]\
+      \ * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\\n    return [i for _, i in sorted(scored)]\\n\\n\\ndef evaluate(chunk_fn,\
+      \ size, overlap, tokenize, questions=QUESTIONS):\\n    \"\"\"Index every document with YOUR chunker, then\
+      \ ask each question. Returns (hits, n_questions, largest_chunk_in_words).\"\"\"\\n    chunks = []\\n    for\
+      \ text in DOCS.values():\\n        chunks.extend(chunk_fn(text, size, overlap))\\n    if not chunks:\\n  \
+      \      return 0, len(questions), 0          # an empty index answers nothing\\n    hits = 0\\n    for q, gold\
+      \ in questions:\\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\\n        hits += gold.lower() in\
+      \ \" \".join(top.split()).lower()\\n    return hits, len(questions), max(len(c.split()) for c in chunks)\\\
+      nHELD_OUT = [\\n    (\"How long does standard shipping take?\", \"takes 3 to 5 business days\"),\\n    (\"\
+      What is the lockout period after failed sign in attempts?\", \"locked for 15 minutes\"),\\n    (\"How much\
+      \ does the Pro plan cost per year?\", \"120 dollars per year\"),\\n    (\"Can I return a gift card?\", \"\
+      gift cards cannot be returned once redeemed\"),\\n    (\"When do orders leave the warehouse the same day?\"\
+      , \"before 2 pm Eastern\"),\\n]\\n', W.__dict__)\ntext = \" \".join(\"t%d\" % i for i in range(23))\nfor size,\
+      \ overlap in ((5, 0), (5, 2), (7, 3), (30, 5)):\n    chunks = chunk_words(text, size, overlap)\n    seen =\
+      \ set(\" \".join(chunks).split())\n    assert seen == set(text.split()), (size, overlap, sorted(set(text.split())\
+      \ - seen))\n    assert chunks[-1].split()[-1] == \"t22\", (size, overlap, chunks[-1])\n"
+  - name: no empty chunk, none larger than size, no redundant tail window
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('import math, re\\n\\nDOCS = {\\n    \"returns\"\
+      : \"Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original\
+      \ payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot\
+      \ be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping\
+      \ label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives\
+      \ the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement\
+      \ instead.\",\\n    \"shipping\": \"Shipping and delivery. Standard shipping takes 3 to 5 business days and\
+      \ costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days\
+      \ for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before\
+      \ 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by\
+      \ the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace\
+      \ with the carrier.\",\\n    \"security\": \"Account security. Enable two factor authentication from Settings,\
+      \ then Security, to protect your account with a code from an authenticator app. Passwords must contain at\
+      \ least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid\
+      \ for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes.\
+      \ Support will never ask for your password or your authentication code. To close your account, email privacy\
+      \ and we delete personal data within 30 days.\",\\n    \"billing\": \"Billing and plans. The Pro plan costs\
+      \ 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for\
+      \ a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from\
+      \ Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for\
+      \ Enterprise plans only. If a card is declined we retry three times over seven days before the subscription\
+      \ is paused. Upgrading mid cycle charges only the prorated difference.\",\\n}\\n\\n# (question, the exact\
+      \ phrase that must be INSIDE the retrieved chunk for the answer to be usable)\\nQUESTIONS = [\\n    (\"How\
+      \ long do I have to return an item for a refund?\", \"within 30 days of delivery\"),\\n    (\"How quickly\
+      \ are refunds issued after my parcel is received?\", \"within 5 business days after the warehouse receives\
+      \ the parcel\"),\\n    (\"What should I do if my item arrives damaged?\", \"report it within 48 hours with\
+      \ a photo\"),\\n    (\"Is shipping free?\", \"orders above 50 dollars ship free\"),\\n    (\"Which countries\
+      \ do you ship to?\", \"the United States, Canada and the United Kingdom only\"),\\n    (\"How long is the\
+      \ password reset link valid?\", \"a link valid for 30 minutes\"),\\n    (\"How do I enable two factor authentication?\"\
+      , \"from Settings, then Security\"),\\n    (\"Can I pay by bank transfer?\", \"bank transfers are available\
+      \ for Enterprise plans only\"),\\n    (\"What happens when my card is declined?\", \"we retry three times\
+      \ over seven days\"),\\n    (\"Can I cancel an annual plan for a refund?\", \"within 14 days of purchase for\
+      \ a full refund\"),\\n]\\n\\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many\
+      \ words of retrieved context per chunk\\nSTOP = set(\"a an the and or of to is are be it for on in at by with\
+      \ do does how what which can i my you your we our \"\\n           \"if when that this after before from as\"\
+      .split())\\n\\n\\ndef retrieve(question, chunks, tokenize):\\n    \"\"\"tf-idf cosine similarity between the\
+      \ tokenised question and each tokenised chunk. Returns chunk indices, best first.\"\"\"\\n    docs = [tokenize(c)\
+      \ for c in chunks]\\n    n = len(docs)\\n    df = {}\\n    for d in docs:\\n        for t in set(d):\\n  \
+      \          df[t] = df.get(t, 0) + 1\\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\\n\\\
+      n    def vec(tokens):\\n        counts = {}\\n        for t in tokens:\\n            counts[t] = counts.get(t,\
+      \ 0) + 1\\n        return {t: c * idf(t) for t, c in counts.items()}\\n\\n    qv = vec(tokenize(question))\\\
+      n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\\n    scored = []\\n    for i, d in enumerate(docs):\\\
+      n        dv = vec(d)\\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\\n        scored.append((-sum(qv[t]\
+      \ * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\\n    return [i for _, i in sorted(scored)]\\n\\n\\ndef evaluate(chunk_fn,\
+      \ size, overlap, tokenize, questions=QUESTIONS):\\n    \"\"\"Index every document with YOUR chunker, then\
+      \ ask each question. Returns (hits, n_questions, largest_chunk_in_words).\"\"\"\\n    chunks = []\\n    for\
+      \ text in DOCS.values():\\n        chunks.extend(chunk_fn(text, size, overlap))\\n    if not chunks:\\n  \
+      \      return 0, len(questions), 0          # an empty index answers nothing\\n    hits = 0\\n    for q, gold\
+      \ in questions:\\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\\n        hits += gold.lower() in\
+      \ \" \".join(top.split()).lower()\\n    return hits, len(questions), max(len(c.split()) for c in chunks)\\\
+      nHELD_OUT = [\\n    (\"How long does standard shipping take?\", \"takes 3 to 5 business days\"),\\n    (\"\
+      What is the lockout period after failed sign in attempts?\", \"locked for 15 minutes\"),\\n    (\"How much\
+      \ does the Pro plan cost per year?\", \"120 dollars per year\"),\\n    (\"Can I return a gift card?\", \"\
+      gift cards cannot be returned once redeemed\"),\\n    (\"When do orders leave the warehouse the same day?\"\
+      , \"before 2 pm Eastern\"),\\n]\\n', W.__dict__)\ntext = \" \".join(\"t%d\" % i for i in range(20))\nchunks\
+      \ = chunk_words(text, 8, 4)\nassert chunks == [\"t0 t1 t2 t3 t4 t5 t6 t7\", \"t4 t5 t6 t7 t8 t9 t10 t11\"\
+      , \"t8 t9 t10 t11 t12 t13 t14 t15\",\n                  \"t12 t13 t14 t15 t16 t17 t18 t19\"], chunks\nassert\
+      \ all(c and len(c.split()) <= 8 for c in chunks)\nassert chunk_words(\"one two three\", 10, 2) == [\"one two\
+      \ three\"]\nassert chunk_words(\"\", 5, 1) == [] and chunk_words(\"   \", 5, 1) == []\n"
+  - name: chunk_words rejects impossible settings
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('import math, re\\n\\nDOCS = {\\n    \"returns\"\
+      : \"Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original\
+      \ payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot\
+      \ be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping\
+      \ label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives\
+      \ the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement\
+      \ instead.\",\\n    \"shipping\": \"Shipping and delivery. Standard shipping takes 3 to 5 business days and\
+      \ costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days\
+      \ for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before\
+      \ 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by\
+      \ the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace\
+      \ with the carrier.\",\\n    \"security\": \"Account security. Enable two factor authentication from Settings,\
+      \ then Security, to protect your account with a code from an authenticator app. Passwords must contain at\
+      \ least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid\
+      \ for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes.\
+      \ Support will never ask for your password or your authentication code. To close your account, email privacy\
+      \ and we delete personal data within 30 days.\",\\n    \"billing\": \"Billing and plans. The Pro plan costs\
+      \ 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for\
+      \ a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from\
+      \ Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for\
+      \ Enterprise plans only. If a card is declined we retry three times over seven days before the subscription\
+      \ is paused. Upgrading mid cycle charges only the prorated difference.\",\\n}\\n\\n# (question, the exact\
+      \ phrase that must be INSIDE the retrieved chunk for the answer to be usable)\\nQUESTIONS = [\\n    (\"How\
+      \ long do I have to return an item for a refund?\", \"within 30 days of delivery\"),\\n    (\"How quickly\
+      \ are refunds issued after my parcel is received?\", \"within 5 business days after the warehouse receives\
+      \ the parcel\"),\\n    (\"What should I do if my item arrives damaged?\", \"report it within 48 hours with\
+      \ a photo\"),\\n    (\"Is shipping free?\", \"orders above 50 dollars ship free\"),\\n    (\"Which countries\
+      \ do you ship to?\", \"the United States, Canada and the United Kingdom only\"),\\n    (\"How long is the\
+      \ password reset link valid?\", \"a link valid for 30 minutes\"),\\n    (\"How do I enable two factor authentication?\"\
+      , \"from Settings, then Security\"),\\n    (\"Can I pay by bank transfer?\", \"bank transfers are available\
+      \ for Enterprise plans only\"),\\n    (\"What happens when my card is declined?\", \"we retry three times\
+      \ over seven days\"),\\n    (\"Can I cancel an annual plan for a refund?\", \"within 14 days of purchase for\
+      \ a full refund\"),\\n]\\n\\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many\
+      \ words of retrieved context per chunk\\nSTOP = set(\"a an the and or of to is are be it for on in at by with\
+      \ do does how what which can i my you your we our \"\\n           \"if when that this after before from as\"\
+      .split())\\n\\n\\ndef retrieve(question, chunks, tokenize):\\n    \"\"\"tf-idf cosine similarity between the\
+      \ tokenised question and each tokenised chunk. Returns chunk indices, best first.\"\"\"\\n    docs = [tokenize(c)\
+      \ for c in chunks]\\n    n = len(docs)\\n    df = {}\\n    for d in docs:\\n        for t in set(d):\\n  \
+      \          df[t] = df.get(t, 0) + 1\\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\\n\\\
+      n    def vec(tokens):\\n        counts = {}\\n        for t in tokens:\\n            counts[t] = counts.get(t,\
+      \ 0) + 1\\n        return {t: c * idf(t) for t, c in counts.items()}\\n\\n    qv = vec(tokenize(question))\\\
+      n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\\n    scored = []\\n    for i, d in enumerate(docs):\\\
+      n        dv = vec(d)\\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\\n        scored.append((-sum(qv[t]\
+      \ * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\\n    return [i for _, i in sorted(scored)]\\n\\n\\ndef evaluate(chunk_fn,\
+      \ size, overlap, tokenize, questions=QUESTIONS):\\n    \"\"\"Index every document with YOUR chunker, then\
+      \ ask each question. Returns (hits, n_questions, largest_chunk_in_words).\"\"\"\\n    chunks = []\\n    for\
+      \ text in DOCS.values():\\n        chunks.extend(chunk_fn(text, size, overlap))\\n    if not chunks:\\n  \
+      \      return 0, len(questions), 0          # an empty index answers nothing\\n    hits = 0\\n    for q, gold\
+      \ in questions:\\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\\n        hits += gold.lower() in\
+      \ \" \".join(top.split()).lower()\\n    return hits, len(questions), max(len(c.split()) for c in chunks)\\\
+      nHELD_OUT = [\\n    (\"How long does standard shipping take?\", \"takes 3 to 5 business days\"),\\n    (\"\
+      What is the lockout period after failed sign in attempts?\", \"locked for 15 minutes\"),\\n    (\"How much\
+      \ does the Pro plan cost per year?\", \"120 dollars per year\"),\\n    (\"Can I return a gift card?\", \"\
+      gift cards cannot be returned once redeemed\"),\\n    (\"When do orders leave the warehouse the same day?\"\
+      , \"before 2 pm Eastern\"),\\n]\\n', W.__dict__)\nfor args in ((\"a b c\", 0, 0), (\"a b c\", 3, 3), (\"a\
+      \ b c\", 3, 5), (\"a b c\", 3, -1)):\n    try:\n        chunk_words(*args)\n    except ValueError:\n     \
+      \   continue\n    raise AssertionError(\"expected ValueError for %r\" % (args,))\n"
+  - name: tokenize is case- and punctuation-insensitive and keeps duplicates
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('import math, re\\n\\nDOCS = {\\n    \"returns\"\
+      : \"Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original\
+      \ payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot\
+      \ be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping\
+      \ label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives\
+      \ the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement\
+      \ instead.\",\\n    \"shipping\": \"Shipping and delivery. Standard shipping takes 3 to 5 business days and\
+      \ costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days\
+      \ for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before\
+      \ 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by\
+      \ the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace\
+      \ with the carrier.\",\\n    \"security\": \"Account security. Enable two factor authentication from Settings,\
+      \ then Security, to protect your account with a code from an authenticator app. Passwords must contain at\
+      \ least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid\
+      \ for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes.\
+      \ Support will never ask for your password or your authentication code. To close your account, email privacy\
+      \ and we delete personal data within 30 days.\",\\n    \"billing\": \"Billing and plans. The Pro plan costs\
+      \ 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for\
+      \ a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from\
+      \ Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for\
+      \ Enterprise plans only. If a card is declined we retry three times over seven days before the subscription\
+      \ is paused. Upgrading mid cycle charges only the prorated difference.\",\\n}\\n\\n# (question, the exact\
+      \ phrase that must be INSIDE the retrieved chunk for the answer to be usable)\\nQUESTIONS = [\\n    (\"How\
+      \ long do I have to return an item for a refund?\", \"within 30 days of delivery\"),\\n    (\"How quickly\
+      \ are refunds issued after my parcel is received?\", \"within 5 business days after the warehouse receives\
+      \ the parcel\"),\\n    (\"What should I do if my item arrives damaged?\", \"report it within 48 hours with\
+      \ a photo\"),\\n    (\"Is shipping free?\", \"orders above 50 dollars ship free\"),\\n    (\"Which countries\
+      \ do you ship to?\", \"the United States, Canada and the United Kingdom only\"),\\n    (\"How long is the\
+      \ password reset link valid?\", \"a link valid for 30 minutes\"),\\n    (\"How do I enable two factor authentication?\"\
+      , \"from Settings, then Security\"),\\n    (\"Can I pay by bank transfer?\", \"bank transfers are available\
+      \ for Enterprise plans only\"),\\n    (\"What happens when my card is declined?\", \"we retry three times\
+      \ over seven days\"),\\n    (\"Can I cancel an annual plan for a refund?\", \"within 14 days of purchase for\
+      \ a full refund\"),\\n]\\n\\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many\
+      \ words of retrieved context per chunk\\nSTOP = set(\"a an the and or of to is are be it for on in at by with\
+      \ do does how what which can i my you your we our \"\\n           \"if when that this after before from as\"\
+      .split())\\n\\n\\ndef retrieve(question, chunks, tokenize):\\n    \"\"\"tf-idf cosine similarity between the\
+      \ tokenised question and each tokenised chunk. Returns chunk indices, best first.\"\"\"\\n    docs = [tokenize(c)\
+      \ for c in chunks]\\n    n = len(docs)\\n    df = {}\\n    for d in docs:\\n        for t in set(d):\\n  \
+      \          df[t] = df.get(t, 0) + 1\\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\\n\\\
+      n    def vec(tokens):\\n        counts = {}\\n        for t in tokens:\\n            counts[t] = counts.get(t,\
+      \ 0) + 1\\n        return {t: c * idf(t) for t, c in counts.items()}\\n\\n    qv = vec(tokenize(question))\\\
+      n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\\n    scored = []\\n    for i, d in enumerate(docs):\\\
+      n        dv = vec(d)\\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\\n        scored.append((-sum(qv[t]\
+      \ * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\\n    return [i for _, i in sorted(scored)]\\n\\n\\ndef evaluate(chunk_fn,\
+      \ size, overlap, tokenize, questions=QUESTIONS):\\n    \"\"\"Index every document with YOUR chunker, then\
+      \ ask each question. Returns (hits, n_questions, largest_chunk_in_words).\"\"\"\\n    chunks = []\\n    for\
+      \ text in DOCS.values():\\n        chunks.extend(chunk_fn(text, size, overlap))\\n    if not chunks:\\n  \
+      \      return 0, len(questions), 0          # an empty index answers nothing\\n    hits = 0\\n    for q, gold\
+      \ in questions:\\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\\n        hits += gold.lower() in\
+      \ \" \".join(top.split()).lower()\\n    return hits, len(questions), max(len(c.split()) for c in chunks)\\\
+      nHELD_OUT = [\\n    (\"How long does standard shipping take?\", \"takes 3 to 5 business days\"),\\n    (\"\
+      What is the lockout period after failed sign in attempts?\", \"locked for 15 minutes\"),\\n    (\"How much\
+      \ does the Pro plan cost per year?\", \"120 dollars per year\"),\\n    (\"Can I return a gift card?\", \"\
+      gift cards cannot be returned once redeemed\"),\\n    (\"When do orders leave the warehouse the same day?\"\
+      , \"before 2 pm Eastern\"),\\n]\\n', W.__dict__)\nassert tokenize(\"Refunds, REFUNDS; refunds!\") == [\"refunds\"\
+      , \"refunds\", \"refunds\"]\nassert tokenize(\"Reset-password link (30 minutes)\") == [\"reset\", \"password\"\
+      , \"link\", \"30\", \"minutes\"]\nassert tokenize(\"\") == [] and tokenize(\"the and of\") == []\nfor t in\
+      \ (\"What IS the 2 pm cutoff?\", \"Can I pay by bank transfer?\"):\n    assert tokenize(t) == [w for w in\
+      \ __import__(\"re\").findall(r\"[a-z0-9]+\", t.lower()) if w not in W.STOP]\n"
+  - name: the chosen sizes are legal and respect the prompt budget
+    code: "import types as _types\nW = _types.SimpleNamespace()\nexec('import math, re\\n\\nDOCS = {\\n    \"returns\"\
+      : \"Returns and refunds. You may return most items within 30 days of delivery for a full refund to the original\
+      \ payment method. Items must be unused and in their original packaging. Digital downloads and gift cards cannot\
+      \ be returned once redeemed. To start a return, open the Orders page and choose Return item; a prepaid shipping\
+      \ label is emailed within one hour. Refunds are issued within 5 business days after the warehouse receives\
+      \ the parcel. If an item arrives damaged, report it within 48 hours with a photo and we will send a free replacement\
+      \ instead.\",\\n    \"shipping\": \"Shipping and delivery. Standard shipping takes 3 to 5 business days and\
+      \ costs 4.99 dollars, and orders above 50 dollars ship free. Express shipping arrives in 1 to 2 business days\
+      \ for 14.99 dollars. We ship to the United States, Canada and the United Kingdom only. Orders placed before\
+      \ 2 pm Eastern leave the warehouse the same day. Tracking numbers are emailed once the parcel is scanned by\
+      \ the carrier. If a parcel has not arrived after 10 business days, contact support and we will open a trace\
+      \ with the carrier.\",\\n    \"security\": \"Account security. Enable two factor authentication from Settings,\
+      \ then Security, to protect your account with a code from an authenticator app. Passwords must contain at\
+      \ least 12 characters. If you forget your password choose Reset password on the sign in page and a link valid\
+      \ for 30 minutes is emailed to you. After 5 failed sign in attempts the account is locked for 15 minutes.\
+      \ Support will never ask for your password or your authentication code. To close your account, email privacy\
+      \ and we delete personal data within 30 days.\",\\n    \"billing\": \"Billing and plans. The Pro plan costs\
+      \ 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days of purchase for\
+      \ a full refund. Invoices are emailed on the first day of each billing period and can also be downloaded from\
+      \ Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are available for\
+      \ Enterprise plans only. If a card is declined we retry three times over seven days before the subscription\
+      \ is paused. Upgrading mid cycle charges only the prorated difference.\",\\n}\\n\\n# (question, the exact\
+      \ phrase that must be INSIDE the retrieved chunk for the answer to be usable)\\nQUESTIONS = [\\n    (\"How\
+      \ long do I have to return an item for a refund?\", \"within 30 days of delivery\"),\\n    (\"How quickly\
+      \ are refunds issued after my parcel is received?\", \"within 5 business days after the warehouse receives\
+      \ the parcel\"),\\n    (\"What should I do if my item arrives damaged?\", \"report it within 48 hours with\
+      \ a photo\"),\\n    (\"Is shipping free?\", \"orders above 50 dollars ship free\"),\\n    (\"Which countries\
+      \ do you ship to?\", \"the United States, Canada and the United Kingdom only\"),\\n    (\"How long is the\
+      \ password reset link valid?\", \"a link valid for 30 minutes\"),\\n    (\"How do I enable two factor authentication?\"\
+      , \"from Settings, then Security\"),\\n    (\"Can I pay by bank transfer?\", \"bank transfers are available\
+      \ for Enterprise plans only\"),\\n    (\"What happens when my card is declined?\", \"we retry three times\
+      \ over seven days\"),\\n    (\"Can I cancel an annual plan for a refund?\", \"within 14 days of purchase for\
+      \ a full refund\"),\\n]\\n\\nBUDGET_WORDS = 40      # the prompt template leaves room for at most this many\
+      \ words of retrieved context per chunk\\nSTOP = set(\"a an the and or of to is are be it for on in at by with\
+      \ do does how what which can i my you your we our \"\\n           \"if when that this after before from as\"\
+      .split())\\n\\n\\ndef retrieve(question, chunks, tokenize):\\n    \"\"\"tf-idf cosine similarity between the\
+      \ tokenised question and each tokenised chunk. Returns chunk indices, best first.\"\"\"\\n    docs = [tokenize(c)\
+      \ for c in chunks]\\n    n = len(docs)\\n    df = {}\\n    for d in docs:\\n        for t in set(d):\\n  \
+      \          df[t] = df.get(t, 0) + 1\\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\\n\\\
+      n    def vec(tokens):\\n        counts = {}\\n        for t in tokens:\\n            counts[t] = counts.get(t,\
+      \ 0) + 1\\n        return {t: c * idf(t) for t, c in counts.items()}\\n\\n    qv = vec(tokenize(question))\\\
+      n    qn = math.sqrt(sum(x * x for x in qv.values())) or 1.0\\n    scored = []\\n    for i, d in enumerate(docs):\\\
+      n        dv = vec(d)\\n        dn = math.sqrt(sum(x * x for x in dv.values())) or 1.0\\n        scored.append((-sum(qv[t]\
+      \ * dv.get(t, 0.0) for t in qv) / (qn * dn), i))\\n    return [i for _, i in sorted(scored)]\\n\\n\\ndef evaluate(chunk_fn,\
+      \ size, overlap, tokenize, questions=QUESTIONS):\\n    \"\"\"Index every document with YOUR chunker, then\
+      \ ask each question. Returns (hits, n_questions, largest_chunk_in_words).\"\"\"\\n    chunks = []\\n    for\
+      \ text in DOCS.values():\\n        chunks.extend(chunk_fn(text, size, overlap))\\n    if not chunks:\\n  \
+      \      return 0, len(questions), 0          # an empty index answers nothing\\n    hits = 0\\n    for q, gold\
+      \ in questions:\\n        top = chunks[retrieve(q, chunks, tokenize)[0]]\\n        hits += gold.lower() in\
+      \ \" \".join(top.split()).lower()\\n    return hits, len(questions), max(len(c.split()) for c in chunks)\\\
+      nHELD_OUT = [\\n    (\"How long does standard shipping take?\", \"takes 3 to 5 business days\"),\\n    (\"\
+      What is the lockout period after failed sign in attempts?\", \"locked for 15 minutes\"),\\n    (\"How much\
+      \ does the Pro plan cost per year?\", \"120 dollars per year\"),\\n    (\"Can I return a gift card?\", \"\
+      gift cards cannot be returned once redeemed\"),\\n    (\"When do orders leave the warehouse the same day?\"\
+      , \"before 2 pm Eastern\"),\\n]\\n', W.__dict__)\nassert 0 < OVERLAP_WORDS < CHUNK_WORDS, (CHUNK_WORDS, OVERLAP_WORDS)\n\
+      biggest = 0\nfor text in W.DOCS.values():\n    biggest = max([biggest] + [len(c.split()) for c in chunk_words(text,\
+      \ CHUNK_WORDS, OVERLAP_WORDS)])\nassert biggest <= W.BUDGET_WORDS, \"largest chunk is %d words; the budget\
+      \ is %d\" % (biggest, W.BUDGET_WORDS)\n"
+  - name: the answer lands in the top chunk for the questions you can see
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within
+      30 days of delivery for a full refund to the original payment method. Items must be unused and in their original
+      packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the
+      Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued
+      within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within
+      48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery.
+      Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free.
+      Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and
+      the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers
+      are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days,
+      contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two
+      factor authentication from Settings, then Security, to protect your account with a code from an authenticator
+      app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the
+      sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account
+      is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your
+      account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The
+      Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days
+      of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be
+      downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are
+      available for Enterprise plans only. If a card is declined we retry three times over seven days before the
+      subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the
+      exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How
+      long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds
+      issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What
+      should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?",
+      "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada
+      and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How
+      do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?",
+      "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?",
+      "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days
+      of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most
+      this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at
+      by with do does how what which can i my you your we our "\n           "if when that this after before from
+      as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised
+      question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in
+      chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] =
+      df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts
+      = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t)
+      for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values()))
+      or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x
+      * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn *
+      dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index
+      every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks
+      = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return
+      0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top
+      = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return
+      hits, len(questions), max(len(c.split()) for c in chunks)\nHELD_OUT = [\n    ("How long does standard shipping
+      take?", "takes 3 to 5 business days"),\n    ("What is the lockout period after failed sign in attempts?",
+      "locked for 15 minutes"),\n    ("How much does the Pro plan cost per year?", "120 dollars per year"),\n    ("Can
+      I return a gift card?", "gift cards cannot be returned once redeemed"),\n    ("When do orders leave the warehouse
+      the same day?", "before 2 pm Eastern"),\n]\n'', W.__dict__)
+
+      hits, n, biggest = W.evaluate(chunk_words, CHUNK_WORDS, OVERLAP_WORDS, tokenize)
+
+      assert hits >= 8, "only %d/%d answers were retrieved intact" % (hits, n)
+
+      '
+  - name: and for questions you cannot see
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within
+      30 days of delivery for a full refund to the original payment method. Items must be unused and in their original
+      packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the
+      Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued
+      within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within
+      48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery.
+      Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free.
+      Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and
+      the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers
+      are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days,
+      contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two
+      factor authentication from Settings, then Security, to protect your account with a code from an authenticator
+      app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the
+      sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account
+      is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your
+      account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The
+      Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days
+      of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be
+      downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are
+      available for Enterprise plans only. If a card is declined we retry three times over seven days before the
+      subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the
+      exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How
+      long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds
+      issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What
+      should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?",
+      "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada
+      and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How
+      do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?",
+      "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?",
+      "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days
+      of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most
+      this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at
+      by with do does how what which can i my you your we our "\n           "if when that this after before from
+      as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised
+      question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in
+      chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] =
+      df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts
+      = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t)
+      for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values()))
+      or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x
+      * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn *
+      dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index
+      every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks
+      = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return
+      0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top
+      = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return
+      hits, len(questions), max(len(c.split()) for c in chunks)\nHELD_OUT = [\n    ("How long does standard shipping
+      take?", "takes 3 to 5 business days"),\n    ("What is the lockout period after failed sign in attempts?",
+      "locked for 15 minutes"),\n    ("How much does the Pro plan cost per year?", "120 dollars per year"),\n    ("Can
+      I return a gift card?", "gift cards cannot be returned once redeemed"),\n    ("When do orders leave the warehouse
+      the same day?", "before 2 pm Eastern"),\n]\n'', W.__dict__)
+
+      hits, n, biggest = W.evaluate(chunk_words, CHUNK_WORDS, OVERLAP_WORDS, tokenize, W.HELD_OUT)
+
+      assert hits >= 4, "only %d/%d held-out answers were retrieved intact" % (hits, n)
+
+      '
+  - name: combined retrieval quality and budget hold together
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within
+      30 days of delivery for a full refund to the original payment method. Items must be unused and in their original
+      packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the
+      Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued
+      within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within
+      48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery.
+      Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free.
+      Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and
+      the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers
+      are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days,
+      contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two
+      factor authentication from Settings, then Security, to protect your account with a code from an authenticator
+      app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the
+      sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account
+      is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your
+      account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The
+      Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days
+      of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be
+      downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are
+      available for Enterprise plans only. If a card is declined we retry three times over seven days before the
+      subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the
+      exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How
+      long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds
+      issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What
+      should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?",
+      "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada
+      and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How
+      do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?",
+      "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?",
+      "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days
+      of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most
+      this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at
+      by with do does how what which can i my you your we our "\n           "if when that this after before from
+      as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised
+      question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in
+      chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] =
+      df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts
+      = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t)
+      for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values()))
+      or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x
+      * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn *
+      dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index
+      every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks
+      = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return
+      0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top
+      = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return
+      hits, len(questions), max(len(c.split()) for c in chunks)\nHELD_OUT = [\n    ("How long does standard shipping
+      take?", "takes 3 to 5 business days"),\n    ("What is the lockout period after failed sign in attempts?",
+      "locked for 15 minutes"),\n    ("How much does the Pro plan cost per year?", "120 dollars per year"),\n    ("Can
+      I return a gift card?", "gift cards cannot be returned once redeemed"),\n    ("When do orders leave the warehouse
+      the same day?", "before 2 pm Eastern"),\n]\n'', W.__dict__)
+
+      a = W.evaluate(chunk_words, CHUNK_WORDS, OVERLAP_WORDS, tokenize)
+
+      b = W.evaluate(chunk_words, CHUNK_WORDS, OVERLAP_WORDS, tokenize, W.HELD_OUT)
+
+      assert a[0] + b[0] >= 13, "only %d/%d answers retrieved intact" % (a[0] + b[0], a[1] + b[1])
+
+      assert max(a[2], b[2]) <= W.BUDGET_WORDS
+
+      '
+  - name: tiny chunks lose the answer and whole-document chunks blow the budget
+    code: 'import types as _types
+
+      W = _types.SimpleNamespace()
+
+      exec(''import math, re\n\nDOCS = {\n    "returns": "Returns and refunds. You may return most items within
+      30 days of delivery for a full refund to the original payment method. Items must be unused and in their original
+      packaging. Digital downloads and gift cards cannot be returned once redeemed. To start a return, open the
+      Orders page and choose Return item; a prepaid shipping label is emailed within one hour. Refunds are issued
+      within 5 business days after the warehouse receives the parcel. If an item arrives damaged, report it within
+      48 hours with a photo and we will send a free replacement instead.",\n    "shipping": "Shipping and delivery.
+      Standard shipping takes 3 to 5 business days and costs 4.99 dollars, and orders above 50 dollars ship free.
+      Express shipping arrives in 1 to 2 business days for 14.99 dollars. We ship to the United States, Canada and
+      the United Kingdom only. Orders placed before 2 pm Eastern leave the warehouse the same day. Tracking numbers
+      are emailed once the parcel is scanned by the carrier. If a parcel has not arrived after 10 business days,
+      contact support and we will open a trace with the carrier.",\n    "security": "Account security. Enable two
+      factor authentication from Settings, then Security, to protect your account with a code from an authenticator
+      app. Passwords must contain at least 12 characters. If you forget your password choose Reset password on the
+      sign in page and a link valid for 30 minutes is emailed to you. After 5 failed sign in attempts the account
+      is locked for 15 minutes. Support will never ask for your password or your authentication code. To close your
+      account, email privacy and we delete personal data within 30 days.",\n    "billing": "Billing and plans. The
+      Pro plan costs 12 dollars per month or 120 dollars per year. Annual plans can be cancelled within 14 days
+      of purchase for a full refund. Invoices are emailed on the first day of each billing period and can also be
+      downloaded from Settings, then Billing. Payments are accepted by credit card and PayPal; bank transfers are
+      available for Enterprise plans only. If a card is declined we retry three times over seven days before the
+      subscription is paused. Upgrading mid cycle charges only the prorated difference.",\n}\n\n# (question, the
+      exact phrase that must be INSIDE the retrieved chunk for the answer to be usable)\nQUESTIONS = [\n    ("How
+      long do I have to return an item for a refund?", "within 30 days of delivery"),\n    ("How quickly are refunds
+      issued after my parcel is received?", "within 5 business days after the warehouse receives the parcel"),\n    ("What
+      should I do if my item arrives damaged?", "report it within 48 hours with a photo"),\n    ("Is shipping free?",
+      "orders above 50 dollars ship free"),\n    ("Which countries do you ship to?", "the United States, Canada
+      and the United Kingdom only"),\n    ("How long is the password reset link valid?", "a link valid for 30 minutes"),\n    ("How
+      do I enable two factor authentication?", "from Settings, then Security"),\n    ("Can I pay by bank transfer?",
+      "bank transfers are available for Enterprise plans only"),\n    ("What happens when my card is declined?",
+      "we retry three times over seven days"),\n    ("Can I cancel an annual plan for a refund?", "within 14 days
+      of purchase for a full refund"),\n]\n\nBUDGET_WORDS = 40      # the prompt template leaves room for at most
+      this many words of retrieved context per chunk\nSTOP = set("a an the and or of to is are be it for on in at
+      by with do does how what which can i my you your we our "\n           "if when that this after before from
+      as".split())\n\n\ndef retrieve(question, chunks, tokenize):\n    """tf-idf cosine similarity between the tokenised
+      question and each tokenised chunk. Returns chunk indices, best first."""\n    docs = [tokenize(c) for c in
+      chunks]\n    n = len(docs)\n    df = {}\n    for d in docs:\n        for t in set(d):\n            df[t] =
+      df.get(t, 0) + 1\n    idf = lambda t: math.log((n + 1) / (df.get(t, 0) + 1)) + 1\n\n    def vec(tokens):\n        counts
+      = {}\n        for t in tokens:\n            counts[t] = counts.get(t, 0) + 1\n        return {t: c * idf(t)
+      for t, c in counts.items()}\n\n    qv = vec(tokenize(question))\n    qn = math.sqrt(sum(x * x for x in qv.values()))
+      or 1.0\n    scored = []\n    for i, d in enumerate(docs):\n        dv = vec(d)\n        dn = math.sqrt(sum(x
+      * x for x in dv.values())) or 1.0\n        scored.append((-sum(qv[t] * dv.get(t, 0.0) for t in qv) / (qn *
+      dn), i))\n    return [i for _, i in sorted(scored)]\n\n\ndef evaluate(chunk_fn, size, overlap, tokenize, questions=QUESTIONS):\n    """Index
+      every document with YOUR chunker, then ask each question. Returns (hits, n_questions, largest_chunk_in_words)."""\n    chunks
+      = []\n    for text in DOCS.values():\n        chunks.extend(chunk_fn(text, size, overlap))\n    if not chunks:\n        return
+      0, len(questions), 0          # an empty index answers nothing\n    hits = 0\n    for q, gold in questions:\n        top
+      = chunks[retrieve(q, chunks, tokenize)[0]]\n        hits += gold.lower() in " ".join(top.split()).lower()\n    return
+      hits, len(questions), max(len(c.split()) for c in chunks)\nHELD_OUT = [\n    ("How long does standard shipping
+      take?", "takes 3 to 5 business days"),\n    ("What is the lockout period after failed sign in attempts?",
+      "locked for 15 minutes"),\n    ("How much does the Pro plan cost per year?", "120 dollars per year"),\n    ("Can
+      I return a gift card?", "gift cards cannot be returned once redeemed"),\n    ("When do orders leave the warehouse
+      the same day?", "before 2 pm Eastern"),\n]\n'', W.__dict__)
+
+      tiny = W.evaluate(chunk_words, 8, 0, tokenize)
+
+      whole = W.evaluate(chunk_words, 400, 0, tokenize)
+
+      assert tiny[0] <= 6, "world sanity: an 8-word chunk without overlap should split most answers"
+
+      assert whole[2] > W.BUDGET_WORDS
+
+      '
+  timeout: 12
+summary: Repair a retrieval index whose chunker skips words, whose tokenizer is case- and punctuation-sensitive
+  and whose chunk size ignores the prompt budget, then tune size and overlap against an eval set.
+estimated_minutes: 35
+xp_reward: 200
+prerequisites:
+- Basic Python
+tags:
+- ai-ml
+- hands-on
+- graded-by-execution
+linked_tutorial: ai-infrastructure-zero-hero
+what_you_will_learn:
+- How chunking and tokenisation decide what retrieval can find
+- Sliding-window chunking with overlap and its off-by-one traps
+- Balancing chunk size against a context budget
+- Evaluating retrieval with held-out questions
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Python editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'RAG returns the wrong chunk: chunk size, overlap and tokenisation'
+  description: Fix solution.py and pass every test in the Python editor.
+  background: This lab is graded by running your code or prompt against test cases and judging the output, not by
+    matching commands or wording.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Hidden tests still failing: re-read the instructions and check the cases you have not run.'
+solution_explanation: "A retrieval index fails silently: words skipped by a bad stride, or tokens that never match\
+  \ the query's tokens, simply make the right chunk unreachable. Chunk size trades precision (small chunks) against\
+  \ completeness (the answer must not be cut), and overlap protects answers that straddle a boundary. Tune both\
+  \ on an eval set with questions held back from tuning.\n\nOne correct solution (others pass too; the grader tests\
+  \ behaviour):\n\n\"\"\"RAG help-bot answers refund questions with the shipping policy. Fix the indexing.\n\nThe\
+  \ retriever (see the lab world below) embeds the question and every chunk as tf-idf vectors built from YOUR tokenize()\n\
+  and returns the closest chunk. Three things you own: tokenize(), chunk_words() and the two size constants.\n\"\
+  \"\"\nimport re\n\nSTOPWORDS = set(\"a an the and or of to is are be it for on in at by with do does how what\
+  \ which can i my you your we our \"\n                \"if when that this after before from as\".split())\n\nCHUNK_WORDS\
+  \ = 30       # words per chunk\nOVERLAP_WORDS = 10     # words shared by consecutive chunks\n\n\ndef tokenize(text):\n\
+  \    \"\"\"Lower-case alphanumeric tokens with STOPWORDS removed, duplicates kept: 'How long is the Refund window?'\n\
+  \    -> ['long', 'refund', 'window'].\"\"\"\n    return [w for w in re.findall(r\"[a-z0-9]+\", text.lower()) if\
+  \ w not in STOPWORDS]\n\n\ndef chunk_words(text, size, overlap):\n    \"\"\"Split `text` on whitespace into windows\
+  \ of `size` words that advance by (size - overlap) words.\n    The last window must end at the last word and no\
+  \ window may be entirely contained in the previous one.\n    '' -> []. ValueError if size <= 0, overlap < 0 or\
+  \ overlap >= size. Each chunk is the words re-joined with one space.\"\"\"\n    if size <= 0 or overlap < 0 or\
+  \ overlap >= size:\n        raise ValueError(\"need size > 0 and 0 <= overlap < size\")\n    words = text.split()\n\
+  \    chunks, start = [], 0\n    while start < len(words):\n        chunks.append(\" \".join(words[start:start\
+  \ + size]))\n        if start + size >= len(words):\n            break\n        start += size - overlap\n    return\
+  \ chunks\n"
+solution:
+  summary: Fix the code or prompt so every visible and hidden test passes.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ai-infrastructure-zero-hero

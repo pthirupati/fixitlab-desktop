@@ -1,0 +1,166 @@
+title: Reporting views for enrollments
+slug: academy-sqlite-048-observability-views-5
+technology: sqlite
+category: Optimize
+difficulty: medium
+scenario_type: do
+lab_mode: simulation
+simulation_type: database
+time_limit: 1200
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+description: 'CONTEXT: Reporting views for enrollments. A team runs this service on SQLite and has raised
+  a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+
+  ENVIRONMENT: FixitLab SQL editor on a real SQLite engine. You write one SQL script; Check Solution runs
+  it on a fresh database and tests the resulting tables, rows, indexes and query plans.
+
+
+  SYMPTOM / STARTING STATE: Dashboards recompute ad-hoc queries by hand and disagree with each other.
+
+
+  OBJECTIVE: Operations wants dashboards over students/enrollments. Create two VIEWS (not tables):
+
+
+  VERIFY: Check Solution passes every visible and hidden test. Any correct SQL passes — the grader checks
+  behaviour, not wording.
+
+  '
+objectives:
+- Complete solution.sql so the visible tests pass
+- Pass Check Solution (hidden tests assert real behaviour)
+- Understand why each constraint, index or pragma is needed
+initial_state: Dashboards recompute ad-hoc queries by hand and disagree with each other. solution.sql
+  contains the starting point; the tests fail until you finish it.
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT — A VIEW is a saved SELECT: CREATE VIEW name AS SELECT ...'
+- order: 2
+  cost: 10
+  content: APPROACH — GROUP BY status gives one row per status; aggregate the rest.
+- order: 3
+  cost: 25
+  content: WHICH TOOL — To keep students with no enrollments, use LEFT JOIN from students to enrollments.
+- order: 4
+  cost: 40
+  content: NARROW DOWN — COUNT(child.id) ignores NULLs from the join, so unmatched parents get 0.
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION — COALESCE(SUM(x), 0) turns NULL into 0.
+summary: Complete the views — observability lab sqlite lab and verify success with the checker
+estimated_minutes: 20
+xp_reward: 100
+prerequisites:
+- Basic sqlite literacy
+tags:
+- do
+- hands-on
+- sqlite
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Day-2 views work completes safely in this environment
+- Changes are verified with before/after checks
+- The system remains stable for dependent teams
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQLite database file
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Reporting views for enrollments
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: This lab is graded against a real SQLite engine, not a script of expected commands.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing — re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: impl
+  instructions: "Operations wants dashboards over students/enrollments. Create two VIEWS (not tables):\n\
+    \n  v_enrollments_by_status: status, n (rows), total_amount (SUM), avg_amount (AVG rounded to 2 decimals)\n\
+    \        — one row per status\n  v_students_activity: name, n_enrollments (count), total_amount (0\
+    \ when none), last_created_at\n        — one row per student, INCLUDING students that have no enrollments\
+    \ yet\n\nColumn names and order matter; the grader checks them, the numbers, and that the views\n\
+    stay live when new rows are inserted.\n\nEdit solution.sql, then Check Solution to grade it.\n"
+  files:
+  - path: solution.sql
+    content: "CREATE TABLE students (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL,\n  email TEXT\
+      \ NOT NULL\n);\nCREATE TABLE enrollments (\n  id INTEGER PRIMARY KEY,\n  student_id INTEGER NOT\
+      \ NULL,\n  amount INTEGER NOT NULL,\n  status TEXT NOT NULL DEFAULT 'pending',\n  created_at TEXT\
+      \ NOT NULL\n);\nINSERT INTO students(name, email) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT\
+      \ i+1 FROM n WHERE i < 6) SELECT 'student-' || i, 'student' || i || '@example.test' FROM n;\nINSERT\
+      \ INTO enrollments(student_id, amount, status, created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION\
+      \ ALL SELECT i+1 FROM n WHERE i < 40) SELECT (i % 6) + 1, (i * 37) % 1000, CASE i % 3 WHEN 0 THEN\
+      \ 'pending' WHEN 1 THEN 'active' ELSE 'dropped' END, datetime('2024-01-01', '+' || i || ' minutes')\
+      \ FROM n;\nINSERT INTO students(name, email) VALUES ('idle', 'idle@example.test');\n\n-- TODO: create\
+      \ the two reporting views described in the instructions.\n"
+    readonly: false
+  visible_tests:
+  - name: v_enrollments_by_status has the right columns
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert [r[1] for r in rows('PRAGMA table_info(v_enrollments_by_status)')]\
+      \ == ['status', 'n', 'total_amount', 'avg_amount']"
+  - name: v_enrollments_by_status totals are correct
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nexp = rows('SELECT status, COUNT(*), SUM(amount), ROUND(AVG(amount),2)\
+      \ FROM enrollments GROUP BY status ORDER BY status')\nassert rows('SELECT * FROM v_enrollments_by_status\
+      \ ORDER BY status') == exp"
+  hidden_tests:
+  - name: v_students_activity has the right columns
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert [r[1] for r in rows('PRAGMA table_info(v_students_activity)')]\
+      \ == ['name', 'n_enrollments', 'total_amount', 'last_created_at']"
+  - name: v_students_activity includes students with no enrollments (LEFT JOIN)
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nr = rows(\"SELECT n_enrollments, total_amount, last_created_at\
+      \ FROM v_students_activity WHERE name='idle'\")\nassert r == [(0, 0, None)], r"
+  - name: v_students_activity counts match the base table
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('SELECT SUM(n_enrollments) FROM v_students_activity')\
+      \ == scalar('SELECT COUNT(*) FROM enrollments')"
+  - name: views are live (reflect new rows)
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nbefore = scalar('SELECT SUM(n) FROM v_enrollments_by_status')\n\
+      db.execute(\"INSERT INTO enrollments(student_id, amount, status, created_at) VALUES (1, 10, 'pending',\
+      \ '2030-01-01')\")\nassert scalar('SELECT SUM(n) FROM v_enrollments_by_status') == before + 1"
+  - name: the idle one shows no activity but still appears
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert scalar('SELECT COUNT(*) FROM v_students_activity')\
+      \ == scalar('SELECT COUNT(*) FROM students')"
+  timeout: 8
+solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nCREATE\
+  \ TABLE students (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL,\n  email TEXT NOT NULL\n);\nCREATE\
+  \ TABLE enrollments (\n  id INTEGER PRIMARY KEY,\n  student_id INTEGER NOT NULL,\n  amount INTEGER NOT\
+  \ NULL,\n  status TEXT NOT NULL DEFAULT 'pending',\n  created_at TEXT NOT NULL\n);\nINSERT INTO students(name,\
+  \ email) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 6) SELECT 'student-'\
+  \ || i, 'student' || i || '@example.test' FROM n;\nINSERT INTO enrollments(student_id, amount, status,\
+  \ created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 40) SELECT (i %\
+  \ 6) + 1, (i * 37) % 1000, CASE i % 3 WHEN 0 THEN 'pending' WHEN 1 THEN 'active' ELSE 'dropped' END,\
+  \ datetime('2024-01-01', '+' || i || ' minutes') FROM n;\nINSERT INTO students(name, email) VALUES ('idle',\
+  \ 'idle@example.test');\nCREATE VIEW v_enrollments_by_status AS\n  SELECT status, COUNT(*) AS n, SUM(amount)\
+  \ AS total_amount,\n         ROUND(AVG(amount), 2) AS avg_amount\n  FROM enrollments GROUP BY status;\n\
+  CREATE VIEW v_students_activity AS\n  SELECT students.name AS name, COUNT(enrollments.id) AS n_enrollments,\n\
+  \         COALESCE(SUM(enrollments.amount), 0) AS total_amount, MAX(enrollments.created_at) AS last_created_at\n\
+  \  FROM students LEFT JOIN enrollments ON enrollments.student_id = students.id GROUP BY students.id,\
+  \ students.name;\n"

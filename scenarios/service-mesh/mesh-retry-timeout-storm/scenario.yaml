@@ -1,0 +1,164 @@
+title: Retries at Every Layer Multiply the Load on a Failing Dependency
+slug: mesh-retry-timeout-storm
+technology: service-mesh
+category: Optimize
+difficulty: hard
+lab_mode: simulation
+simulation_type: generic
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: 'CONTEXT: ratings is down for maintenance and answers 503. Both VirtualServices retry five times on
+  5xx, so one page view hits ratings up to 36 times and the recovering pods are flattened. Stop the amplification
+  (at most 3 requests to ratings per page view) but keep a modest retry where it helps: at the layer next to ratings
+  only.
+
+
+  ENVIRONMENT: FixitLab''s service-mesh console: Istio-style manifests you edit and apply, kubectl/istioctl/curl
+  equivalents and a deterministic model of sidecar and gateway routing, mTLS and authorization over a small shop
+  cluster.
+
+
+  SYMPTOM: One page view hits ratings up to 36 times while it is down.
+
+
+  OBJECTIVE: Retries at two layers multiply the load on a failing dependency; keep one modest retry next to the
+  dependency.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment, derived from
+  what the applied configuration does with the workload (data that arrives, requests that succeed or are refused).
+  Strings in the files never pass a task and there is no one-click fix. The checklist updates as you work and each
+  task can be checked on its own.
+
+
+  LIMITATIONS: This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl
+  analyze` codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.
+  Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature). Requests are sequences of synthetic probes with a reproducible weighted-choice
+  sequence; latencies are scripted numbers; load balancing is round-robin. Whether an undefined subset shows as
+  `NR` or `NC` in the access log depends on the Istio version; the lab uses `NR`.'
+objectives:
+- Count the retrying layers
+- Compute the amplification
+- Remove the outer retry
+- Keep a small retry next to ratings
+initial_state: One page view hits ratings up to 36 times while it is down.
+hints:
+- order: 1
+  cost: 0
+  content: 'Attempts multiply across hops: (1+5) x (1+5).'
+- order: 2
+  cost: 10
+  content: Look at every VirtualService on the call path.
+- order: 3
+  cost: 25
+  content: A retry is most useful close to the failing call and harmful in every layer above it.
+- order: 4
+  cost: 40
+  content: The ticket allows at most 3 requests to ratings per page view.
+- order: 5
+  cost: 60
+  content: Remove the retry at the outer layer and reduce the inner one to two attempts. The file to edit is retries.yaml.
+summary: Retries at two layers multiply the load on a failing dependency; keep one modest retry next to the dependency.
+estimated_minutes: 25
+xp_reward: 160
+prerequisites:
+- Basic Kubernetes networking literacy
+tags:
+- fix
+- hands-on
+- service-mesh
+- istio
+- kubernetes
+- retries
+- resilience
+linked_tutorial: kubernetes-deep-zero-hero
+what_you_will_learn:
+- Retry amplification
+- Where to retry
+- Retry budgets
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab service-mesh lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - kubectl
+  - istioctl
+  - linkerd
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Retries at Every Layer Multiply the Load on a Failing Dependency
+  description: Retries at two layers multiply the load on a failing dependency; keep one modest retry next to the
+    dependency.
+  background: One page view hits ratings up to 36 times while it is down.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: ratings still receives too many requests, or no retry remains next to it, or the outer layer
+      still retries.
+solution:
+  summary: 'Remove retries from the reviews VirtualService and set attempts: 2 on ratings; apply (the file is retries.yaml).'
+  files_changed: []
+  commands_run:
+  - 'Remove retries from the reviews VirtualService and set attempts: 2 on ratings; apply (the file is retries.yaml).'
+  reference_docs: istio-traffic-management
+consoles:
+- mesh
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: amp
+    command: '# task:amp'
+    next_on: task_check
+    title: ratings receives at most 3 requests per page view
+    instruction: 'Count the layers that retry: attempts multiply across hops. Press Check this task when you are
+      done; the check reads the live state of the environment.'
+    expected_output: ratings receives at most 3 requests per page view
+  - step: 2
+    task: one_layer
+    command: '# task:one_layer'
+    next_on: task_check
+    title: Only the VirtualService in front of ratings retries (1-2 attempts); reviews doe…
+    instruction: Retry at one layer, not at every layer. Press Check this task when you are done; the check reads
+      the live state of the environment.
+    expected_output: Only the VirtualService in front of ratings retries (1-2 attempts); reviews does not
+  - step: 3
+    task: all
+    command: '# task:all'
+    next_on: task_check
+    title: No amplification and a retry kept next to ratings
+    instruction: Re-run the page probe. Press Check this task when you are done; the check reads the live state
+      of the environment.
+    expected_output: No amplification and a retry kept next to ratings
+limitations:
+- 'This is a MODEL of Istio semantics, not Istio or Envoy: object schemas, validation messages and `istioctl analyze`
+  codes follow istio.io docs, routing/policy decisions are computed by this lab''s own deterministic evaluator.'
+- 'Modelled: VirtualService/DestinationRule routing at client sidecars and the ingress gateway, subsets, weights,
+  first-match, retries, timeouts, outlier detection, connection-pool overflow, PeerAuthentication (mesh > namespace
+  > workload > port), AuthorizationPolicy (DENY before ALLOW), Sidecar egress scoping, outbound traffic policy and
+  ServiceEntry. Not modelled: JWT/RequestAuthentication enforcement, EnvoyFilter, multi-cluster, locality load balancing,
+  ambient mode, TLS origination, HTTP/2 and gRPC specifics. Linkerd (ServiceProfile, Server and policy.linkerd.io
+  resources, the linkerd CLI) is NOT modelled: this console is Istio only. JWTs are opaque lab tokens (issuer, audience
+  and expiry are checked, no signature).'
+- Requests are sequences of synthetic probes with a reproducible weighted-choice sequence; latencies are scripted
+  numbers; load balancing is round-robin. Whether an undefined subset shows as `NR` or `NC` in the access log depends
+  on the Istio version; the lab uses `NR`.
+scenario_type: fix

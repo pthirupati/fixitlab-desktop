@@ -1,0 +1,154 @@
+title: datastore-ssd-01 Is Over-Provisioned and report-db-02 Is Stunned
+slug: datastore-thin-overcommit-full
+category: Fix
+description: 'CONTEXT: The platform team runs a vSphere cluster and has raised a ticket: datastore-ssd-01 Is Over-Provisioned
+  and report-db-02 Is Stunned.
+
+
+  ENVIRONMENT: FixitLab''s vCenter console (DC-Prod, Cluster-01, hosts esxi-01 and esxi-02, datastores datastore-ssd-01,
+  datastore-nfs-01 and datastore-local-esxi01; VMs web-prod-01, api-prod-01, db-prod-01, monitor-prod-01).
+
+
+  SYMPTOM: report-db-02 is stunned with an out-of-space question. datastore-ssd-01 (1 TB) has 14 GB free but about
+  2.9 TB of thin disks are provisioned on it. analytics-01 and dev-sandbox-04 are movable; report-db-02 must keep
+  running.
+
+
+  OBJECTIVE: Thin disks grew into the last free space on datastore-ssd-01 and the reporting database stopped. Free
+  space safely, resume it, and bring the datastore back within policy.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live inventory and every constraint (production
+  VMs intact and running, nothing deleted or reverted that is still in use) must hold. The checklist updates as
+  you work and each task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A training model of vCenter and ESXi, not VMware software: it was never compared with a real vCenter
+  or host, and timings are seconds, not minutes. A thin disk''s consumed space is a stored number; it does not grow
+  by itself while you work. Storage vMotion copies in 25% steps and consumes destination space as it goes; real
+  timing depends on the array.'
+difficulty: hard
+lab_mode: simulation
+simulation_type: vmware
+jira_priority: Highest
+time_limit: 2100
+max_score: 100
+is_free: true
+dual_terminal: false
+objectives:
+- 'Read the datastore summary: compare used, free and provisioned space'
+- Work out which VMs really consume the space and which can be moved without downtime
+- Free space on datastore-ssd-01 with Storage vMotion (or capacity) until it is at least 15% free and no more than
+  150% provisioned
+- Answer report-db-02's question with Retry, never Cancel, once there is room
+initial_state: report-db-02 is stunned with an out-of-space question. datastore-ssd-01 (1 TB) has 14 GB free but
+  about 2.9 TB of thin disks are provisioned on it. analytics-01 and dev-sandbox-04 are movable; report-db-02 must
+  keep running.
+hints:
+- order: 1
+  cost: 0
+  content: Select datastore-ssd-01 and read Capacity, Free and Provisioned. Then open its VMs tab and note each
+    VM's disk size.
+- order: 2
+  cost: 10
+  content: Provisioned is what thin disks could grow to; free is what is left now. report-db-02 is stunned because
+    its thin disk could not grow.
+- order: 3
+  cost: 25
+  content: 'Select analytics-01 and use the Storage vMotion toolbar button. Pick datastore-nfs-01: it has the room
+    and is mounted on the same host.'
+- order: 4
+  cost: 40
+  content: 'Moving one VM may not be enough: check both the 15% free target and the 150% provisioned limit. Dev-sandbox-04
+    is disposable but moving it is also fine.'
+- order: 5
+  cost: 60
+  content: When the datastore is healthy, select report-db-02 and answer its question with Retry. Cancel powers
+    the VM off and loses the load in flight.
+technology: vmware
+summary: Thin disks grew into the last free space on datastore-ssd-01 and the reporting database stopped. Free space
+  safely, resume it, and bring the datastore back within policy.
+estimated_minutes: 35
+xp_reward: 300
+prerequisites:
+- Basic vmware literacy
+tags:
+- fix
+- vmware
+- datastore
+- thin-provisioning
+- storage-vmotion
+linked_tutorial: vmware-vsphere-zero-hero
+what_you_will_learn:
+- 'Thin provisioning: provisioned vs consumed space'
+- Relocating VMs with Storage vMotion
+- Why a stunned VM must be resumed with Retry
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab vSphere lab
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - bash
+  - coreutils
+  - journalctl
+  - systemctl
+  - vmware
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: datastore-ssd-01 Is Over-Provisioned and report-db-02 Is Stunned
+  description: Thin disks grew into the last free space on datastore-ssd-01 and the reporting database stopped.
+    Free space safely, resume it, and bring the datastore back within policy.
+  background: report-db-02 is stunned with an out-of-space question. datastore-ssd-01 (1 TB) has 14 GB free but
+    about 2.9 TB of thin disks are provisioned on it. analytics-01 and dev-sandbox-04 are movable; report-db-02
+    must keep running.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Bring datastore-ssd-01 to 15% free and 150% provisioned or less, then Retry report-db-02.
+solution:
+  summary: Storage vMotion analytics-01 and dev-sandbox-04 to datastore-nfs-01 (or add capacity), then answer report-db-02's
+    question with Retry.
+  files_changed: []
+  commands_run:
+  - Storage vMotion analytics-01 and dev-sandbox-04 to datastore-nfs-01 (or add capacity), then answer report-db-02's
+    question with Retry.
+  reference_docs: vmware-vsphere-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: space
+    command: '# task:space'
+    next_on: task_check
+    title: datastore-ssd-01 has at least 15% free
+    instruction: Read what each VM really consumes (not just what is provisioned) and move or reclaim space. Press
+      Check this task when you are done; the check reads the live inventory.
+    expected_output: datastore-ssd-01 has at least 15% free
+  - step: 2
+    task: overcommit
+    command: '# task:overcommit'
+    next_on: task_check
+    title: datastore-ssd-01 is no more than 150% provisioned
+    instruction: Compare provisioned with capacity on the datastore summary. Press Check this task when you are
+      done; the check reads the live inventory.
+    expected_output: datastore-ssd-01 is no more than 150% provisioned
+  - step: 3
+    task: resume
+    command: '# task:resume'
+    next_on: task_check
+    title: report-db-02 is running again
+    instruction: Answer the VM's question once the datastore has room. Press Check this task when you are done;
+      the check reads the live inventory.
+    expected_output: report-db-02 is running again
+limitations:
+- 'A training model of vCenter and ESXi, not VMware software: it was never compared with a real vCenter or host,
+  and timings are seconds, not minutes.'
+- A thin disk's consumed space is a stored number; it does not grow by itself while you work.
+- Storage vMotion copies in 25% steps and consumes destination space as it goes; real timing depends on the array.

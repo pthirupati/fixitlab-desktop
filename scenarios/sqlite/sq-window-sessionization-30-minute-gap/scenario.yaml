@@ -1,0 +1,230 @@
+title: How many sessions did each user have? A new session starts after 30 minutes of silence
+slug: sq-window-sessionization-30-minute-gap
+technology: sqlite
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+time_limit: 1800
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+description: |-
+  CONTEXT: How many sessions did each user have? A new session starts after 30 minutes of silence. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3, SQLite 3.37 or newer in the sandbox). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
+
+  SYMPTOM / STARTING STATE: Analytics counts distinct days as sessions, so a user who visits at 09:00 and again at 11:00 is one session. The product definition is: a session ends after 30 minutes without an event, and the next event starts a new one.
+
+  OBJECTIVE: Assign session numbers with LAG and a running SUM over a window, then summarise each session.
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+  LIMITATIONS: Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports 'memory').
+objectives:
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: use LAG over a partition to compare an event with the previous one'
+initial_state: 'Analytics counts distinct days as sessions, so a user who visits at 09:00 and again at 11:00 is
+  one session. The product definition is: a session ends after 30 minutes without an event, and the next event starts
+  a new one. solution.sql contains the starting point; the tests fail until you finish it.'
+hints:
+- order: 1
+  cost: 0
+  content: 'ORIENT - Per user, order the events by time and look at the previous event: LAG(ts) OVER (PARTITION
+    BY user_id ORDER BY ts). Compute the gap in whole seconds with strftime(''%s'', ts) - strftime(''%s'', previous):
+    julianday() differences are floating point, and an event exactly 30 minutes later can come out as 30.0000001
+    minutes.'
+- order: 2
+  cost: 10
+  content: 'APPROACH - Mark the first event of a session with 1: CASE WHEN prev IS NULL OR gap_seconds > 1800 THEN
+    1 ELSE 0 END AS starts_session. Strictly greater than 1800 seconds.'
+- order: 3
+  cost: 25
+  content: 'WHICH TOOL - A running sum of those marks numbers the sessions: SUM(starts_session) OVER (PARTITION
+    BY user_id ORDER BY ts) AS session_no (use ROWS UNBOUNDED PRECEDING to be explicit).'
+- order: 4
+  cost: 40
+  content: 'NARROW DOWN - Then aggregate: SELECT user_id, session_no, MIN(ts) AS started_at, MAX(ts) AS ended_at,
+    COUNT(*) AS events FROM numbered GROUP BY user_id, session_no.'
+- order: 5
+  cost: 60
+  content: NEAR-SOLUTION - Use two CTEs (gap marking, then numbering) inside the view. Verify user 1 -> 2 sessions,
+    user 2 -> 3, user 3 -> 1; and that an event exactly 30 minutes later stays in the session. Write the statements
+    in solution.sql and use Run to check each one.
+summary: Assign session numbers with LAG and a running SUM over a window, then summarise each session.
+estimated_minutes: 30
+xp_reward: 220
+prerequisites:
+- Basic SQLite SQL literacy
+tags:
+- fix
+- hands-on
+- sqlite
+- window-functions
+- lag
+- sessionization
+- analytics
+linked_tutorial: sqlite-embedded-zero-hero
+what_you_will_learn:
+- Use LAG over a partition to compare an event with the previous one
+- Turn boundary flags into group numbers with a running SUM
+- Handle the strict-versus-inclusive threshold in the definition
+limitations:
+- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports ''memory'').'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab SQL editor on SQLite
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: How many sessions did each user have? A new session starts after 30 minutes of silence
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+solution:
+  summary: Complete solution.sql so every visible and hidden test passes.
+  files_changed:
+  - solution.sql
+  commands_run:
+  - CREATE VIEW sessions AS
+  - WITH marked AS (
+  - SELECT user_id, ts,
+  - CASE WHEN LAG(ts) OVER (PARTITION BY user_id ORDER BY ts) IS NULL
+  - OR (strftime('%s', ts) - strftime('%s', LAG(ts) OVER (PARTITION BY user_id ORDER BY ts))) > 1800 THEN 1 ELSE
+    0
+  - FROM page_events
+  - ),
+  - numbered AS (
+  - SELECT user_id, ts, SUM(starts_session) OVER (PARTITION BY user_id ORDER BY ts ROWS UNBOUNDED PRECEDING) AS
+    se
+  - )
+  - SELECT user_id, session_no, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS events FROM numbered GROUP
+  reference_docs: sqlite-embedded-zero-hero
+coding_mode: true
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: |
+    Create a view sessions(user_id, session_no, started_at, ended_at, events) with one row per session (session_no counts from 1 for each user, in time order). A gap of MORE than 30 minutes (strictly greater) between two consecutive events of the same user starts a new session; exactly 30 minutes does not.
+
+    Expected: user 1 has 2 sessions (09:00-09:35 with 3 events and 11:00-11:05 with 2 events), user 2 has 3, user 3 has 1.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  files:
+  - path: schema.sql
+    content: |
+      CREATE TABLE page_events (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, ts TEXT NOT NULL, url TEXT NOT NULL);
+      INSERT INTO page_events (user_id, ts, url) VALUES
+        (1, '2026-10-01 09:00:00', '/'), (1, '2026-10-01 09:10:00', '/pricing'), (1, '2026-10-01 09:35:00', '/signup'),
+        (1, '2026-10-01 11:00:00', '/'), (1, '2026-10-01 11:05:00', '/docs'),
+        (2, '2026-10-01 09:20:00', '/'), (2, '2026-10-02 08:00:00', '/'), (2, '2026-10-02 08:29:00', '/docs'), (2, '2026-10-02 09:30:00', '/pricing'),
+        (3, '2026-10-01 12:00:00', '/');
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- CREATE VIEW sessions AS ... LAG(ts) OVER (PARTITION BY user_id ORDER BY ts) ... SUM(new_session) OVER (...)
+    readonly: false
+  visible_tests:
+  - name: session counts per user
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT user_id, COUNT(*) FROM sessions GROUP BY user_id ORDER BY user_id') == [(1, 2), (2, 3), (3, 1)]
+  hidden_tests:
+  - name: session boundaries and sizes
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT user_id, session_no, started_at, ended_at, events FROM sessions ORDER BY user_id, session_no') == [
+      (1,1,'2026-10-01 09:00:00','2026-10-01 09:35:00',3),(1,2,'2026-10-01 11:00:00','2026-10-01 11:05:00',2),
+      (2,1,'2026-10-01 09:20:00','2026-10-01 09:20:00',1),(2,2,'2026-10-02 08:00:00','2026-10-02 08:29:00',2),(2,3,'2026-10-02 09:30:00','2026-10-02 09:30:00',1),
+      (3,1,'2026-10-01 12:00:00','2026-10-01 12:00:00',1)]
+  - name: exactly 30 minutes does not split a session
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO page_events (user_id, ts, url) VALUES (3, '2026-10-01 12:30:00', '/docs')")
+      assert rows('SELECT COUNT(*) FROM sessions WHERE user_id = 3')[0][0] == 1
+  - name: 31 minutes does
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO page_events (user_id, ts, url) VALUES (3, '2026-10-01 12:31:00', '/docs')")
+      assert rows('SELECT COUNT(*) FROM sessions WHERE user_id = 3')[0][0] == 2
+  - name: every event belongs to exactly one session
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT SUM(events) FROM sessions') == scalar('SELECT COUNT(*) FROM page_events')
+  - name: the source table is untouched
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM page_events') == 10
+  timeout: 20
+solution_explanation: |
+  One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE VIEW sessions AS
+  WITH marked AS (
+    SELECT user_id, ts,
+           CASE WHEN LAG(ts) OVER (PARTITION BY user_id ORDER BY ts) IS NULL
+                  OR (strftime('%s', ts) - strftime('%s', LAG(ts) OVER (PARTITION BY user_id ORDER BY ts))) > 1800 THEN 1 ELSE 0 END AS starts_session
+    FROM page_events
+  ),
+  numbered AS (
+    SELECT user_id, ts, SUM(starts_session) OVER (PARTITION BY user_id ORDER BY ts ROWS UNBOUNDED PRECEDING) AS session_no FROM marked
+  )
+  SELECT user_id, session_no, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS events FROM numbered GROUP BY user_id, session_no;
