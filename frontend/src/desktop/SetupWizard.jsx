@@ -69,7 +69,7 @@ export default function SetupWizard({ onDone }) {
               <h1 className="text-2xl font-bold m-0">Welcome to FixItLab</h1>
               <p className="text-surface-300 mt-3 mb-0">
                 Everything runs on this computer: labs, scenarios, mock interviews and your progress.
-                No account, no subscription, no server. Setup takes about a minute.
+                No account, no subscription, no server. Settings are picked for your computer automatically; you can start right away or customise them.
               </p>
               <ul className="text-sm text-surface-400 mt-4 space-y-1 list-disc pl-5">
                 <li>Your data stays on this machine.</li>
@@ -165,7 +165,10 @@ export default function SetupWizard({ onDone }) {
           <div className="flex justify-between mt-8">
             <button className="btn-secondary text-sm" onClick={back} disabled={step === 0 || saving}>Back</button>
             {step < STEPS.length - 1
-              ? <button className="btn-primary text-sm" onClick={next} disabled={step === 1 && !probe}>{step === 0 ? 'Get started' : 'Continue'}</button>
+              ? <div className="flex items-center gap-2">
+                  {step === 0 && <button className="btn-primary text-sm" onClick={finish} disabled={!probe || saving}>{probe ? (saving ? 'Setting up…' : 'Use recommended settings') : 'Checking your computer…'}</button>}
+                  <button className={step === 0 ? 'btn-secondary text-sm' : 'btn-primary text-sm'} onClick={next} disabled={step === 1 && !probe}>{step === 0 ? 'Customise' : 'Continue'}</button>
+                </div>
               : <button className="btn-primary text-sm" onClick={finish} disabled={saving}>{saving ? 'Saving…' : 'Start learning'}</button>}
           </div>
         </div>
