@@ -1,3 +1,5 @@
+import sys
+import unittest
 import shutil
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -144,6 +146,7 @@ class RuntimeTests(DesktopBase):
 
         self.assertIsInstance(get_provisioner("docker"), SimulationProvisioner)
 
+    @unittest.skipIf(sys.platform == "win32", "docker SDK needs AF_UNIX; server-mode only")
     @override_settings(DESKTOP_MODE=False)
     def test_factory_unchanged_on_server(self):
         from apps.labs.provisioner import get_provisioner

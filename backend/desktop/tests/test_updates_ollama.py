@@ -310,6 +310,7 @@ class OllamaTests(Base):
             prov = llm_pkg.get_provider(cfg)
             self.assertIsNone(llm_pkg.complete_guarded(prov, cfg, "sys", "user", "sess-1"))
 
+    @mock.patch("sys.platform", "darwin")
     def test_install_is_noop_if_present_and_rejects_disallowed_hosts(self):
         job = jobs.Job(id="i", kind="ollama-install")
         with mock.patch.object(ollama, "find_binary", return_value="/usr/bin/ollama"):
