@@ -28,6 +28,15 @@ class _LoopbackOnly(APIView):
     throttle_classes: list = []
 
     def initial(self, request, *args, **kwargs):
+        # Block drive-by requests from other websites open in the user's browser: a browser
+        # always labels those cross-site, and sends an Origin that is not this app's own host.
+        origin = request.META.get("HTTP_ORIGIN", "")
+        if request.META.get("HTTP_SEC_FETCH_SITE", "") == "cross-site" or (
+            origin and origin.split("://", 1)[-1] != request.get_host()
+        ):
+            from rest_framework.exceptions import PermissionDenied
+
+            raise PermissionDenied("Cross-site requests are not allowed.")
         if not _is_loopback(request):
             from rest_framework.exceptions import PermissionDenied
 

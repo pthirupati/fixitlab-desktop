@@ -52,9 +52,10 @@ class UpdateError(Exception):
 # --------------------------------------------------------------------------- #
 def parse_version(v: str) -> tuple:
     """'1.2.10' -> (1,2,10); '2026.12.1' -> (2026,12,1). Non-numeric tails sort lower."""
-    parts = []
-    for piece in re.split(r"[.\-+]", str(v)):
-        parts.append((1, int(piece)) if piece.isdigit() else (0, piece))
+    main, _, tail = str(v).partition("-")
+    parts = [(1, int(p)) if p.isdigit() else (0, p) for p in re.split(r"[.+]", main)]
+    # a pre-release ("0.2.0-rc1") sorts below the release itself ("0.2.0")
+    parts.append((0, tail) if tail else (1, ""))
     return tuple(parts)
 
 
@@ -162,10 +163,26 @@ def fetch_manifest(url: str | None = None, timeout: float = 8.0) -> dict:
     return manifest
 
 
+def _as_int(x) -> int:
+    try:
+        return int(x or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+# Downloads may only point at this project's own GitHub Releases, whatever the manifest says.
+ALLOWED_DOWNLOAD_PREFIXES = tuple(getattr(settings, "FIXITLAB_ALLOWED_DOWNLOAD_PREFIXES", ()) or
+                                  ("https://github.com/pthirupati/fixitlab-desktop/releases/download/",))
+
+
+def _allowed_url(u) -> bool:
+    return isinstance(u, str) and u.startswith(ALLOWED_DOWNLOAD_PREFIXES)
+
+
 def evaluate(manifest: dict, current_app_version: str, installed_packs: dict) -> dict:
-    app = manifest.get("app") or {}
+    app = manifest.get("app") if isinstance(manifest.get("app"), dict) else {}
     key = platform_key()
-    downloads = app.get("downloads") or {}
+    downloads = app.get("downloads") if isinstance(app.get("downloads"), dict) else {}
     latest = str(app.get("version", ""))
     min_ver = str(manifest.get("min_app_version", "0"))
     packs = []
@@ -178,7 +195,7 @@ def evaluate(manifest: dict, current_app_version: str, installed_packs: dict) ->
             "title": str(p.get("title", p["id"]))[:80],
             "installed": installed,
             "latest": p["version"],
-            "size": int(p.get("size", 0) or 0),
+            "size": _as_int(p.get("size")),
             "notes": str(p.get("notes", ""))[:500],
             "update_available": (not installed) or is_newer(p["version"], installed),
             # A pack that needs a newer app than this one must not be offered.
@@ -191,7 +208,7 @@ def evaluate(manifest: dict, current_app_version: str, installed_packs: dict) ->
             "update_available": bool(latest) and is_newer(latest, current_app_version),
             "required": is_newer(min_ver, current_app_version),
             "notes": str(app.get("notes", ""))[:1000],
-            "download_url": downloads.get(key, "") if str(downloads.get(key, "")).startswith("https://") else "",
+            "download_url": downloads.get(key, "") if _allowed_url(downloads.get(key, "")) else "",
             "platform": key,
         },
         "packs": packs,
@@ -281,6 +298,8 @@ def install_pack(job: Job, pack_id: str, *, manifest: dict | None = None, seed: 
     if is_newer(str(pack.get("min_app_version", "0")), getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0")):
         raise UpdateError("This pack needs a newer version of the app. Update the app first.")
     _require_https(url)
+    if not _allowed_url(url) and os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS") != "1":
+        raise UpdateError("Pack is not hosted on this project's GitHub Releases")
 
     packs_root = Path(settings.SCENARIO_PACKS_DIR)
     packs_root.mkdir(parents=True, exist_ok=True)

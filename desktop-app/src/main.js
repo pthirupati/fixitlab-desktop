@@ -5,12 +5,13 @@ const { Backend } = require('./backend')
 const { isSafeExternalUrl, isAppOrigin, isPermissionAllowed } = require('./security')
 
 const SMOKE = process.env.FIXITLAB_SMOKE_TEST === '1'
+const gotLock = app.requestSingleInstanceLock()
 const repoRoot = path.resolve(__dirname, '..', '..')
 let backend = null
 let win = null
 let quitting = false
 
-if (!app.requestSingleInstanceLock()) {
+if (!gotLock) {
   app.quit() // a second launch just focuses the first window
 } else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus() } })
@@ -72,8 +73,9 @@ async function start() {
     env: { FIXITLAB_DATA_DIR: process.env.FIXITLAB_DATA_DIR || path.join(app.getPath('userData'), 'data'),
            FIXITLAB_APP_VERSION: app.getVersion() },
   })
+  let started = false
   backend.onExit = async (info) => {
-    if (quitting || !win) return
+    if (quitting || !win || !started) return
     const { response } = await dialog.showMessageBox(win, {
       type: 'error', buttons: ['Restart', 'Quit'], defaultId: 0, cancelId: 1,
       message: 'FixItLab stopped unexpectedly.',
@@ -83,6 +85,7 @@ async function start() {
   }
   try {
     const port = await backend.start()
+    started = true
     lockDownWindow(win, port)
     await win.loadURL(`http://127.0.0.1:${port}/`)
     if (SMOKE) await smoke(port)
@@ -110,6 +113,6 @@ async function shutdown(code = 0) {
 
 app.on('before-quit', (e) => { if (!quitting) { e.preventDefault(); shutdown(0) } })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin' || SMOKE) shutdown(0) })
-app.on('activate', () => { if (!win && backend?.port) { createWindow().then(() => win.loadURL(`http://127.0.0.1:${backend.port}/`)) } })
+app.on('activate', () => { if (!win && backend?.port) { createWindow().then(() => { lockDownWindow(win, backend.port); return win.loadURL(`http://127.0.0.1:${backend.port}/`) }) } })
 
-app.whenReady().then(start)
+if (gotLock) app.whenReady().then(start)

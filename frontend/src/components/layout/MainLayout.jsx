@@ -37,7 +37,7 @@ const navItems = [
 ]
 
 // Desktop has no subscriptions or team purchases; the server build has no desktop settings.
-const DESKTOP_HIDDEN_NAV = new Set(['/subscriptions', '/team'])
+const DESKTOP_HIDDEN_NAV = new Set(['/subscriptions', '/team', '/leaderboard', '/community'])
 
 
 function openSupportBot() {
@@ -68,6 +68,7 @@ function SidebarContent({ navVisible, location, user, theme, toggleTheme, handle
           )
         })}
 
+        {!IS_DESKTOP && (
         <button
           type="button"
           onClick={() => { openSupportBot(); onNavClick?.() }}
@@ -76,6 +77,7 @@ function SidebarContent({ navVisible, location, user, theme, toggleTheme, handle
           <Bot size={18} aria-hidden="true" />
           Help & Support
         </button>
+        )}
 
         {user?.is_staff && (
           <>
@@ -134,7 +136,7 @@ function SidebarContent({ navVisible, location, user, theme, toggleTheme, handle
           >
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
-          <NotificationBell />
+          {!IS_DESKTOP && <NotificationBell />}
           {!IS_DESKTOP && (
           <button type="button" onClick={handleLogout} className="p-1.5 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-surface-500 hover:text-accent-red transition-colors shrink-0" aria-label="Logout">
             <LogOut size={16} />
@@ -380,7 +382,7 @@ export default function MainLayout() {
                 >
                   {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
                 </button>
-                <NotificationBell variant="topbar" />
+                {!IS_DESKTOP && <NotificationBell variant="topbar" />}
                 <Link
                   to="/profile"
                   className="flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-xl bg-white/[0.04] border border-white/10 hover:bg-white/[0.07] transition-colors"
@@ -415,7 +417,7 @@ export default function MainLayout() {
           </div>
         </main>
       </div>
-      <SupportBotWidget />
+      {!IS_DESKTOP && <SupportBotWidget />}
 
       {showShortcuts && (
         <div

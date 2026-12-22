@@ -558,7 +558,7 @@ export default function Dashboard() {
               <div>
                 <p className="text-sm font-semibold text-white">AI Interview Studio</p>
                 <p className="text-xs text-surface-400">
-                  {interviewEntitlement?.sample_available
+                  {IS_DESKTOP ? 'Unlimited on this computer' : interviewEntitlement?.sample_available
                     ? `Free ${interviewEntitlement?.sample_duration_minutes || 10}-min sample available`
                     : `${interviewEntitlement?.plan?.name || 'Free'} · ${interviewEntitlement?.interviews_remaining ?? '—'} attempt(s) left`}
                   {interviewEntitlement?.days_remaining != null && interviewEntitlement.days_remaining <= 30 && (
@@ -1003,7 +1003,7 @@ export default function Dashboard() {
       <div className="flex flex-wrap gap-3">
         <Link to="/technologies" className="btn-secondary flex items-center gap-2"><Target size={16} /> Browse Technologies</Link>
         <Link to="/scenarios" className="btn-secondary flex items-center gap-2"><Target size={16} /> All Scenarios</Link>
-        <Link to="/leaderboard" className="btn-secondary flex items-center gap-2"><Trophy size={16} /> Leaderboard</Link>
+        {!IS_DESKTOP && <Link to="/leaderboard" className="btn-secondary flex items-center gap-2"><Trophy size={16} /> Leaderboard</Link>}
       </div>
 
       {/* ═══ CANCEL MODAL ═══ */}

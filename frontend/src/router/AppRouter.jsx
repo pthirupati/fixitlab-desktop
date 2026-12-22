@@ -103,7 +103,10 @@ const DesktopSettings = lazyWithRetry(() => import('../desktop/DesktopSettings')
 // Desktop build only: there is no sign-in, billing, admin or team-purchase surface.
 // Any link or bookmark that still points at one lands on the dashboard instead.
 const DESKTOP_HIDDEN_PREFIXES = ['/login', '/register', '/forgot-password', '/reset-password', '/pricing',
-  '/payment', '/subscriptions', '/contact-sales', '/team', '/admin']
+  '/payment', '/subscriptions', '/contact-sales', '/team', '/admin',
+  '/blog', '/about', '/faq', '/refunds', '/unsubscribe', '/contact', '/support', '/verify-certificate',
+  '/mock-interviews', '/interviews/invite', '/interviews/compare', '/interviews/async',
+  '/community', '/leaderboard', '/auth/callback']
 export function isDesktopHiddenPath(pathname) {
   return pathname === '/' || DESKTOP_HIDDEN_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + '/'))
 }

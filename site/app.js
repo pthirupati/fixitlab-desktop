@@ -16,8 +16,8 @@
   }
   function refine(p) {
     if (p === 'mac-arm64' && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues)
-      return navigator.userAgentData.getHighEntropyValues(['architecture']).then(function (v) { return v.architecture === 'x86' ? 'mac-x64' : 'mac-arm64' }, function () { return p })
-    return Promise.resolve(p)
+      return navigator.userAgentData.getHighEntropyValues(['architecture']).then(function (v) { state.archKnown = true; return v.architecture === 'x86' ? 'mac-x64' : 'mac-arm64' }, function () { return p })
+    return Promise.resolve(p) // Safari/Firefox cannot tell Intel from Apple Silicon: the user picks below
   }
   function mb(n) { return n ? (n / 1048576).toFixed(0) + ' MB' : '' }
   function pick(rel) {
@@ -26,7 +26,7 @@
     return by
   }
 
-  var state = { platform: 'other', chip: 'mac-arm64', by: {}, version: '' }
+  var state = { archKnown: false, platform: 'other', chip: 'mac-arm64', by: {}, version: '' }
 
   function paint() {
     var by = state.by, v = state.version ? 'v' + state.version : ''
@@ -40,10 +40,11 @@
       other.textContent = 'Download for Windows'; other.href = (win || {}).browser_download_url || '#get'
       sub.textContent = 'FixItLab runs on macOS and Windows. Open this page on one of them to install.'
     } else {
-      prim.textContent = 'Download for ' + SHORT[p]; prim.href = hit ? hit.browser_download_url : '#get'
+      var askChip = p.indexOf('mac') === 0 && !state.archKnown
+      prim.textContent = 'Download for ' + SHORT[p]; prim.href = hit && !askChip ? hit.browser_download_url : '#get'
       var op = p === 'win-x64' ? 'mac-arm64' : 'win-x64'
       other.textContent = p === 'win-x64' ? 'Download for Mac' : 'Download for Windows'; other.href = (by[op] || {}).browser_download_url || '#get'
-      sub.textContent = (v ? v + ' · ' : '') + LABEL[p] + (hit ? ' · ' + mb(hit.size) : '') + ' · free'
+      sub.textContent = askChip ? 'Choose Apple Silicon or Intel below · free' : (v ? v + ' · ' : '') + LABEL[p] + (hit ? ' · ' + mb(hit.size) : '') + ' · free'
       if (p !== 'win-x64') $('card-mac').classList.add('me'); else $('card-win').classList.add('me')
     }
   }

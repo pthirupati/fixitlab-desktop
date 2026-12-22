@@ -87,10 +87,10 @@ function AppShell() {
     <AuthBootValidator>
       <ScrollToTop />
       <OfflineBanner />
-      <SessionMonitor />
+      {!IS_DESKTOP && <SessionMonitor />}
       <DismissableToaster />
-      <ChangelogModal />
-      <LegalReacceptanceModal />
+      {!IS_DESKTOP && <ChangelogModal />}
+      {!IS_DESKTOP && <LegalReacceptanceModal />}
       <AppRouter />
       {IS_DESKTOP && <UpdateBanner />}
     </AuthBootValidator>

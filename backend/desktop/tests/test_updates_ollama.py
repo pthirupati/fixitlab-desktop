@@ -84,7 +84,7 @@ class CheckTests(Base):
     def _manifest(self, **over):
         m = {"schema": 1, "min_app_version": "0.1.0",
              "app": {"version": "1.1.0", "notes": "Faster labs",
-                     "downloads": {updater.platform_key(): "https://example.com/FixItLab.dmg"}},
+                     "downloads": {updater.platform_key(): "https://github.com/pthirupati/fixitlab-desktop/releases/download/v9/FixItLab.dmg"}},
              "packs": [{"id": "core", "title": "Core", "version": "2026.12.2", "url": "https://x/p.zip",
                         "sha256": "0" * 64, "size": 10}]}
         m.update(over)
@@ -96,7 +96,7 @@ class CheckTests(Base):
         r = updater.check(force=True, url=srv.url + "/manifest.json")
         self.assertTrue(r["online"])
         self.assertTrue(r["app"]["update_available"])
-        self.assertEqual(r["app"]["download_url"], "https://example.com/FixItLab.dmg")
+        self.assertEqual(r["app"]["download_url"], "https://github.com/pthirupati/fixitlab-desktop/releases/download/v9/FixItLab.dmg")
         self.assertTrue(r["packs"][0]["update_available"])
         self.assertTrue(updater.any_update_available(r))
 
@@ -126,6 +126,15 @@ class CheckTests(Base):
         with mock.patch.dict(os.environ, {"FIXITLAB_REQUIRE_SIGNED": "1"}):
             self.assertFalse(updater.manifest_trusted(plain))
         self.assertFalse(updater.manifest_trusted({**plain, "signature": "AAAA"}))
+
+    def test_downloads_outside_project_releases_are_dropped(self):
+        m = {"app": {"version": "9.0.0", "downloads": {updater.platform_key(): "https://evil.example/x.dmg"}}, "packs": []}
+        self.assertEqual(updater.evaluate(m, "0.1.0", {})["app"]["download_url"], "")
+        self.assertEqual(updater.evaluate({"app": "junk", "packs": [{"id": "a", "version": "1", "size": "12MB"}]}, "0.1.0", {})["packs"][0]["size"], 0)
+
+    def test_prerelease_is_not_newer_than_release(self):
+        self.assertFalse(updater.is_newer("0.2.0-rc1", "0.2.0"))
+        self.assertTrue(updater.is_newer("0.2.0", "0.2.0-rc1"))
 
     def test_https_required_without_test_flag(self):
         with mock.patch.dict(os.environ, {"FIXITLAB_ALLOW_INSECURE_TEST_URLS": ""}):
