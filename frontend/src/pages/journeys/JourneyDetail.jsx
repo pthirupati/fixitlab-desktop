@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CheckCircle2, Circle, Clock } from 'lucide-react'
-import PublicLayout from '../../components/layout/PublicLayout'
 import { FixitPanel } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { journeyApi } from '../../api/journeys'
@@ -170,7 +169,7 @@ export default function JourneyDetail() {
 
   if (loading) {
     return (
-      <PublicLayout>
+      <>
         <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10">
           <div className="h-8 w-2/3 rounded bg-surface-900/60 animate-pulse mb-4" />
           <div className="h-4 w-full rounded bg-surface-900/40 animate-pulse mb-10" />
@@ -178,25 +177,25 @@ export default function JourneyDetail() {
             <div key={i} className="h-24 rounded bg-surface-900/40 animate-pulse mb-4" />
           ))}
         </div>
-      </PublicLayout>
+      </>
     )
   }
 
   if (notFound || !journey) {
     return (
-      <PublicLayout>
+      <>
         <div className="max-w-xl mx-auto px-4 py-24 text-center">
           <p className="text-surface-400 mb-4">Learning journey not found.</p>
           <Link to="/journeys" className="btn-secondary text-sm">All journeys</Link>
         </div>
-      </PublicLayout>
+      </>
     )
   }
 
   const steps = journey.steps || []
 
   return (
-    <PublicLayout>
+    <>
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10">
         <PageBreadcrumbs
           className="mb-6"
@@ -233,6 +232,6 @@ export default function JourneyDetail() {
           </ol>
         )}
       </div>
-    </PublicLayout>
+    </>
   )
 }

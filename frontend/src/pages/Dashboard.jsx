@@ -1,18 +1,15 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { IS_DESKTOP } from '../desktop/env'
 import { labApi } from '../api/labs'
 import { scenarioApi } from '../api/scenarios'
-import api from '../api/client'
-import { subscriptionApi } from '../api/subscriptions'
 import { jiraApi } from '../api/jira'
 import { journeyApi } from '../api/journeys'
 import { useAuthStore } from '../store/authStore'
 import {
   Target, Trophy, Zap, Clock, TrendingUp, ArrowRight,
   CheckCircle2, Award, BookOpen, Play, Star,
-  Calendar, CreditCard, Crown, Layers, ArrowUpRight, XCircle, AlertTriangle, Sparkles, Download, Ticket,
-  Bookmark, Bell, History, BarChart3, X, Mic2, ListChecks, Route,
+  Calendar, Layers, AlertTriangle, Ticket,
+  Bookmark, History, BarChart3, X, Mic2, ListChecks, Route
 } from 'lucide-react'
 import JiraTicketLink from '../components/JiraTicketLink'
 import { SkeletonStats, SkeletonCard } from '../components/Skeleton'
@@ -24,14 +21,13 @@ import { DailyChallengeCard, StreakWidget, XpLevelCard } from '../components/eng
 import CertDashboardPanel from '../components/certifications/CertDashboardPanel'
 import { tutorialApi } from '../api/tutorials'
 import { listLocalContinue, progressPct } from '../utils/tutorialProgress'
-import MfaRecommendationBanner from '../components/MfaRecommendationBanner'
 
-function OnboardingChecklist({ subscriptions, progress, jiraTickets, interviewEntitlement }) {
+function OnboardingChecklist({ progress, jiraTickets, interviewEntitlement }) {
   const [dismissed, setDismissed] = useState(
     () => localStorage.getItem('onboarding_dismissed') === '1'
   )
 
-  const hasSubscription = subscriptions?.length > 0
+  const hasStartedLab = (progress?.summary?.total_attempts || 0) > 0
   const hasCompletedScenario = (progress?.summary?.completed || 0) > 0
   const hasInterview =
     (interviewEntitlement?.interviews_used || 0) > 0 ||
@@ -39,7 +35,7 @@ function OnboardingChecklist({ subscriptions, progress, jiraTickets, interviewEn
   const jiraConnected = (jiraTickets?.length || 0) > 0
 
   // Only show to new users who haven't dismissed and have no activity
-  const isNewUser = !hasSubscription && !hasCompletedScenario && !hasInterview && !jiraConnected
+  const isNewUser = !hasStartedLab && !hasCompletedScenario && !hasInterview && !jiraConnected
   const shouldShow = (isNewUser || (!dismissed)) && !dismissed
 
   if (!shouldShow) return null
@@ -47,9 +43,9 @@ function OnboardingChecklist({ subscriptions, progress, jiraTickets, interviewEn
   const steps = [
     {
       label: 'Pick a technology',
-      desc: IS_DESKTOP ? 'Browse the technologies and choose what to learn' : 'Subscribe to a technology track to unlock labs',
+      desc: 'Browse the technologies and choose what to learn',
       to: '/technologies',
-      done: hasSubscription,
+      done: hasStartedLab,
     },
     {
       label: 'Try a free scenario',
@@ -64,9 +60,9 @@ function OnboardingChecklist({ subscriptions, progress, jiraTickets, interviewEn
       done: hasInterview,
     },
     {
-      label: 'Connect Jira',
-      desc: 'Link Jira to track incidents as tickets',
-      to: '/profile',
+      label: 'Open an incident ticket',
+      desc: 'Every lab comes with a ticket to work from',
+      to: '/scenarios',
       done: jiraConnected,
     },
   ]
@@ -149,19 +145,14 @@ export default function Dashboard() {
   const [progress, setProgress] = useState(null)
   const [achievements, setAchievements] = useState([])
   const [activeLabs, setActiveLabs] = useState([])
-  const [subscriptions, setSubscriptions] = useState([])
-  const [complimentaryAccess, setComplimentaryAccess] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   // Which specific fetches failed. A blanket flag is not enough: "your labs
   // failed to load" and "you have no labs" need different copy in different
   // places on this page, and collapsing them is what caused the bug below.
   const [failed, setFailed] = useState({})
-  const [cancelModal, setCancelModal] = useState(null)
-  const [cancelling, setCancelling] = useState(false)
   const [jiraTickets, setJiraTickets] = useState([])
   const [bookmarks, setBookmarks] = useState([])
-  const [unreadNotifications, setUnreadNotifications] = useState(0)
   const [interviewEntitlement, setInterviewEntitlement] = useState(null)
   const [tutorialContinue, setTutorialContinue] = useState([])
   const [interviewAnalytics, setInterviewAnalytics] = useState(null)
@@ -175,7 +166,6 @@ export default function Dashboard() {
     // starts a duplicate) and a subscription fetch degrading to "no subscription"
     // (a paying user looks free). Only getProgress ever set loadError before.
     let active = true
-    const notifController = new AbortController()
     // One dynamic import shared by both interview calls. Kept lazy (the studio
     // is a heavy chunk) but resolved once, so the two consumers below can't
     // race two separate module evaluations.
@@ -184,10 +174,8 @@ export default function Dashboard() {
       labApi.getProgress(),
       labApi.getAchievements(),
       labApi.getActiveLabs(),
-      subscriptionApi.getMySubscriptions(),
       jiraApi.getUserTickets(),
       scenarioApi.getBookmarks(),
-      api.get('/notifications/', { silentError: true, signal: notifController.signal }),
       interviewsMod.then(m => m.interviewsApi.getEntitlement()),
       tutorialApi.list(),
       isAuthenticated ? tutorialApi.getContinue() : Promise.resolve([]),
@@ -199,15 +187,13 @@ export default function Dashboard() {
       // Next journey step — the third thing audit L2317 wants surfaced, after
       // the active lab and the weakest competency.
       isAuthenticated ? journeyApi.getNext() : Promise.resolve(null),
-    ]).then(([progRes, achRes, labsRes, subsRes, jiraSettled, bmsRes, notifSettled, entRes, tutListSettled, tutContinueRes, analyticsRes, journeyRes]) => {
+    ]).then(([progRes, achRes, labsRes, jiraSettled, bmsRes, entRes, tutListSettled, tutContinueRes, analyticsRes, journeyRes]) => {
       if (!active) return
       const val = (r) => (r.status === 'fulfilled' ? r.value : null)
       const prog = val(progRes)
       const labs = val(labsRes)
-      const subs = val(subsRes)
       const jiraRes = val(jiraSettled)
       const bms = val(bmsRes)
-      const notifRes = val(notifSettled)
       const interviewEnt = val(entRes)
       const tutListRes = val(tutListSettled)
       const tutContinue = val(tutContinueRes)
@@ -216,12 +202,8 @@ export default function Dashboard() {
         progress: progRes.status === 'rejected',
         achievements: achRes.status === 'rejected',
         activeLabs: labsRes.status === 'rejected',
-        subscriptions: subsRes.status === 'rejected',
         jira: jiraSettled.status === 'rejected',
         bookmarks: bmsRes.status === 'rejected',
-        // Notifications are fetched with silentError: true — a failure here is
-        // deliberately non-disruptive, so it feeds the badge but not the banner.
-        notifications: notifSettled.status === 'rejected',
         interviewEntitlement: entRes.status === 'rejected',
         tutorials: tutListSettled.status === 'rejected' && tutContinueRes.status === 'rejected',
         // Same trap as subscriptions: a rejected fetch and "you haven't started
@@ -232,12 +214,8 @@ export default function Dashboard() {
       setProgress(prog)
       setAchievements(val(achRes) || [])
       setActiveLabs(Array.isArray(labs) ? labs.filter(l => l.status === 'RUNNING') : [])
-      setSubscriptions(subs?.subscriptions || [])
-      setComplimentaryAccess(subs?.complimentary_access || false)
       setJiraTickets(jiraRes?.data?.tickets || jiraRes?.tickets || [])
       setBookmarks(Array.isArray(bms) ? bms : [])
-      const notifs = notifRes?.data?.notifications || notifRes?.data?.results || []
-      setUnreadNotifications(Array.isArray(notifs) ? notifs.filter(n => !(n.read ?? n.is_read)).length : 0)
       setInterviewEntitlement(interviewEnt)
       setInterviewAnalytics(val(analyticsRes))
       setJourneyNext(val(journeyRes))
@@ -264,27 +242,8 @@ export default function Dashboard() {
         continueItems.filter((i) => !i.completed && (i.progress_pct ?? 0) < 100).slice(0, 4),
       )
     }).finally(() => { if (active) setLoading(false) })
-    return () => {
-      active = false
-      notifController.abort()
-    }
+    return () => { active = false }
   }, [isAuthenticated])
-
-  const handleCancelSubscription = async (sub) => {
-    setCancelling(true)
-    try {
-      await subscriptionApi.cancelSubscription(sub.subscription_id)
-      // Still active — access runs to the end of the paid term (audit Z1-11).
-      // Marking it inactive here would grey out a subscription the customer can
-      // still use, which is the same lie the old backend told.
-      setSubscriptions(prev => prev.map(s => s.id === sub.id ? { ...s, cancelled: true } : s))
-      setCancelModal(null)
-    } catch (err) {
-      alert(err?.response?.data?.error || 'Failed to cancel subscription. Please try again.')
-    } finally {
-      setCancelling(false)
-    }
-  }
 
   if (loading) return (
     <div className="max-w-7xl mx-auto space-y-8">
@@ -298,17 +257,7 @@ export default function Dashboard() {
 
   const stats = progress?.summary || {}
   const techProgress = progress?.technology_progress || {}
-  const subscribedTechNames = complimentaryAccess
-    ? null
-    : new Set(
-        subscriptions
-          .filter(s => s.is_active)
-          .map(s => s.technology?.name)
-          .filter(Boolean)
-      )
-  const displayedTechProgress = subscribedTechNames
-    ? Object.fromEntries(Object.entries(techProgress).filter(([name]) => subscribedTechNames.has(name)))
-    : techProgress
+  const displayedTechProgress = techProgress
   const diffProgress = progress?.difficulty_progress || {}
   const recent = progress?.recent_activity || []
   const recommended = progress?.recommended_scenarios || []
@@ -332,7 +281,7 @@ export default function Dashboard() {
   // full-page reload prompt even when progress + labs rendered fine.
   const partialFailure = Object.entries(failed)
     .some(([key, didFail]) => didFail && [
-      'activeLabs', 'subscriptions',
+      'activeLabs',
     ].includes(key))
 
   // Weakest competency, from the interview radar — the only real per-skill score
@@ -355,11 +304,6 @@ export default function Dashboard() {
   return (
     <div className="flex flex-col gap-[22px] w-full relative">
       <OnboardingTour />
-
-      {/* Audit Z2-3: suggested, never required. On the dashboard rather than as a
-          login interstitial — interrupting a sign-in to sell a security feature is
-          how prompts get dismissed reflexively. */}
-      <MfaRecommendationBanner />
 
       {loadError && (
         <div className="text-center py-8" data-testid="dashboard-load-error">
@@ -391,12 +335,10 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* The checklist infers "new user" from empty subscriptions/progress/tickets.
-          If any of those fetches failed, that inference is wrong — it would tell a
-          paying customer to go pick a technology they already bought. */}
-      {!failed.subscriptions && !failed.progress && !failed.jira && !failed.interviewEntitlement && (
+      {/* The checklist infers "new user" from empty progress/tickets. If any of
+          those fetches failed, that inference is wrong. */}
+      {!failed.progress && !failed.jira && !failed.interviewEntitlement && (
         <OnboardingChecklist
-          subscriptions={subscriptions.filter(s => s.is_active)}
           progress={progress}
           jiraTickets={jiraTickets}
           interviewEntitlement={interviewEntitlement}
@@ -430,7 +372,6 @@ export default function Dashboard() {
                   <Play size={15} /> Resume Lab
                 </Link>
               )}
-              {!IS_DESKTOP && <Link to="/subscriptions" className="btn-secondary flex items-center gap-2 text-sm"><CreditCard size={14} /> Subscriptions</Link>}
             </div>
           </div>
 
@@ -439,7 +380,6 @@ export default function Dashboard() {
             {[
               { label: 'Completed', value: stats.completed || 0, color: 'text-accent-green' },
               { label: 'Avg Score', value: stats.average_score || 0, color: 'text-accent-amber' },
-              { label: 'Active Subs', value: subscriptions.filter(s => s.is_active).length, color: 'text-accent-blue' },
               { label: 'Achievements', value: earnedAch.length, color: 'text-accent-purple' },
             ].map(({ label, value, color }) => (
               <div key={label} className="flex items-center gap-2 px-3 py-1.5 rounded-[10px] bg-white/[0.04] border border-white/[0.08]">
@@ -558,12 +498,7 @@ export default function Dashboard() {
               <div>
                 <p className="text-sm font-semibold text-white">AI Interview Studio</p>
                 <p className="text-xs text-surface-400">
-                  {IS_DESKTOP ? 'Unlimited on this computer' : interviewEntitlement?.sample_available
-                    ? `Free ${interviewEntitlement?.sample_duration_minutes || 10}-min sample available`
-                    : `${interviewEntitlement?.plan?.name || 'Free'} · ${interviewEntitlement?.interviews_remaining ?? '—'} attempt(s) left`}
-                  {interviewEntitlement?.days_remaining != null && interviewEntitlement.days_remaining <= 30 && (
-                    <span className="text-amber-400"> · {interviewEntitlement.days_remaining}d left</span>
-                  )}
+                  Unlimited on this computer
                 </p>
               </div>
             </div>
@@ -604,13 +539,10 @@ export default function Dashboard() {
             <p className="text-xs text-surface-500 mt-2">Saved scenarios to retry</p>
           </FixitPanel>
         </Link>
-        <Link to="/profile" className="block">
+        <Link to="/tutorials" className="block">
           <FixitPanel padding="p-4" className="hover:border-accent-purple/30 transition-all h-full">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-medium text-white"><Bell size={16} className="text-accent-purple" /> Notifications</div>
-              <span className="text-lg font-bold text-accent-purple">{unreadNotifications}</span>
-            </div>
-            <p className="text-xs text-surface-500 mt-2">Unread updates</p>
+            <div className="flex items-center gap-2 text-sm font-medium text-white"><BookOpen size={16} className="text-accent-purple" /> Tutorials</div>
+            <p className="text-xs text-surface-500 mt-2">Guided lessons, step by step</p>
           </FixitPanel>
         </Link>
         <Link to="/lab-history" className="block">
@@ -780,104 +712,6 @@ export default function Dashboard() {
 
       <CertDashboardPanel />
 
-      {/* ═══ MY SUBSCRIPTIONS ═══ (hidden in the desktop build: no billing) */}
-      {!IS_DESKTOP && (
-      <FixitPanel className="relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-br from-accent-amber/[0.04] via-transparent to-accent-cyan/[0.04] pointer-events-none" />
-        <div className="flex items-center justify-between mb-5 relative">
-          <h2 className="text-lg font-bold text-white flex items-center gap-2"><Crown size={18} className="text-accent-amber" /> My Subscriptions</h2>
-          <Link to="/pricing" className="text-xs text-accent-cyan hover:underline flex items-center gap-1 bg-accent-cyan/5 px-3 py-1 rounded-full border border-accent-cyan/20 hover:border-accent-cyan/40 transition-all">Manage <ArrowUpRight size={12} /></Link>
-        </div>
-        {complimentaryAccess && (
-          <div className="mb-4 p-3 rounded-lg bg-accent-green/10 border border-accent-green/20 flex items-center gap-2 relative">
-            <Sparkles size={16} className="text-accent-green shrink-0" />
-            <p className="text-sm text-accent-green">You have complimentary free access to all technologies.</p>
-          </div>
-        )}
-        {failed.subscriptions ? (
-          /* Never show "No active subscriptions" + a Subscribe CTA on a failed
-             fetch — that is the duplicate-purchase trap: the page would tell a
-             paying customer their subscription is gone and invite them to rebuy. */
-          <div
-            data-testid="dashboard-subscriptions-error"
-            className="p-4 rounded-lg bg-accent-red/[0.06] border border-accent-red/25 text-sm relative"
-          >
-            <p className="text-surface-200">Couldn&apos;t load your subscriptions</p>
-            <p className="text-xs text-surface-500 mt-1">
-              Don&apos;t purchase again — this is a loading problem, not a lapsed subscription.
-              Reload to try again.
-            </p>
-            <button onClick={() => window.location.reload()} className="btn-secondary text-xs px-3 py-1.5 mt-3">
-              Reload
-            </button>
-          </div>
-        ) : subscriptions.filter(s => s.is_active).length === 0 && !complimentaryAccess ? (
-          <div className="text-center py-8 relative">
-            <div className="w-16 h-16 mx-auto mb-3 rounded-2xl bg-surface-800/50 flex items-center justify-center"><Layers size={28} className="text-surface-600" /></div>
-            <p className="text-surface-400 text-sm mb-4">No active subscriptions</p>
-            <p className="text-xs text-surface-500 mb-4 max-w-xs mx-auto">
-              Subscribe to a technology track to unlock its hands-on labs and start building a streak.
-            </p>
-            <Link to="/pricing" className="btn-primary text-sm px-6 py-2 inline-flex items-center gap-2"><CreditCard size={14} /> Subscribe to a Technology</Link>
-          </div>
-        ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 relative">
-            {subscriptions.filter(s => s.is_active).map(sub => {
-              const techData = techProgress[sub.technology?.name] || {}
-              const pct = techData.total ? Math.round((techData.completed / techData.total) * 100) : 0
-              return (
-                <div key={sub.id} className="bg-surface-800/40 rounded-xl p-4 border border-surface-700/40 group hover:bg-surface-800/70 hover:border-accent-cyan/20 transition-all duration-300 relative overflow-hidden">
-                  <div className="absolute inset-0 bg-gradient-to-br from-accent-cyan/[0.03] via-transparent to-accent-purple/[0.02] opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
-                  <div className="flex items-center justify-between mb-3 relative">
-                    <Link to="/technologies" className="text-sm font-bold text-white hover:text-accent-cyan transition-colors">{sub.technology?.name}</Link>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] bg-accent-amber/10 text-accent-amber px-2 py-0.5 rounded-full font-medium flex items-center gap-1"><Crown size={10} /> Active</span>
-                      <button onClick={(e) => { e.stopPropagation(); setCancelModal(sub) }}
-                        className="p-1.5 rounded-lg text-surface-500 hover:text-accent-red hover:bg-accent-red/10 transition-all border border-transparent hover:border-accent-red/20" title="Cancel subscription">
-                        <XCircle size={14} />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="w-full h-2.5 bg-surface-700/60 rounded-full overflow-hidden mb-2 relative">
-                    <div className="h-full bg-gradient-to-r from-accent-cyan to-accent-blue rounded-full transition-all duration-1000" style={{ width: `${pct}%` }} />
-                  </div>
-                  <div className="flex justify-between text-xs">
-                    <span className="text-surface-400">{techData.completed || 0}/{techData.total || 0} completed</span>
-                    <span className="text-accent-cyan font-bold">{pct}%</span>
-                  </div>
-                  {pct === 100 && (
-                    <Link to="/achievements" className="mt-2 flex items-center gap-1.5 text-[10px] text-accent-green hover:text-accent-green/80 transition-colors font-medium">
-                      <Download size={10} /> Download Certificate
-                    </Link>
-                  )}
-                  <p className="text-[10px] text-surface-500 mt-2 truncate font-mono">ID: {sub.subscription_id}</p>
-                  {sub.created_at && (
-                    <p className="text-[10px] text-surface-500 mt-1">
-                      Started: {new Date(sub.created_at).toLocaleDateString()}
-                    </p>
-                  )}
-                  {sub.expires_at && (
-                    <p className={`text-[10px] mt-0.5 ${sub.needs_renewal ? 'text-accent-amber font-medium' : 'text-surface-500'}`}>
-                      Expires: {new Date(sub.expires_at).toLocaleDateString()}
-                      {sub.days_until_expiry != null && ` (${sub.days_until_expiry}d left)`}
-                    </p>
-                  )}
-                  {(sub.needs_renewal || sub.is_expired || sub.in_grace_period) && (
-                    <Link
-                      to={`/payment?technology=${sub.technology?.slug}&renew=1`}
-                      className="mt-2 inline-flex items-center gap-1 text-[10px] text-accent-amber hover:text-accent-amber/80 font-semibold"
-                    >
-                      <CreditCard size={10} /> {sub.in_grace_period ? 'Renew to restore labs' : 'Renew Subscription'}
-                    </Link>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </FixitPanel>
-      )}
-
       <div className="bg-gradient-stripe rounded-full" />
       <ActivityHeatmap recentActivity={recent} />
 
@@ -959,9 +793,7 @@ export default function Dashboard() {
             <div className="space-y-3 text-sm relative">
               {[
                 { label: 'Username', value: user?.username, color: 'text-white font-semibold' },
-                { label: 'Email', value: user?.email, color: 'text-surface-300 text-xs truncate' },
                 ...(user?.date_joined ? [{ label: 'Joined', value: new Date(user.date_joined).toLocaleDateString(), color: 'text-surface-300' }] : []),
-                { label: 'Active Subs', value: subscriptions.filter(s => s.is_active).length, color: 'text-accent-cyan font-bold' },
               ].map(({ label, value, color }) => (
                 <div key={label} className="flex justify-between items-center py-1 border-b border-surface-700/20 last:border-0">
                   <span className="text-surface-400">{label}</span>
@@ -1002,54 +834,9 @@ export default function Dashboard() {
 
       <div className="flex flex-wrap gap-3">
         <Link to="/technologies" className="btn-secondary flex items-center gap-2"><Target size={16} /> Browse Technologies</Link>
-        <Link to="/scenarios" className="btn-secondary flex items-center gap-2"><Target size={16} /> All Scenarios</Link>
-        {!IS_DESKTOP && <Link to="/leaderboard" className="btn-secondary flex items-center gap-2"><Trophy size={16} /> Leaderboard</Link>}
+        <Link to="/scenarios" className="btn-secondary flex items-center gap-2"><Target size={16} /> Scenarios</Link>
       </div>
 
-      {/* ═══ CANCEL MODAL ═══ */}
-      {cancelModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fade-in" onClick={() => !cancelling && setCancelModal(null)}>
-          <div className="max-w-md w-full animate-scale-in" onClick={e => e.stopPropagation()}>
-          <FixitPanel padding="p-6" className="gradient-border relative overflow-hidden">
-            <button
-              type="button"
-              onClick={() => !cancelling && setCancelModal(null)}
-              className="absolute top-4 right-4 text-surface-400 hover:text-white p-1 rounded-md hover:bg-surface-800/60 transition-colors"
-              aria-label="Close"
-            >
-              <X size={18} />
-            </button>
-            <div className="absolute inset-0 bg-gradient-to-br from-accent-red/[0.05] via-transparent to-accent-red/[0.02] pointer-events-none" />
-            <div className="flex items-center gap-3 mb-4 relative">
-              <div className="w-12 h-12 rounded-xl bg-accent-red/10 flex items-center justify-center border border-accent-red/20 shadow-lg shadow-accent-red/10"><AlertTriangle size={24} className="text-accent-red" /></div>
-              <div><h3 className="text-lg font-bold text-white">Cancel Subscription</h3><p className="text-sm text-surface-400">You keep access until your term ends</p></div>
-            </div>
-            <p className="text-surface-300 text-sm mb-2 relative">Are you sure you want to cancel your <span className="font-bold text-white">{cancelModal.technology?.name}</span> subscription?</p>
-            {/* Cancellation is at period end (audit Z1-11) — this list used to say
-                access was lost immediately, which was true of the old behaviour and
-                would now be a false warning that talks people out of cancelling. */}
-            <ul className="text-sm text-surface-400 space-y-1.5 mb-6 ml-4 list-disc relative">
-              <li>
-                You keep full access to {cancelModal.technology?.name} until
-                {' '}<span className="font-semibold text-white">
-                  {cancelModal.expires_at
-                    ? new Date(cancelModal.expires_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
-                    : 'the end of your paid term'}
-                </span> — nothing is lost today
-              </li>
-              <li>It simply will not renew after that</li>
-              <li>Your progress is kept either way</li>
-            </ul>
-            <div className="flex gap-3 justify-end relative">
-              <button onClick={() => setCancelModal(null)} disabled={cancelling} className="btn-secondary text-sm px-5 py-2">Keep Subscription</button>
-              <button onClick={() => handleCancelSubscription(cancelModal)} disabled={cancelling} className="btn-danger text-sm px-5 py-2 flex items-center gap-2">
-                {cancelling ? <><div className="w-4 h-4 border-2 border-accent-red/30 border-t-accent-red rounded-full animate-spin" /> Cancelling...</> : <><XCircle size={14} /> Cancel Subscription</>}
-              </button>
-            </div>
-          </FixitPanel>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

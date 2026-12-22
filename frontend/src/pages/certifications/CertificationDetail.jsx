@@ -1,28 +1,14 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
-import { Link, useParams, useNavigate } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
   Award, ArrowLeft, CheckCircle2, Circle, ShieldCheck, Timer, ExternalLink,
 } from 'lucide-react'
-import PublicLayout from '../../components/layout/PublicLayout'
 import MarketingPageShell from '../../components/MarketingPageShell'
 import { FixitPanel } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
-import { useAuthStore } from '../../store/authStore'
 import { certApi } from '../../api/certifications'
 import PageBreadcrumbs from '../../components/PageBreadcrumbs'
-
-// Wait for the persisted auth store to rehydrate before trusting isAuthenticated,
-// so a logged-in user isn't wrongly bounced to /login right after page load.
-function useHydrated() {
-  const [hydrated, setHydrated] = useState(() => useAuthStore.persist.hasHydrated())
-  useEffect(() => {
-    if (hydrated) return undefined
-    const unsub = useAuthStore.persist.onFinishHydration(() => setHydrated(true))
-    return unsub
-  }, [hydrated])
-  return hydrated
-}
 
 function ProgressBar({ percent }) {
   const p = Math.min(100, Math.max(0, Number(percent) || 0))
@@ -43,9 +29,6 @@ function fmt(seconds) {
 
 export default function CertificationDetail() {
   const { slug } = useParams()
-  const navigate = useNavigate()
-  const hydrated = useHydrated()
-  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
 
   const [detail, setDetail] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -124,10 +107,6 @@ export default function CertificationDetail() {
   }, [exam, submitExam])
 
   const startExam = async () => {
-    if (hydrated && !isAuthenticated) {
-      navigate('/login', { state: { from: `/certifications/${slug}` } })
-      return
-    }
     setBusy(true)
     try {
       autoSubmitted.current = false
@@ -146,13 +125,7 @@ export default function CertificationDetail() {
       if (data.resumed) toast('Resumed your in-progress exam.')
       else toast.success('Timed exam started — complete the labs before time runs out.')
     } catch (err) {
-      const data = err?.response?.data
-      if (data?.code === 'CERT_SUBSCRIPTION_REQUIRED') {
-        toast.error('Purchase cert track access to start the practice exam')
-        navigate(data.payment_url || `/payment?cert=${slug}`)
-      } else {
-        toast.error(data?.error || 'Could not start the exam.')
-      }
+      toast.error(err?.response?.data?.error || 'Could not start the exam.')
     } finally {
       setBusy(false)
     }
@@ -184,7 +157,7 @@ export default function CertificationDetail() {
 
   if (loading) {
     return (
-      <PublicLayout>
+      <>
         <MarketingPageShell title="Loading…">
           <div className="space-y-4">
             {Array.from({ length: 5 }).map((_, i) => (
@@ -192,26 +165,26 @@ export default function CertificationDetail() {
             ))}
           </div>
         </MarketingPageShell>
-      </PublicLayout>
+      </>
     )
   }
 
   if (!detail) {
     return (
-      <PublicLayout>
+      <>
         <MarketingPageShell title="Track not found">
           <Link to="/certifications" className="btn-secondary text-sm inline-flex items-center gap-2">
             <ArrowLeft size={14} /> Back to certifications
           </Link>
         </MarketingPageShell>
-      </PublicLayout>
+      </>
     )
   }
 
   const earned = detail.earned_certificate
 
   return (
-    <PublicLayout>
+    <>
       <MarketingPageShell eyebrow={detail.vendor || 'Certification'} title={detail.name} subtitle={detail.description}>
         {/* Unmistakable exam-in-progress banner so the learner always knows the
             timed exam is running and how much time is left. */}
@@ -379,6 +352,6 @@ export default function CertificationDetail() {
           ))}
         </div>
       </MarketingPageShell>
-    </PublicLayout>
+    </>
   )
 }

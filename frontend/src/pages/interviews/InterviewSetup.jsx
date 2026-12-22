@@ -223,8 +223,7 @@ export default function InterviewSetup() {
             />
           </div>
           <p className="text-xs text-surface-500">
-            Without a resume we analyze your role, experience level, and technology picks to tailor questions.{' '}
-            <a href="/privacy" target="_blank" rel="noreferrer" className="text-indigo-400 hover:underline">Privacy policy</a>
+            Without a resume we analyze your role, experience level, and technology picks to tailor questions. Your resume stays on this computer.
           </p>
 
           {(resumeFile || resumeScore) ? (
@@ -282,7 +281,7 @@ export default function InterviewSetup() {
             <label className="block">
               <LabelWithHint
                 label="Primary technology"
-                hint="Main stack for technical rounds. Select from your subscribed technologies or leave empty for general questions."
+                hint="Main stack for technical rounds. Pick a technology or leave empty for general questions."
                 className="text-xs text-surface-400"
               />
               <select

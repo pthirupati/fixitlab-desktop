@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
  * the failure mode we care about (a layout silently missing the pair) is a
  * static property of the file.
  */
-const LAYOUTS = ['MainLayout.jsx', 'PublicLayout.jsx', 'AdminLayout.jsx']
+const LAYOUTS = ['MainLayout.jsx']
 
 const read = (name) =>
   fs.readFile(new URL(`./${name}`, import.meta.url), 'utf8')

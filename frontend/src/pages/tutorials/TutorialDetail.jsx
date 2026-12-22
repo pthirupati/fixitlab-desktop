@@ -4,7 +4,6 @@ import {
   Clock, Layers, ChevronLeft, ChevronRight, FlaskConical,
   Copy, Check, BookOpen, ListTree, GraduationCap, Terminal, Download,
 } from 'lucide-react'
-import PublicLayout from '../../components/layout/PublicLayout'
 import { FixitPanel } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { tutorialApi } from '../../api/tutorials'
@@ -579,7 +578,7 @@ export default function TutorialDetail() {
 
   if (loading) {
     return (
-      <PublicLayout>
+      <>
         <div className="tutorial-page max-w-6xl mx-auto px-4 py-16">
           <div className="h-8 w-2/3 bg-surface-800 rounded animate-pulse mb-4" />
           <div className="grid lg:grid-cols-[240px_1fr] gap-8">
@@ -590,19 +589,19 @@ export default function TutorialDetail() {
             </div>
           </div>
         </div>
-      </PublicLayout>
+      </>
     )
   }
 
   if (notFound || !tutorial) {
     return (
-      <PublicLayout>
+      <>
         <div className="tutorial-page max-w-2xl mx-auto px-4 py-24 text-center">
           <BookOpen size={36} className="mx-auto mb-4 text-surface-500" />
           <h1 className="font-display text-2xl font-bold text-white mb-2">Tutorial not found</h1>
           <Link to="/tutorials" className="btn-secondary text-sm">Back to all tutorials</Link>
         </div>
-      </PublicLayout>
+      </>
     )
   }
 
@@ -625,7 +624,7 @@ export default function TutorialDetail() {
     : 0
 
   return (
-    <PublicLayout>
+    <>
       <div className="tutorial-page relative overflow-hidden min-h-screen">
         <div className="tutorial-reading-progress" style={{ width: `${scrollProgress}%` }} />
         <div className="absolute inset-0 aurora-bg opacity-25 pointer-events-none" aria-hidden="true" />
@@ -876,6 +875,6 @@ export default function TutorialDetail() {
           </div>
         </div>
       </div>
-    </PublicLayout>
+    </>
   )
 }

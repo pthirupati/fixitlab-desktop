@@ -94,7 +94,7 @@ from .settings import *  # noqa: E402,F401,F403
 from .settings import INSTALLED_APPS, MIDDLEWARE, REST_FRAMEWORK  # noqa: E402
 
 DESKTOP_MODE = True
-FIXITLAB_APP_VERSION = os.environ.get("FIXITLAB_APP_VERSION", "0.1.0")
+FIXITLAB_APP_VERSION = os.environ.get("FIXITLAB_APP_VERSION", "0.1.1")
 
 # Desktop-only app (local session, system probe, wizard settings, scheduler) and
 # its URLconf (= the full server routes + /api/desktop/).
@@ -111,7 +111,7 @@ DATABASES = {
         "NAME": str(DATA_DIR / "fixitlab.sqlite3"),
         "OPTIONS": {
             "timeout": 30,
-            "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;",
+            "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;",
         },
         "CONN_MAX_AGE": 0,
     }

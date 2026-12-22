@@ -629,7 +629,7 @@ export default function InterviewRoom() {
       }).catch((err) => {
         if (!active || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return
         toast.error('Observer session unavailable')
-        navigate('/admin/interviews')
+        navigate('/interviews')
       })
       return () => {
         active = false
@@ -2314,7 +2314,7 @@ export default function InterviewRoom() {
             {!round.is_sample && ' (+10 optional extension)'}
           </li>
           {round.is_sample && (
-            <li>This is a one-time preview — subscribe for full multi-round interviews</li>
+            <li>This is a short preview round</li>
           )}
           <li>Transcripts are stored for feedback; video is not recorded on our servers</li>
           <li>We may ask for fullscreen; tab switches and paste-into-answer are noted on your report (not blocked)</li>
@@ -2327,11 +2327,7 @@ export default function InterviewRoom() {
             className="mt-0.5 rounded"
           />
           <span>
-            I agree to camera/mic use, transcript processing, and the{' '}
-            <a href="/terms" target="_blank" rel="noreferrer" className="text-indigo-400 hover:underline">Terms</a>
-            {' '}and{' '}
-            <a href="/privacy" target="_blank" rel="noreferrer" className="text-indigo-400 hover:underline">Privacy Policy</a>
-            {' '}for AI Interview Studio.
+            I agree to camera/mic use and local transcript processing for AI Interview Studio.
           </span>
         </label>
         <label className="flex flex-col gap-1 text-xs text-surface-400">

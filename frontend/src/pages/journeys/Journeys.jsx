@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Route, ArrowRight, GraduationCap, FlaskConical, BookOpen, Hammer, Flag } from 'lucide-react'
-import PublicLayout from '../../components/layout/PublicLayout'
 import MarketingPageShell from '../../components/MarketingPageShell'
 import { FixitPanel } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
@@ -104,7 +103,7 @@ export default function Journeys() {
   }, [])
 
   return (
-    <PublicLayout>
+    <>
       <MarketingPageShell
         eyebrow="Guided paths"
         title="Learning Journeys"
@@ -144,6 +143,6 @@ export default function Journeys() {
           <Link to="/scenarios" className="btn-secondary text-sm shrink-0">Browse all labs</Link>
         </FixitPanel>
       </MarketingPageShell>
-    </PublicLayout>
+    </>
   )
 }

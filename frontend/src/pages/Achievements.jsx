@@ -3,7 +3,7 @@ import { labApi } from '../api/labs'
 import {
   Star, Award, CheckCircle2,
   Download, Shield, Clock, FileText, Server, Monitor, Globe,
-  Database, Cpu, Loader2, Lock, ExternalLink, AlertTriangle
+  Database, Cpu, Loader2, Lock, AlertTriangle
 } from 'lucide-react'
 import { SkeletonCard } from '../components/Skeleton'
 import toast from 'react-hot-toast'
@@ -229,12 +229,6 @@ export default function Achievements() {
                   {cert.rounds_cleared} rounds · Score {Math.round(cert.overall_score)} · {new Date(cert.issued_at).toLocaleDateString()}
                 </p>
                 <div className="flex gap-2 mt-3">
-                  <a
-                    href={`/verify-certificate?certificate_id=${encodeURIComponent(cert.certificate_id)}`}
-                    className="text-xs text-indigo-400 hover:underline inline-flex items-center gap-1"
-                  >
-                    <ExternalLink size={12} /> Verify
-                  </a>
                   {cert.linkedin_share_text && (
                     <a
                       href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(`${window.location.origin}${cert.verify_url}`)}`}
@@ -380,7 +374,6 @@ function generateCertificateHTML(data) {
   <div class="footer">
     Certificate ID: <strong>${data.certificate_id}</strong><br>
     Generated on ${new Date(data.generated_at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}<br><br>
-    Verify this certificate: <a class="verify-link" href="${typeof window !== 'undefined' ? window.location.origin : ''}/verify-certificate?certificate_id=${encodeURIComponent(data.certificate_id || '')}">Verify online</a><br>
     FixitLab — Hands-on DevOps & Cloud Learning Platform
   </div>
 </div>

@@ -4,18 +4,15 @@ import JiraTicketLink from './JiraTicketLink'
 import { StatusLozenge } from './jira/JiraUi'
 
 /**
- * Top-of-page incident bar — Jira link for subscribers; upgrade teaser otherwise.
+ * Top-of-page incident bar — Jira link for the incident ticket.
  */
 export default function ScenarioIssueBar({
-  scenario,
   jiraTicket,
   jiraComments = [],
   jiraStatus = 'loading',
   isAuthenticated,
   onOpenJira,
 }) {
-  const canOpenJira = scenario?.is_accessible !== false
-
   if (!isAuthenticated) {
     return (
       <div className="fx-panel p-4">
@@ -24,28 +21,8 @@ export default function ScenarioIssueBar({
           <div>
             <p className="text-sm font-medium text-surface-300">Incident ticket</p>
             <p className="text-xs text-surface-500 mt-1">
-              Sign in and subscribe to open the incident in Jira, read full customer notes, and ask the Jira bot for help.
+              Open the incident in Jira, read full customer notes, and ask the Jira bot for help.
             </p>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  if (!canOpenJira) {
-    return (
-      <div className="fx-panel p-4 border-accent-purple/25 bg-accent-purple/[0.04]">
-        <div className="flex items-start gap-3">
-          <Lock size={18} className="text-accent-purple mt-0.5 shrink-0" />
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-white">Incident details in Jira</p>
-            <p className="text-xs text-surface-400 mt-1 leading-relaxed">
-              Subscribe to <span className="text-white">{scenario.technology?.name}</span> to open the incident ticket,
-              see customer impact, timeline, and chat with the Jira bot for guided troubleshooting.
-            </p>
-            <Link to="/pricing" className="inline-flex items-center gap-1 text-xs text-accent-purple hover:underline mt-2">
-              View subscription plans
-            </Link>
           </div>
         </div>
       </div>
@@ -60,12 +37,8 @@ export default function ScenarioIssueBar({
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium text-white">Incident ticket</p>
             <p className="text-xs text-surface-400 mt-1 leading-relaxed">
-              The incident ticket needs a <span className="text-white">{scenario?.technology?.name || 'technology'}</span> subscription.
-              You can still work the lab.
+              The incident ticket is not available for this lab. You can still work the lab.
             </p>
-            <Link to="/pricing" className="inline-flex items-center gap-1 text-xs text-accent-purple hover:underline mt-2">
-              View subscription plans
-            </Link>
           </div>
         </div>
       </div>

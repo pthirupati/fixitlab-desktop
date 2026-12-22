@@ -75,7 +75,6 @@ vi.mock('../utils/tutorialProgress', () => ({
 }))
 // Heavy/irrelevant children — this suite is about fetch failure, not chrome.
 vi.mock('../components/OnboardingTour', () => ({ default: () => null }))
-vi.mock('../components/MfaRecommendationBanner', () => ({ default: () => null }))
 vi.mock('../components/ActivityHeatmap', () => ({ default: () => null }))
 vi.mock('../components/certifications/CertDashboardPanel', () => ({ default: () => null }))
 vi.mock('../components/engagement', () => ({

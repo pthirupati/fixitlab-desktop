@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Clock, FolderKanban, Play } from 'lucide-react'
 import toast from 'react-hot-toast'
-import PublicLayout from '../../components/layout/PublicLayout'
 import { FixitPanel } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { projectApi } from '../../api/projects'
@@ -83,20 +82,20 @@ export default function ProjectDetail() {
 
   if (loading) {
     return (
-      <PublicLayout>
+      <>
         <div className="max-w-3xl mx-auto px-4 py-16 text-surface-400 text-sm">Loading project…</div>
-      </PublicLayout>
+      </>
     )
   }
 
   if (error || !project) {
     return (
-      <PublicLayout>
+      <>
         <div className="max-w-3xl mx-auto px-4 py-16">
           <p className="text-surface-300 mb-4">Project not found.</p>
           <Link to="/projects" className="btn-secondary text-sm">All projects</Link>
         </div>
-      </PublicLayout>
+      </>
     )
   }
 
@@ -104,7 +103,7 @@ export default function ProjectDetail() {
   const tasks = project.tasks || []
 
   return (
-    <PublicLayout>
+    <>
       <div className="max-w-3xl mx-auto px-4 py-10">
         <PageBreadcrumbs
           className="mb-6"
@@ -179,6 +178,6 @@ export default function ProjectDetail() {
           </FixitPanel>
         )}
       </div>
-    </PublicLayout>
+    </>
   )
 }

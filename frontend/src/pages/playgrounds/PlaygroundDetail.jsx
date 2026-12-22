@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { ChevronLeft, Play, RotateCcw, Terminal, Database, Code2 } from 'lucide-react'
-import PublicLayout from '../../components/layout/PublicLayout'
 import { FixitPanel } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { playgroundApi } from '../../api/playgrounds'
@@ -72,23 +71,23 @@ export default function PlaygroundDetail() {
 
   if (loading) {
     return (
-      <PublicLayout>
+      <>
         <div className="max-w-4xl mx-auto px-4 py-16 animate-pulse">
           <div className="h-8 w-1/2 bg-surface-800 rounded mb-4" />
           <div className="h-64 bg-surface-900 rounded" />
         </div>
-      </PublicLayout>
+      </>
     )
   }
 
   if (notFound || !pg) {
     return (
-      <PublicLayout>
+      <>
         <div className="max-w-xl mx-auto px-4 py-24 text-center">
           <p className="text-surface-400 mb-4">Playground not found.</p>
           <Link to="/playgrounds" className="btn-secondary text-sm">All playgrounds</Link>
         </div>
-      </PublicLayout>
+      </>
     )
   }
 
@@ -100,7 +99,7 @@ export default function PlaygroundDetail() {
   }
 
   return (
-    <PublicLayout>
+    <>
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10">
         <Link to="/playgrounds" className="inline-flex items-center gap-1.5 text-sm text-surface-400 hover:text-accent-cyan mb-6">
           <ChevronLeft size={15} /> All playgrounds
@@ -174,6 +173,6 @@ export default function PlaygroundDetail() {
           </div>
         )}
       </div>
-    </PublicLayout>
+    </>
   )
 }

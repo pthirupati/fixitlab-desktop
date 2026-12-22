@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Play, FlaskConical, Zap, ShieldCheck, BookOpen, ArrowRight } from 'lucide-react'
-import PublicLayout from '../../components/layout/PublicLayout'
 import MarketingPageShell from '../../components/MarketingPageShell'
 import { FixitPanel } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
@@ -75,7 +74,7 @@ export default function Playgrounds() {
   }, [playgrounds])
 
   return (
-    <PublicLayout>
+    <>
       <MarketingPageShell
         eyebrow="Try it instantly"
         title="Playgrounds"
@@ -129,6 +128,6 @@ export default function Playgrounds() {
           <Link to="/tutorials" className="btn-secondary text-sm shrink-0">Browse Tutorials</Link>
         </FixitPanel>
       </MarketingPageShell>
-    </PublicLayout>
+    </>
   )
 }

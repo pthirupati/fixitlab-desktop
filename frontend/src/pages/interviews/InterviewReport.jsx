@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { interviewsApi } from '../../api/interviews'
-import { Award, TrendingUp, AlertCircle, Share2, Calendar, Linkedin, Printer } from 'lucide-react'
+import { Award, TrendingUp, AlertCircle, Share2, Calendar, Printer } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { PageHeader } from '../../components/design'
 import CompetencyScorecard from '../../components/interviews/CompetencyScorecard'
@@ -33,13 +33,6 @@ export default function InterviewReport() {
   const r = report || round?.report
   if (!r && !round) return <p className="text-surface-500 p-8">Loading report…</p>
   if (!r) return <p className="text-surface-500 p-8">No report yet.</p>
-
-  const linkedInUrl = () => {
-    const text = r.certificate?.linkedin_share_text
-      || `I completed an AI interview round on FixItLab — score ${Math.round(r.overall_score || 0)}/100.`
-    const url = `${window.location.origin}/verify-certificate`
-    return `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}&summary=${encodeURIComponent(text)}`
-  }
 
   const downloadIcal = async () => {
     try {
@@ -119,15 +112,9 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
             <Calendar size={12} /> Add to calendar
           </button>
         )}
-        <a href={linkedInUrl()} target="_blank" rel="noopener noreferrer" className="btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5">
-          <Linkedin size={12} /> Share on LinkedIn
-        </a>
         <button type="button" onClick={printReport} className="btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5">
           <Printer size={12} /> Download scorecard (PDF)
         </button>
-        <Link to="/interviews/analytics" className="btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5">
-          <TrendingUp size={12} /> My progress
-        </Link>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -217,21 +204,8 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
         <div className="glass-card p-4 border border-indigo-500/20 flex items-center gap-3">
           <Award className="text-indigo-400" size={20} />
           <p className="text-xs text-surface-400">
-            Next round unlocks from your campaign page. Complete all rounds for a shareable certificate.
+            Next round unlocks from your campaign page. Complete all rounds to finish the interview.
           </p>
-        </div>
-      )}
-
-      {round?.is_sample && (
-        <div className="glass-card p-5 border border-cyan-500/30 bg-cyan-500/5">
-          <p className="text-sm font-semibold text-cyan-300 mb-2">Sample complete — ready for the full experience?</p>
-          <p className="text-xs text-surface-400 mb-4">
-            Subscribe for 10 full interview attempts per year, 3–5 rounds each, hands-on labs, and FIXIT-INT certificates.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Link to="/interviews#interview-plans" className="btn-primary text-xs py-2 px-4">View plans</Link>
-            <Link to="/subscriptions" className="btn-secondary text-xs py-2 px-4">My subscriptions</Link>
-          </div>
         </div>
       )}
 

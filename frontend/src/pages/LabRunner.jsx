@@ -1974,7 +1974,6 @@ export default function LabRunner() {
   // Revenue lock: scenario link AND an active VMware/Datacenter subscription.
   const explicitVmwareScenario = scenario?.vmware_link === true
     || consolesInclude(scenario?.consoles, 'vmware')
-  const canVmwareConsole = userHasTechAccess(techSubs, 'vmware')
   const vmwareServerHref = `/vmware/${sessionId}?scenario=${scenario?.slug || ''}`
   const showSimVmwareLink = canOpenCompanionConsole(techSubs, explicitVmwareScenario, 'vmware') && (
     isAwxLab || isMonitoringLab || isWindowsGuiLab || isCommvaultLab || isNetappLab || isDellemcLab || isTerraformSimLab
@@ -1995,8 +1994,6 @@ export default function LabRunner() {
       : canOpenCompanionConsole(techSubs, true, 'datacenter')
   )
   // Locked chips: scenario needs the companion console but learner lacks the sub.
-  const showVmwareSubscribeHint = explicitVmwareScenario && !isVmwareLab && techSubs && !canVmwareConsole
-  const showDatacenterSubscribeHint = explicitDatacenterScenario && !isDatacenterLab && techSubs
     && !canDatacenterCompanion && !showDatacenterLink
     && techSlugLc !== 'ai-infra'
   // Academy AWS packs grade via Lab Server FIXED-OK (terminal primary), but
@@ -2108,14 +2105,6 @@ export default function LabRunner() {
         )
       )
     )
-  // Cross-tech labs (e.g. MAAS under ai-infra) mention AWX but must not open it
-  // without an Ansible subscription — show a subscribe affordance instead.
-  const wantsAwxCompanion = !isAwxLab && (
-    techSlugLc === 'ai-infra'
-    || consolesInclude(scenario?.consoles, 'awx')
-    || scenario?.awx_link === true
-  )
-  const showAwxSubscribeHint = wantsAwxCompanion && techSubs && !canAwxConsole
   // YAML-driven companion set (entitlements still gate the chips below).
   const yamlCompanionChips = companionChipsFromConsoles(scenario?.consoles, { techSlug: techSlugLc })
   const showVyosLink = isVyosLab || yamlCompanionChips.includes('vyos')
@@ -2160,9 +2149,7 @@ export default function LabRunner() {
   )
   const vmwareWorkflowHint = showVmwareCompanionLink
     ? 'Use vCenter for hypervisor steps, then return here and rescan/reboot.'
-    : showVmwareSubscribeHint
-      ? 'This lab needs VMware for hypervisor steps — subscribe to unlock Open VMware.'
-      : ''
+    : ''
 
   const primarySimProps = {
     sessionId,
@@ -2225,9 +2212,8 @@ export default function LabRunner() {
           <h1 className="text-xl font-bold text-white">Lab environment is not available</h1>
           <p className="text-surface-400 text-sm">
             This lab session is {session.status?.toLowerCase() || 'unavailable'}. The terminal cannot be opened.
-            Please contact support if you believe this is an error.
+            Go back to the scenario and start the lab again.
           </p>
-          <Link to="/contact" className="btn-primary inline-block">Contact support</Link>
           <Link to={`/scenarios/${scenario?.slug || ''}`} className="block text-sm text-accent-cyan hover:underline mt-2">
             Back to scenario
           </Link>
@@ -3157,15 +3143,6 @@ export default function LabRunner() {
                   <ExternalLink size={12} /> Open VMware
                 </a>
               )}
-              {showVmwareSubscribeHint && (
-                <Link
-                  to="/technologies/vmware"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-amber-500/40 text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 font-semibold text-[11px]"
-                  title="This lab needs VMware for hypervisor steps. Subscribe to unlock Open VMware."
-                >
-                  <Lock size={12} /> Subscribe to VMware
-                </Link>
-              )}
               {showHostedAwsLink && (
                 <button
                   type="button"
@@ -3209,15 +3186,6 @@ export default function LabRunner() {
                 >
                   <ExternalLink size={12} /> Open Datacenter
                 </button>
-              )}
-              {showDatacenterSubscribeHint && (
-                <Link
-                  to="/technologies/datacenter"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-amber-500/40 text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 font-semibold text-[11px]"
-                  title="This lab needs Datacenter for rack/BMC steps. Subscribe to unlock Open Datacenter."
-                >
-                  <Lock size={12} /> Subscribe to Datacenter
-                </Link>
               )}
               {showAwxLink && (
                 <button
@@ -3415,15 +3383,6 @@ export default function LabRunner() {
               <ExternalLink size={12} /> Open VMware
             </Link>
           )}
-          {showVmwareSubscribeHint && (
-            <Link
-              to="/technologies/vmware"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-amber-500/40 text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 text-[10px] font-semibold"
-              title="Subscribe to VMware to unlock the vCenter console for this lab."
-            >
-              <Lock size={12} /> Subscribe to VMware
-            </Link>
-          )}
           {showDatacenterLink && (
             <button
               type="button"
@@ -3434,15 +3393,6 @@ export default function LabRunner() {
             >
               <ExternalLink size={12} /> Open Datacenter
             </button>
-          )}
-          {showDatacenterSubscribeHint && (
-            <Link
-              to="/technologies/datacenter"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-amber-500/40 text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 text-[10px] font-semibold"
-              title="Subscribe to Datacenter to unlock the rack / BMC floor for this lab."
-            >
-              <Lock size={12} /> Subscribe to Datacenter
-            </Link>
           )}
           {isCrossTechMonitoring && !isCrossTechMonitoringSplit && (
             <button
@@ -3548,15 +3498,6 @@ export default function LabRunner() {
             >
               <ExternalLink size={12} /> Open AWX
             </button>
-          )}
-          {showAwxSubscribeHint && (
-            <Link
-              to="/pricing?tech=ansible"
-              title="AWX requires an Ansible subscription"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold border-amber-500/40 text-amber-300 bg-amber-500/10"
-            >
-              Subscribe for AWX
-            </Link>
           )}
           {/* AWS for terraform / academy uses showHostedAwsLink ("Open AWS") — do not duplicate. */}
           {isTerraformSimLab && (

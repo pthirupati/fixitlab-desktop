@@ -5,9 +5,6 @@ import ErrorBoundary from './components/ErrorBoundary'
 import OfflineBanner from './components/OfflineBanner'
 import ScrollToTop from './components/ScrollToTop'
 import AppRouter from './router/AppRouter'
-import ChangelogModal from './components/ChangelogModal'
-import LegalReacceptanceModal from './components/LegalReacceptanceModal'
-import useSessionTimeout from './hooks/useSessionTimeout'
 import { useThemeStore } from './store/themeStore'
 import { useAuthStore } from './store/authStore'
 import { authApi } from './api/auth'
@@ -16,11 +13,6 @@ import { IS_DESKTOP } from './desktop/env'
 import DesktopBoot from './desktop/DesktopBoot'
 import UpdateBanner from './desktop/UpdateBanner'
 import { ensureDesktopSession } from './desktop/api'
-
-function SessionMonitor() {
-  useSessionTimeout()
-  return null
-}
 
 function ThemeInit() {
   const initTheme = useThemeStore((s) => s.initTheme)
@@ -87,10 +79,7 @@ function AppShell() {
     <AuthBootValidator>
       <ScrollToTop />
       <OfflineBanner />
-      {!IS_DESKTOP && <SessionMonitor />}
       <DismissableToaster />
-      {!IS_DESKTOP && <ChangelogModal />}
-      {!IS_DESKTOP && <LegalReacceptanceModal />}
       <AppRouter />
       {IS_DESKTOP && <UpdateBanner />}
     </AuthBootValidator>

@@ -161,6 +161,9 @@ export default function DesktopSettings() {
         <p className="text-xs text-surface-500 mt-3 mb-0">
           Your progress, notes and interview transcripts never leave this computer. The only network request the app makes by itself is the update check.
         </p>
+        <p className="text-xs text-surface-500 mt-2 mb-0">
+          FixItLab Desktop is provided as is, for personal learning. Lab environments are simulated or run in local containers, so nothing you do in a lab affects real systems.
+        </p>
         <button className="btn-secondary text-sm mt-4" onClick={async () => { await desktopApi.saveSetup({ setup_complete: false }); window.location.assign('/') }}>Run setup again</button>
       </Section>
     </div>

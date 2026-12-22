@@ -1,50 +1,30 @@
-import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
+import { Outlet, Link, useLocation } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import {
-  LayoutDashboard, Target, Trophy, User, LogOut, Shield, Menu, X, Bookmark, Layers, Sun, Moon, History, Award, MessageSquare, Search, Mic2, CreditCard, Bot, FolderKanban, Cpu,
+  LayoutDashboard, Target, Trophy, User, Menu, X, Bookmark, Layers, Sun, Moon, History, Award, Search, Mic2, FolderKanban, Cpu, BookOpen,
 } from '../../ui/eagerIcons'
-import { IS_DESKTOP } from '../../desktop/env'
 import { useState, useEffect, useRef } from 'react'
-import NotificationBell from './NotificationBell'
-import SupportBotWidget from '../SupportBotWidget'
 import api from '../../api/client'
-import { authApi } from '../../api/auth'
-import { PlatformBanners } from '../PlatformBanners'
-import CampaignBanner from '../CampaignBanner'
 import { FixitLogo } from '../design'
-import { useFetch } from '../../hooks/useFetch'
 import { useModalA11y } from '../ConfirmModal'
 
 const navItems = [
   { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { path: '/technologies', icon: Layers, label: 'Technologies' },
-  // Journeys stay on the public marketing nav (pre-login). Authenticated users
-  // discover paths via Dashboard / Onboarding — not a duplicate sidebar entry.
-  // Lab Consoles (/simulators) removed: every card linked to /technologies/:slug.
+  { path: '/scenarios', icon: Target, label: 'Scenarios' },
+  { path: '/tutorials', icon: BookOpen, label: 'Tutorials' },
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
-  { path: '/scenarios', icon: Target, label: 'All Scenarios' },
+  { path: '/certifications', icon: Award, label: 'Certifications' },
   { path: '/interviews', icon: Mic2, label: 'Interviews' },
-  { path: '/leaderboard', icon: Trophy, label: 'Leaderboard' },
-  { path: '/achievements', icon: Award, label: 'Achievements' },
-  { path: '/subscriptions', icon: CreditCard, label: 'Subscriptions' },
+  { path: '/achievements', icon: Trophy, label: 'Achievements' },
   { path: '/bookmarks', icon: Bookmark, label: 'Bookmarks' },
-  { path: '/community', icon: MessageSquare, label: 'Community' },
-  { path: '/lab-history', icon: History, label: 'Lab History' },
-  { path: '/team', icon: Shield, label: 'My Team' },
+  { path: '/lab-history', icon: History, label: 'History' },
   { path: '/profile', icon: User, label: 'Profile' },
-  { path: '/desktop', icon: Cpu, label: 'Settings & Updates', desktopOnly: true },
+  { path: '/desktop', icon: Cpu, label: 'Settings & Updates' },
 ]
 
-// Desktop has no subscriptions or team purchases; the server build has no desktop settings.
-const DESKTOP_HIDDEN_NAV = new Set(['/subscriptions', '/team', '/leaderboard', '/community'])
-
-
-function openSupportBot() {
-  window.dispatchEvent(new CustomEvent('fixitlab-support-open'))
-}
-
-function SidebarContent({ navVisible, location, user, theme, toggleTheme, handleLogout, onNavClick, showInterviewPromo }) {
+function SidebarContent({ navVisible, location, user, theme, toggleTheme, onNavClick }) {
   return (
     <>
       <div className="shrink-0 px-3.5 pt-[18px] pb-4">
@@ -68,56 +48,9 @@ function SidebarContent({ navVisible, location, user, theme, toggleTheme, handle
           )
         })}
 
-        {!IS_DESKTOP && (
-        <button
-          type="button"
-          onClick={() => { openSupportBot(); onNavClick?.() }}
-          className="flex items-center gap-3 px-3 py-2.5 rounded-[11px] text-[13.5px] font-medium transition-all w-full text-white/60 hover:text-white hover:bg-white/[0.05]"
-        >
-          <Bot size={18} aria-hidden="true" />
-          Help & Support
-        </button>
-        )}
-
-        {user?.is_staff && (
-          <>
-            <div className="my-3 border-t border-white/[0.07]" />
-            <Link
-              to="/admin"
-              onClick={onNavClick}
-              className={`sidebar-nav-link ${
-                location.pathname.startsWith('/admin')
-                  ? 'sidebar-nav-active !border-accent-purple/30 !shadow-[inset_3px_0_0_rgb(var(--a-purple))]'
-                  : 'sidebar-nav-idle'
-              }`}
-            >
-              <Shield size={18} />
-              Admin Panel
-            </Link>
-          </>
-        )}
       </nav>
 
-      {showInterviewPromo && (
-        <div className="shrink-0 px-2.5 pb-3 mt-3">
-          <div className="fx-interview-promo">
-            <div className="flex items-center gap-2 mb-2">
-              <Mic2 size={15} className="text-accent-purple/80" />
-              <span className="text-[12.5px] font-bold text-white">Interview Studio</span>
-            </div>
-            <p className="text-[11.5px] text-white/50 mb-2.5 leading-snug">Free 10-min sample available</p>
-            <Link
-              to="/interviews"
-              onClick={onNavClick}
-              className="block text-center text-xs font-semibold py-2 rounded-[9px] text-white bg-gradient-to-br from-accent-purple to-accent-cyan hover:opacity-95 transition-opacity"
-            >
-              Start practice
-            </Link>
-          </div>
-        </div>
-      )}
-
-      <div className="shrink-0 p-2.5 border-t border-white/[0.07] lg:hidden">
+      <div className="shrink-0 p-2.5 border-t border-white/[0.07] min-[1100px]:hidden">
         <div className="flex items-center gap-2 px-2 py-2">
           <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-accent-cyan to-accent-purple flex items-center justify-center text-xs font-bold text-white shrink-0">
             {user?.first_name?.[0]?.toUpperCase() || user?.username?.[0]?.toUpperCase() || 'U'}
@@ -136,12 +69,6 @@ function SidebarContent({ navVisible, location, user, theme, toggleTheme, handle
           >
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
-          {!IS_DESKTOP && <NotificationBell />}
-          {!IS_DESKTOP && (
-          <button type="button" onClick={handleLogout} className="p-1.5 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-surface-500 hover:text-accent-red transition-colors shrink-0" aria-label="Logout">
-            <LogOut size={16} />
-          </button>
-          )}
         </div>
       </div>
     </>
@@ -152,13 +79,8 @@ export default function MainLayout() {
   const { user } = useAuthStore()
   const { theme, toggleTheme } = useThemeStore()
   const location = useLocation()
-  const navigate = useNavigate()
   const [mobileOpen, setMobileOpen] = useState(false)
   const mobileNavRef = useModalA11y(mobileOpen, () => setMobileOpen(false))
-  const { data: platformConfig } = useFetch('/config/', {
-    config: { silentError: true },
-    initialData: null,
-  })
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -166,12 +88,7 @@ export default function MainLayout() {
   const searchRef = useRef(null)
   const searchInputRef = useRef(null)
   const shortcutsPanelRef = useModalA11y(showShortcuts, () => setShowShortcuts(false))
-  const navVisible = navItems.filter(item =>
-    (item.path !== '/interviews' || platformConfig?.interview_enabled !== false)
-    && (!item.desktopOnly || IS_DESKTOP)
-    && !(IS_DESKTOP && DESKTOP_HIDDEN_NAV.has(item.path))
-  )
-  const showInterviewPromo = platformConfig?.interview_enabled !== false
+  const navVisible = navItems
 
   const isLabRoute = location.pathname.startsWith('/lab/')
   const isInterviewRoute = /^\/interviews\/(room|round|async)\//.test(location.pathname)
@@ -231,11 +148,6 @@ export default function MainLayout() {
     return () => window.removeEventListener('keydown', onKey)
   }, [isFullscreenRoute])
 
-  const handleLogout = async () => {
-    await authApi.logout()
-    navigate('/login')
-  }
-
   return (
     <div className="h-screen flex overflow-hidden bg-[#080a16] relative">
       <a
@@ -252,16 +164,14 @@ export default function MainLayout() {
       </div>
 
       {/* Desktop sidebar — fixed height, nav scrolls internally */}
-      <aside className="hidden lg:flex lg:flex-col w-[248px] shrink-0 h-screen fx-sidebar z-30">
+      <aside className="hidden min-[1100px]:flex min-[1100px]:flex-col w-[248px] shrink-0 h-screen fx-sidebar z-30">
         <SidebarContent
           navVisible={navVisible}
           location={location}
           user={user}
           theme={theme}
           toggleTheme={toggleTheme}
-          handleLogout={handleLogout}
           onNavClick={() => {}}
-          showInterviewPromo={showInterviewPromo}
         />
       </aside>
 
@@ -274,7 +184,7 @@ export default function MainLayout() {
         aria-label={mobileOpen ? 'Main navigation' : undefined}
         aria-hidden={!mobileOpen}
         className={`
-        lg:hidden fixed inset-y-0 left-0 z-50 w-[248px] flex flex-col h-screen fx-sidebar outline-none
+        min-[1100px]:hidden fixed inset-y-0 left-0 z-50 w-[248px] flex flex-col h-screen fx-sidebar outline-none
         transform transition-transform duration-300
         ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}
       `}
@@ -285,30 +195,26 @@ export default function MainLayout() {
           user={user}
           theme={theme}
           toggleTheme={toggleTheme}
-          handleLogout={handleLogout}
           onNavClick={() => setMobileOpen(false)}
-          showInterviewPromo={showInterviewPromo}
         />
       </aside>
 
       {mobileOpen && (
-        <div className="fixed inset-0 bg-black/50 z-40 lg:hidden" onClick={() => setMobileOpen(false)} />
+        <div className="fixed inset-0 bg-black/50 z-40 min-[1100px]:hidden" onClick={() => setMobileOpen(false)} />
       )}
 
       {/* Main column — only this area scrolls */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 relative z-10">
         <header className="sticky top-0 shrink-0 z-40 fx-topbar">
           {/* Mobile toggle + banners */}
-          <div className="overflow-x-auto">
-            <div className="min-w-max lg:min-w-0">
-              <div className="lg:hidden flex items-center gap-3 px-4 py-3">
+          <div>
+            <div>
+              <div className="min-[1100px]:hidden flex items-center gap-3 px-4 py-3">
                 <button type="button" onClick={() => setMobileOpen(!mobileOpen)} className="p-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-surface-400" aria-label={mobileOpen ? 'Close menu' : 'Open menu'}>
                   {mobileOpen ? <X size={20} /> : <Menu size={20} />}
                 </button>
                 <FixitLogo to="/dashboard" size="sm" />
               </div>
-              <PlatformBanners config={platformConfig} showMaintenance={!isFullscreenRoute} showPromo={false} />
-              {!isFullscreenRoute && <CampaignBanner placement="banner_top" />}
             </div>
           </div>
 
@@ -364,7 +270,7 @@ export default function MainLayout() {
 
               <div className="flex-1 hidden sm:block" />
 
-              <div className="hidden lg:flex items-center gap-2.5 shrink-0">
+              <div className="hidden min-[1100px]:flex items-center gap-2.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowShortcuts(true)}
@@ -382,7 +288,6 @@ export default function MainLayout() {
                 >
                   {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
                 </button>
-                {!IS_DESKTOP && <NotificationBell variant="topbar" />}
                 <Link
                   to="/profile"
                   className="flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-xl bg-white/[0.04] border border-white/10 hover:bg-white/[0.07] transition-colors"
@@ -397,27 +302,17 @@ export default function MainLayout() {
                     <p className="text-[11px] text-white/45 m-0">Member</p>
                   </div>
                 </Link>
-                {!IS_DESKTOP && (
-                <button
-                  onClick={handleLogout}
-                  className="w-10 h-10 rounded-[11px] flex items-center justify-center bg-white/[0.04] border border-white/10 text-white/50 hover:text-accent-red hover:bg-white/[0.09] transition-colors"
-                  aria-label="Logout"
-                >
-                  <LogOut size={16} />
-                </button>
-                )}
               </div>
             </div>
           )}
         </header>
 
-        <main id="main-content" className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden ${isFullscreenRoute ? 'p-0' : 'p-3 sm:p-6 lg:p-8'}`} role="main">
-          <div className={isFullscreenRoute ? 'h-full min-h-0' : 'max-w-[1180px] w-full mx-auto'}>
+        <main id="main-content" className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden ${isFullscreenRoute ? 'p-0' : 'p-3 sm:p-6 min-[1100px]:p-8'}`} role="main">
+          <div className={isFullscreenRoute ? 'h-full min-h-0' : 'max-w-[1480px] w-full mx-auto'}>
             <Outlet />
           </div>
         </main>
       </div>
-      {!IS_DESKTOP && <SupportBotWidget />}
 
       {showShortcuts && (
         <div

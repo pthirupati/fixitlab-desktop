@@ -35,21 +35,9 @@ const SRC = path.resolve(HERE, '..')
  * so "0 inbound links" is the correct state rather than evidence of rot.
  */
 const DEEP_LINK_ONLY = {
-  '/reset-password':
-    'Emailed link. Producer: backend accounts/views.py:863 builds FRONTEND_URL/reset-password?token=.',
-  '/unsubscribe':
-    'Emailed link. Producer: backend notifications/unsubscribe.py:29 marketing_unsubscribe_url(). '
-    + 'Required for CAN-SPAM / RFC 8058 compliance — deleting it fails no frontend test.',
-  '/interviews/invite/:token':
-    'Emailed invitation. Producer: backend interviews/services/invitations.py:26.',
-  '/auth/callback/:provider':
-    'OAuth redirect target handed to the provider by utils/oauth.js:17; the provider navigates here.',
-  '/support':
-    'Legacy inbound URL kept as a <Navigate> alias to /contact so old links and printed '
-    + 'material do not 404. Intentionally unlinked — new links should point at /contact.',
   '/simulators':
-    'Retired Lab Consoles page kept for bookmarks and printed links; public + auth nav '
-    + 'no longer advertise it (every card redirected to /technologies/:slug). '
+    'Retired Lab Consoles page kept for bookmarks and printed links; the nav no longer '
+    + 'advertises it (every card redirected to /technologies/:slug). '
     + 'Intentionally unlinked — new entry is Technologies.',
 }
 
@@ -123,7 +111,7 @@ const isReachable = (route) => {
 describe('route reachability (audit L2303)', () => {
   it('parses a plausible route table and link corpus', () => {
     // Sanity: if either extractor silently breaks, everything below passes vacuously.
-    expect(routes.length).toBeGreaterThan(50)
+    expect(routes.length).toBeGreaterThan(25)
     expect(targets.length).toBeGreaterThan(50)
     expect(routes).toContain('/dashboard')
   })

@@ -42,7 +42,8 @@ Locally: `make app-mac` on a Mac, `make app-win` on Windows.
 
 Installers are **unsigned** (no paid certificates). First launch needs one confirmation:
 macOS: right-click the app, Open (or System Settings, Privacy & Security, Open Anyway).
-Windows: SmartScreen, More info, Run anyway. Because an unsigned Mac app cannot replace itself,
+Windows: SmartScreen, More info, Run anyway.
+If macOS says FixItLab "is damaged", run `xattr -cr /Applications/FixItLab.app` once and open it again (the app is ad-hoc signed; this only clears the download quarantine flag). Because an unsigned Mac app cannot replace itself,
 the in-app "Update app" button opens the download page; **scenario packs update in place**.
 
 ## Website and downloads (Vercel)

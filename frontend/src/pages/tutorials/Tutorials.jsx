@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BookOpen, Clock, ArrowRight, Layers, Terminal, Search, GraduationCap, ChevronDown, ChevronRight } from 'lucide-react'
-import PublicLayout from '../../components/layout/PublicLayout'
 import MarketingPageShell from '../../components/MarketingPageShell'
 import { FixitPanel } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
@@ -197,7 +196,7 @@ export default function Tutorials() {
   }, [curriculum, query, topicParam, courseParam])
 
   return (
-    <PublicLayout>
+    <>
       <div className="tutorial-page">
       <MarketingPageShell
         eyebrow="Learn by doing"
@@ -279,6 +278,6 @@ export default function Tutorials() {
         )}
       </MarketingPageShell>
       </div>
-    </PublicLayout>
+    </>
   )
 }

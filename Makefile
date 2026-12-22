@@ -3,7 +3,7 @@ PY := backend/.venv/bin/python
 TEST_SETTINGS := DJANGO_SETTINGS_MODULE=config.test_settings
 
 .DEFAULT_GOAL := help
-.PHONY: help setup dev test frontend catalog backend-bundle app-mac app-win site-manifest clean
+.PHONY: e2e help setup dev test frontend catalog backend-bundle app-mac app-win site-manifest clean
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -39,6 +39,10 @@ app-win: backend-bundle  ## Build the Windows installer (run on Windows)
 
 site-manifest:  ## Publish site/manifest.src.json as site/manifest.json (no signing key needed)
 	cp site/manifest.src.json site/manifest.json
+
+e2e:  ## Restart-persistence and scenario-update end-to-end checks (needs build/catalog)
+	$(PY) tools/e2e/persistence.py
+	$(PY) tools/e2e/update_flow.py
 
 clean:  ## Remove build output
 	rm -rf build frontend/dist-desktop desktop-app/dist

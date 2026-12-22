@@ -9,13 +9,12 @@ import ScenarioIssueBar from '../components/ScenarioIssueBar'
 import JiraTeamGuide from '../components/JiraTeamGuide'
 import StickyPageToolbar from '../components/StickyPageToolbar'
 import ScenarioNarrative from '../components/scenarios/ScenarioNarrative'
-import LimitReachedModal from '../components/LimitReachedModal'
 import { useAuthStore } from '../store/authStore'
 import { getScenarioSimInfo } from '../utils/simScenario'
 import {
   Clock, Target, Lightbulb, Play, CheckCircle2,
   Wrench, Skull, ArrowLeft, BookmarkPlus, Bookmark,
-  Users, BarChart3, Hash, Lock, Eye, Zap, Star, Send, Monitor, BookOpen,
+  Users, BarChart3, Hash, Eye, Star, Send, Monitor, BookOpen
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { PageHeader } from '../components/design'
@@ -48,7 +47,6 @@ export default function ScenarioDetail() {
   const [loading, setLoading] = useState(true)
   const [starting, setStarting] = useState(false)
   const [showSolution, setShowSolution] = useState(false)
-  const [limitInfo, setLimitInfo] = useState(null)
   // The API returns {average_score, has_enough_ratings, total_ratings,
   // distribution, recent_reviews}. This page read `r.ratings || r.results` —
   // neither key has ever existed, so the reviews list rendered "No reviews yet"
@@ -146,16 +144,7 @@ export default function ScenarioDetail() {
   }, [isAuthenticated, scenario?.id, starting])
 
   const handleStartLab = async () => {
-    if (!isAuthenticated) { navigate('/login'); return }
-    if (scenario.is_accessible === false) {
-      toast.error('Subscribe to this technology first')
-      navigate('/pricing')
-      return
-    }
-    // Audit Z6-9: warn before provisioning, not after. Starting is what consumes a
-    // daily lab slot, so the interstitial has to come first — checked after the
-    // auth and subscription gates so a phone user is not warned about a lab they
-    // cannot start anyway.
+    // Warn before provisioning, not after (small-screen interstitial).
     if (!labGate.guard(() => { void startLabNow() })) return
     await startLabNow()
   }
@@ -189,12 +178,7 @@ export default function ScenarioDetail() {
       navigate(`/lab/${session.id}`, { state: { techSlug: scenario.technology?.slug || '' } })
     } catch (err) {
       const data = err.response?.data
-      if (data?.code === 'LIMIT_REACHED') {
-        setLimitInfo(data)
-      } else if (data?.code === 'SUBSCRIPTION_REQUIRED') {
-        toast.error(`Subscription required for ${data.technology}`)
-        navigate('/pricing')
-      } else {
+      {
         const msg = data?.error || 'Failed to start lab'
         toast.error(msg)
         // Only reconnect to an existing session when the API explicitly says to
@@ -270,23 +254,12 @@ export default function ScenarioDetail() {
   // most recent reviews *with text*, so it was never the scenario's average.
   const avgRating = ratingSummary?.has_enough_ratings ? ratingSummary.average_score : null
 
-  const locked = scenario.is_accessible === false || scenario.subscription_required === true
   const simInfo = getScenarioSimInfo(scenario)
 
-  // Locked paid labs keep marketing chrome (title / difficulty / tech) but the
-  // Start action and incident brief are paywalled — see backend ScenarioDetailView.
-  const startButton = locked ? (
-    <Link
-      to={`/pricing?technology=${scenario.technology?.slug || ''}`}
-      className="btn-primary w-full sm:w-auto px-8 py-3.5 text-base flex items-center justify-center gap-2.5"
-    >
-      <Lock size={18} />
-      Subscribe to start
-    </Link>
-  ) : (
+  const startButton = (
     <button
       onClick={handleStartLab}
-      disabled={starting || !!limitInfo}
+      disabled={starting}
       className="btn-primary w-full sm:w-auto px-8 py-3.5 text-base flex items-center justify-center gap-2.5 disabled:opacity-50"
     >
       {starting ? (
@@ -467,27 +440,6 @@ export default function ScenarioDetail() {
         </div>
       </div>
 
-      {/* Daily-limit popup window */}
-      <LimitReachedModal info={limitInfo} onClose={() => setLimitInfo(null)} />
-
-      {/* Banners */}
-      {scenario.is_accessible === false && (
-        <div className="glass-card p-5 border-accent-purple/20 bg-accent-purple/5">
-          <div className="flex items-start gap-3">
-            <Lock size={18} className="text-accent-purple mt-0.5" />
-            <div>
-              <h3 className="text-base font-semibold text-white mb-1">Subscription Required</h3>
-              <p className="text-sm text-surface-400 mb-3">
-                Subscribe to <span className="text-white font-medium">{scenario.technology?.name}</span> to start this lab and open the incident ticket.
-              </p>
-              <Link to="/pricing" className="btn-primary text-sm px-4 py-2 inline-flex items-center gap-1.5">
-                <Zap size={14} /> View Pricing
-              </Link>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Description */}
       {simInfo && (
         <div className="glass-card p-5 border-l-4" style={{ borderLeftColor: simInfo.accent }}>
@@ -504,41 +456,7 @@ export default function ScenarioDetail() {
         </div>
       )}
 
-      {locked ? (
-        <div className="relative overflow-hidden glass-card p-6 border-accent-purple/20">
-          <div className="select-none pointer-events-none blur-sm opacity-40 space-y-4" aria-hidden>
-            <h2 className="text-base font-semibold text-white">Incident briefing</h2>
-            <div className="space-y-3">
-              <div className="h-3 bg-surface-700 rounded w-full" />
-              <div className="h-3 bg-surface-700 rounded w-11/12" />
-              <div className="h-3 bg-surface-700 rounded w-4/5" />
-              <div className="h-3 bg-surface-700 rounded w-10/12" />
-            </div>
-            <h2 className="text-base font-semibold text-white pt-2">Expected outcome</h2>
-            <div className="space-y-2">
-              <div className="h-3 bg-surface-700 rounded w-3/4" />
-              <div className="h-3 bg-surface-700 rounded w-2/3" />
-            </div>
-          </div>
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-surface-950/55 backdrop-blur-[1px] p-6 text-center">
-            <Lock size={22} className="text-accent-purple" />
-            <div>
-              <p className="text-base font-semibold text-white mb-1">Full incident brief locked</p>
-              <p className="text-sm text-surface-400 max-w-md mx-auto">
-                Subscribe to{' '}
-                <span className="text-white font-medium">{scenario.technology?.name || 'this technology'}</span>
-                {' '}to unlock the narrative, objectives, and lab briefing.
-              </p>
-            </div>
-            <Link
-              to={`/pricing?technology=${scenario.technology?.slug || ''}`}
-              className="btn-primary text-sm px-4 py-2 inline-flex items-center gap-1.5"
-            >
-              <Zap size={14} /> Subscribe to unlock
-            </Link>
-          </div>
-        </div>
-      ) : (
+      {(
         <>
           <ScenarioNarrative scenario={scenario} />
 

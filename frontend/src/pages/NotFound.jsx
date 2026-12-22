@@ -23,15 +23,15 @@ export default function NotFound() {
             <p className="fx-page-eyebrow mb-2">Not found</p>
             <h2 className="text-2xl font-display font-bold text-white mb-2">Page not found</h2>
             <p className="text-surface-400 text-sm">
-              The page you&apos;re looking for doesn&apos;t exist or has been moved.
+              The page you&apos;re looking for isn&apos;t part of the desktop app.
             </p>
           </div>
           <div className="flex gap-3 justify-center pt-2">
             <Link
-              to="/"
+              to="/dashboard"
               className="flex items-center gap-2 px-4 py-2.5 btn-primary text-sm font-semibold"
             >
-              <Home size={16} /> Home
+              <Home size={16} /> Dashboard
             </Link>
             <button
               type="button"

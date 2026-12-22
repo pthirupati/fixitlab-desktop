@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FolderKanban, ArrowRight, Clock } from 'lucide-react'
-import PublicLayout from '../../components/layout/PublicLayout'
 import MarketingPageShell from '../../components/MarketingPageShell'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { projectApi } from '../../api/projects'
@@ -79,7 +78,7 @@ export default function Projects() {
   }, [projects])
 
   return (
-    <PublicLayout>
+    <>
       <MarketingPageShell
         eyebrow="Build end-to-end"
         title="Capstone Projects"
@@ -104,6 +103,6 @@ export default function Projects() {
           </div>
         )}
       </MarketingPageShell>
-    </PublicLayout>
+    </>
   )
 }

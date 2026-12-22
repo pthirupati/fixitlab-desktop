@@ -15,11 +15,11 @@ describe('ScenarioIssueBar load states', () => {
     bar({ jiraStatus: 'loading' })
     expect(screen.getByText(/Loading incident details/)).toBeTruthy()
   })
-  it('replaces the spinner copy with a subscription note on 403', () => {
+  it('replaces the spinner copy with an unavailable note on 403', () => {
     bar({ jiraStatus: 'denied' })
     expect(screen.queryByText(/Loading incident details/)).toBeNull()
-    expect(screen.getByTestId('issue-bar-denied').textContent).toMatch(/Linux Administration/)
-    expect(screen.getByRole('link', { name: /subscription plans/i }).getAttribute('href')).toBe('/pricing')
+    expect(screen.getByTestId('issue-bar-denied').textContent).toMatch(/not available/)
+    expect(screen.queryByRole('link', { name: /subscription/i })).toBeNull()
   })
   it('shows a failure note on a non-403 error', () => {
     bar({ jiraStatus: 'error' })

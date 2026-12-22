@@ -50,7 +50,7 @@ export default function InterviewCampaign() {
     try {
       const dt = at || new Date(Date.now() + 3600000).toISOString()
       await interviewsApi.scheduleRound(round.id, dt)
-      toast.success('Round scheduled — check your email')
+      toast.success('Round scheduled')
       setRescheduleRoundId(null)
       load()
     } catch (e) {
@@ -70,13 +70,7 @@ export default function InterviewCampaign() {
   }
 
   const startRound = async (round) => {
-    // One-way async video rounds use the recording room; live rounds use the
-    // real-time interview room.
-    if (round.mode === 'async_video' || campaign?.mode === 'async_video') {
-      navigate(`/interviews/async/${round.id}`)
-    } else {
-      navigate(`/interviews/room/${round.id}`)
-    }
+    navigate(`/interviews/room/${round.id}`)
   }
 
   if (loading) return <p className="text-surface-500 text-sm p-8">Loading…</p>
@@ -113,12 +107,6 @@ export default function InterviewCampaign() {
           <div>
             <p className="text-sm font-medium text-emerald-300">All rounds cleared!</p>
             <p className="text-xs text-surface-400">Certificate: {campaign.certificate_id}</p>
-            <Link
-              to={`/verify-certificate?certificate_id=${campaign.certificate_id}`}
-              className="text-xs text-indigo-400 hover:underline mt-1 inline-block"
-            >
-              Verify & share →
-            </Link>
           </div>
         </div>
       )}

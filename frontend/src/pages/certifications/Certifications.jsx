@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Award, ArrowRight, Layers, ShieldCheck } from 'lucide-react'
-import PublicLayout from '../../components/layout/PublicLayout'
 import MarketingPageShell from '../../components/MarketingPageShell'
 import { FixitPanel } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
@@ -65,7 +64,7 @@ export default function Certifications() {
   }, [])
 
   return (
-    <PublicLayout>
+    <>
       <MarketingPageShell
         eyebrow="Get certified"
         title="Certification Prep Tracks"
@@ -81,7 +80,6 @@ export default function Certifications() {
               </p>
             </div>
           </div>
-          <Link to="/verify-certificate" className="btn-secondary text-sm shrink-0">Verify a certificate</Link>
         </FixitPanel>
 
         {loading ? (
@@ -103,6 +101,6 @@ export default function Certifications() {
           </div>
         )}
       </MarketingPageShell>
-    </PublicLayout>
+    </>
   )
 }

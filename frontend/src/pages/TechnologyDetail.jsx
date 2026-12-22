@@ -14,9 +14,7 @@ import FxPanel from '../ui/FxPanel'
 import FxStatCard from '../ui/FxStatCard'
 import ScrollReveal from '../ui/ScrollReveal'
 import { fadeUp, staggerContainer, viewportOnce } from '../ui/motion'
-import { useAuthStore } from '../store/authStore'
 import { usePageTitle } from '../hooks/usePageTitle'
-import LimitReachedModal from '../components/LimitReachedModal'
 import SmallScreenLabGate, { useSmallScreenLabGate } from '../components/SmallScreenLabGate'
 import PageBreadcrumbs from '../components/PageBreadcrumbs'
 
@@ -111,7 +109,6 @@ function ScenarioListRow({ scenario, className = '' }) {
   const isCompleted = scenario.user_progress?.completed
   const inProgress = scenario.user_progress?.attempts > 0 && !isCompleted
   const diff = difficultyConfig[scenario.difficulty] || difficultyConfig.medium
-  const locked = scenario.is_accessible === false
   return (
     <Link
       to={`/scenarios/${scenario.slug}`}
@@ -145,9 +142,8 @@ function ScenarioListRow({ scenario, className = '' }) {
         )}
       </div>
       <span className="text-[11px] font-semibold shrink-0" style={{ color: isCompleted ? '#56e0b0' : inProgress ? '#feb155' : scenario.is_free ? '#56e0b0' : 'rgba(255,255,255,.35)' }}>
-        {isCompleted ? 'Done' : inProgress ? 'In progress' : locked ? 'Locked' : scenario.is_free ? 'Start free' : 'Start'}
+        {isCompleted ? 'Done' : inProgress ? 'In progress' : scenario.is_free ? 'Start free' : 'Start'}
       </span>
-      {locked && !scenario.is_free && <Lock size={12} className="text-white/30 shrink-0" />}
     </Link>
   )
 }
@@ -259,14 +255,12 @@ const AWS_LEARNING_TRACKS = [
 export default function TechnologyDetail() {
   const { slug } = useParams()
   const navigate = useNavigate()
-  const { isAuthenticated } = useAuthStore()
   const [techDetail, setTechDetail] = useState(null)
   const labGate = useSmallScreenLabGate()
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('scenarios')
   const [techTutorials, setTechTutorials] = useState([])
   const [awsTrack, setAwsTrack] = useState('')
-  const [limitInfo, setLimitInfo] = useState(null)
 
   usePageTitle(
     techDetail?.name,
@@ -335,14 +329,8 @@ export default function TechnologyDetail() {
           return
         } catch (e) {
           const data = e?.response?.data
-          if (data?.code === 'LIMIT_REACHED') {
-            setLimitInfo(data)
-            return
-          }
-          // Tell the user why the workspace didn't open instead of silently
-          // dropping to the checklist (e.g. a subscription-gated lab).
           if (e?.response?.status === 403) {
-            toast.error(e.response?.data?.error || 'Subscribe to this technology to open the project workspace.')
+            toast.error(data?.error || 'Could not open the project workspace.')
           }
           // Fall through to the checklist view if the environment can't start.
         }
@@ -404,13 +392,6 @@ export default function TechnologyDetail() {
       for (const t of s.tags || []) tags.add(t.name)
     }
     return [...tags].slice(0, 12)
-  }, [techDetail])
-
-  const isSubscribed = useMemo(() => {
-    const scenarios = techDetail?.scenarios || []
-    const paid = scenarios.filter(s => !s.is_free)
-    if (!paid.length) return false
-    return paid.some(s => s.is_accessible !== false)
   }, [techDetail])
 
   const curatedSteps = useMemo(() => {
@@ -498,7 +479,6 @@ export default function TechnologyDetail() {
         onCancel={labGate.dismiss}
         onProceed={labGate.proceed}
       />
-      <LimitReachedModal info={limitInfo} onClose={() => setLimitInfo(null)} />
       {/* Page header row */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <PageBreadcrumbs
@@ -508,11 +488,6 @@ export default function TechnologyDetail() {
             { label: tech.name },
           ]}
         />
-        {isAuthenticated && isSubscribed && (
-          <span className="text-[11.5px] font-semibold px-3 py-1.5 rounded-lg bg-accent-green/12 text-accent-green border border-accent-green/20">
-            Subscribed
-          </span>
-        )}
       </div>
 
       {/* Hero */}
@@ -548,7 +523,7 @@ export default function TechnologyDetail() {
             </div>
             <div className="flex flex-col gap-2.5 items-stretch sm:items-end w-full sm:w-auto">
               <Link
-                to={nextScenario ? `/scenarios/${nextScenario.slug}` : hasScenarios ? `/scenarios?technology=${tech.slug}` : '/pricing'}
+                to={nextScenario ? `/scenarios/${nextScenario.slug}` : hasScenarios ? `/scenarios?technology=${tech.slug}` : '/technologies'}
                 className="inline-flex items-center justify-center gap-2 px-[18px] py-3 rounded-[11px] text-[13.5px] font-bold text-white bg-gradient-to-br from-accent-cyan to-accent-purple shadow-[0_8px_22px_-8px_rgb(var(--a-cyan))] hover:opacity-95 transition-opacity"
               >
                 <PlayCircle size={14} /> {nextScenario ? 'Start Lab' : 'Browse labs'}
@@ -559,9 +534,6 @@ export default function TechnologyDetail() {
               >
                 <MessageSquare size={14} /> Practice interview questions
               </Link>
-              {!isSubscribed && isAuthenticated && (
-                <Link to="/pricing" className="text-center text-[11.5px] text-white/45 hover:text-accent-cyan">Subscribe to unlock all labs</Link>
-              )}
             </div>
           </div>
         </div>

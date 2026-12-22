@@ -4,7 +4,6 @@ import { Award, Timer, Play, Send, ExternalLink } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { certApi } from '../../api/certifications'
 import { FixitPanel } from '../design'
-import { safeRedirectUrl } from '../../utils/safeUrl'
 
 function fmt(seconds) {
   const m = Math.floor(seconds / 60)
@@ -33,13 +32,7 @@ export default function CertDashboardPanel() {
       toast.success('Exam started — open labs from the track page.')
       load()
     } catch (err) {
-      const data = err?.response?.data
-      if (data?.code === 'CERT_SUBSCRIPTION_REQUIRED') {
-        toast.error('Purchase cert track access first')
-        window.location.href = safeRedirectUrl(data.payment_url, `/payment?cert=${slug}`)
-      } else {
-        toast.error(data?.error || 'Could not start exam')
-      }
+      toast.error(err?.response?.data?.error || 'Could not start exam')
     } finally {
       setBusyId(null)
     }

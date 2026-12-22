@@ -13,7 +13,7 @@ from .runtime import resolve_lab_runtime
 from .system_probe import probe
 
 _LOOPBACK = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
-APP_VERSION = getattr(settings, "FIXITLAB_APP_VERSION", "0.1.0")
+APP_VERSION = getattr(settings, "FIXITLAB_APP_VERSION", "0.1.1")
 
 
 def _is_loopback(request) -> bool:

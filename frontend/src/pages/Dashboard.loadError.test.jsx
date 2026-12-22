@@ -5,7 +5,6 @@
 // byte-identical to a brand-new account, so a backend blip rendered a plausible
 // empty dashboard. The two cases that cost the user something real:
 //   - activeLabs failing hides a RUNNING lab, so they start a duplicate.
-//   - subscriptions failing shows "No active subscriptions" + a Subscribe CTA
 //     to someone who already paid.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
@@ -82,7 +81,6 @@ vi.mock('../utils/tutorialProgress', () => ({
 }))
 // Heavy/irrelevant children — this suite is about fetch failure, not chrome.
 vi.mock('../components/OnboardingTour', () => ({ default: () => null }))
-vi.mock('../components/MfaRecommendationBanner', () => ({ default: () => null }))
 vi.mock('../components/ActivityHeatmap', () => ({ default: () => null }))
 vi.mock('../components/certifications/CertDashboardPanel', () => ({ default: () => null }))
 vi.mock('../components/engagement', () => ({
@@ -132,22 +130,17 @@ describe('Dashboard fetch failure vs empty data', () => {
     expect(screen.getByText(/Don't start a new one/i)).toBeTruthy()
   })
 
-  it('never shows the Subscribe CTA when the subscriptions fetch fails', async () => {
-    getMySubscriptions.mockRejectedValue(new Error('503'))
+  it('has no subscription or billing UI in the desktop app', async () => {
     renderDash()
 
-    await waitFor(() =>
-      expect(screen.getByTestId('dashboard-subscriptions-error')).toBeTruthy()
-    )
-    // The duplicate-purchase trap must be gone, not merely accompanied by a banner.
-    expect(screen.queryByText('No active subscriptions')).toBeNull()
-    expect(screen.queryByText(/Subscribe to a Technology/i)).toBeNull()
-    expect(screen.getByText(/Don't purchase again/i)).toBeTruthy()
+    await waitFor(() => expect(screen.getByText('Recent Activity')).toBeTruthy())
+    expect(getMySubscriptions).not.toHaveBeenCalled()
+    expect(screen.queryByText(/subscri/i)).toBeNull()
+    expect(screen.queryByText(/pricing/i)).toBeNull()
   })
 
-  it('raises a partial-failure banner for a subscriptions fetch failure', async () => {
-    // Banner is reserved for activeLabs / subscriptions — not every flaky side panel.
-    getMySubscriptions.mockRejectedValue(new Error('503'))
+  it('raises a partial-failure banner when the active-labs fetch fails', async () => {
+    getActiveLabs.mockRejectedValue(new Error('503'))
     renderDash()
 
     await waitFor(() =>
@@ -160,39 +153,28 @@ describe('Dashboard fetch failure vs empty data', () => {
     getUserTickets.mockRejectedValue(new Error('503'))
     renderDash()
 
-    await waitFor(() => expect(screen.getByText('No active subscriptions')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Recent Activity')).toBeTruthy())
     expect(screen.queryByTestId('dashboard-partial-error')).toBeNull()
   })
 
   it('stays silent for a genuinely empty but healthy account', async () => {
     renderDash()
 
-    await waitFor(() => expect(screen.getByText('No active subscriptions')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Recent Activity')).toBeTruthy())
     // A real empty account must not be mislabelled as an outage.
     expect(screen.queryByTestId('dashboard-partial-error')).toBeNull()
     expect(screen.queryByTestId('dashboard-active-labs-error')).toBeNull()
-    expect(screen.queryByTestId('dashboard-subscriptions-error')).toBeNull()
-  })
-
-  it('does not raise the banner when only the silentError notifications call fails', async () => {
-    // That call opts into silentError on purpose; a failed unread badge is not
-    // worth a page-level alarm.
-    apiGet.mockRejectedValue(new Error('503'))
-    renderDash()
-
-    await waitFor(() => expect(screen.getByText('No active subscriptions')).toBeTruthy())
-    expect(screen.queryByTestId('dashboard-partial-error')).toBeNull()
   })
 
   it('suppresses the onboarding checklist when its inputs failed to load', async () => {
     // The checklist infers "new user" from empty data — with a failed
-    // subscriptions fetch it would tell a paying user to go pick a technology.
+    // progress fetch it would tell a returning user to go pick a technology.
     localStorage.removeItem('onboarding_dismissed')
-    getMySubscriptions.mockRejectedValue(new Error('503'))
+    getProgress.mockRejectedValue(new Error('503'))
     renderDash()
 
     await waitFor(() =>
-      expect(screen.getByTestId('dashboard-subscriptions-error')).toBeTruthy()
+      expect(screen.getByTestId('dashboard-load-error')).toBeTruthy()
     )
     expect(screen.queryByText('Pick a technology')).toBeNull()
   })
@@ -246,7 +228,7 @@ describe('Dashboard weakest competency', () => {
     })
     renderDash()
 
-    await waitFor(() => expect(screen.getByText('No active subscriptions')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Recent Activity')).toBeTruthy())
     expect(screen.queryByText(/Weakest area/)).toBeNull()
   })
 })
@@ -328,7 +310,7 @@ describe('Dashboard next journey step', () => {
   it('shows neither card nor error when the user has not started a journey', async () => {
     renderDash()
 
-    await waitFor(() => expect(screen.getByText('No active subscriptions')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Recent Activity')).toBeTruthy())
     expect(screen.queryByTestId('dashboard-journey-card')).toBeNull()
     expect(screen.queryByTestId('dashboard-journey-error')).toBeNull()
     expect(screen.queryByTestId('dashboard-partial-error')).toBeNull()

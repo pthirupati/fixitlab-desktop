@@ -21,7 +21,6 @@ const get = vi.fn()
 const start = vi.fn()
 vi.mock('../../api/projects', () => ({ projectApi: { get: (...a) => get(...a), start: (...a) => start(...a) } }))
 vi.mock('../../store/authStore', () => ({ useAuthStore: (sel) => sel({ isAuthenticated: true }) }))
-vi.mock('../../components/layout/PublicLayout', () => ({ default: ({ children }) => <div>{children}</div> }))
 
 import ProjectDetail from './ProjectDetail'
 

@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
 import { safeHref, safeRedirectUrl, safeImgSrc } from './safeUrl'
-import { safeNextParam } from '../pages/auth/Login'
 
 describe('safeHref', () => {
   it.each([
@@ -26,14 +25,5 @@ describe('safeRedirectUrl / safeImgSrc', () => {
     expect(safeImgSrc('data:image/svg+xml;base64,AAAA')).toBe('')
     expect(safeImgSrc('javascript:alert(1)')).toBe('')
     expect(safeImgSrc('/media/x.png')).toBe('/media/x.png')
-  })
-})
-
-describe('safeNextParam control-character hardening', () => {
-  it('rejects tab/newline/backslash tricks that browsers normalise to //host', () => {
-    expect(safeNextParam('?next=%2F%09%2Fevil.test')).toBeNull()
-    expect(safeNextParam('?next=%2F%0A%2Fevil.test')).toBeNull()
-    expect(safeNextParam('?next=%2Ffoo%5Cbar')).toBeNull()
-    expect(safeNextParam('?next=%2Fdashboard')).toBe('/dashboard')
   })
 })
