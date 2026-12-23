@@ -120,6 +120,19 @@ def goal_for(slug: str) -> dict | None:
     return {"title": TITLES[key], "objective": OBJECTIVES[key]}
 
 
+TITLES.update({
+    "na-lif-revert-after-reboot": "svm-prod-data Stayed on node-02 After the Patch Reboot",
+    "na-giveback-after-patch": "node-02 Is Back From Patching but HA Is Still Degraded",
+})
+SYMPTOMS.update({
+    "na-lif-revert-after-reboot": "node-01 was rebooted for patching two hours ago. svm-prod-data is still on node-02 and node-02 carries all client traffic.",
+    "na-giveback-after-patch": "node-02 booted after patching an hour ago and waits for giveback; node-01 carries both nodes' LIFs and aggregates.",
+})
+OBJECTIVES.update({
+    "na-lif-revert-after-reboot": "svm-prod-data is on its home node and returns there by itself after a reboot of node-01.",
+    "na-giveback-after-patch": "Both nodes are up with their own LIFs and aggregates, and node-01 was never rebooted.",
+})
+
 from .netapp_xt_labs import XT_OBJECTIVES, XT_SYMPTOMS, XT_TITLES  # noqa: E402
 
 TITLES.update(XT_TITLES)

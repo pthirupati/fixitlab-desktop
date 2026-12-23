@@ -395,13 +395,15 @@ def nccl_perf(S: dict, env: dict, nodes: int) -> dict:
         down = set((S.get("ib") or {}).get("down", []))
         hcas = [f"mlx5_{i}" for i in range(4)]
         sel_env = env.get("NCCL_IB_HCA", "")
-        if sel_env.startswith("^"):
-            sel = [h for h in hcas if h not in {x.strip().split(":")[0] for x in sel_env[1:].split(",")}]
-        elif sel_env:
-            sel = [x.strip().split(":")[0] for x in sel_env.lstrip("=").split(",") if x.strip()]
+        if sel_env:
+            # NCCL_IB_HCA semantics: a comma list of name[:port] prefixes ("mlx5" selects mlx5_0..3); "=" makes it exact, "^" excludes.
+            exclude = sel_env.startswith("^")
+            spec = sel_env[1:] if exclude else sel_env
+            exact = spec.startswith("=")
+            names = [x.strip().split(":")[0] for x in spec.lstrip("=").split(",") if x.strip()]
+            sel = [h for h in hcas if any(h == n if exact else h.startswith(n) for n in names) != exclude]
         else:
             sel = hcas
-        sel = [h for h in sel if h in hcas]
         bad = [h for h in sel if h in down]
         if bad and not ib_off:
             ib_error = (f"NCCL WARN NET/IB : Got completion from peer 10.40.0.18<45711> with status=12 opcode=0 len=0 vendor err 129 (Recv) "

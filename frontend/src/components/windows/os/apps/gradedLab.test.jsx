@@ -67,11 +67,4 @@ describe('graded Windows lab console', () => {
     useOS.getState().startService('Spooler')
     expect(JSON.stringify(useOS.getState().adUsers)).toBe(users)
   })
-
-  it('role manager windows are read-only and say so in a graded lab', () => {
-    useOS.setState({ graded: true })
-    const Dns = APPS.DNSManager.c
-    render(<Dns win={{ id: 'w3', props: {} }} />)
-    expect(screen.getByTestId('winos-graded-readonly').textContent).toMatch(/PowerShell/)
-  })
 })

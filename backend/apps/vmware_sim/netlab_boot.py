@@ -106,6 +106,7 @@ def reload_device(state: dict, dev: str, now: float | None = None) -> list[str]:
     from . import netlab_model as nm
 
     now = clock() if now is None else now
+    _hsrp_hand_over(state, dev)
     d = state["devices"][dev]
     st = state.get("startup", {}).get(dev)
     if st is not None:
@@ -134,6 +135,25 @@ def reload_device(state: dict, dev: str, now: float | None = None) -> list[str]:
         msgs.append(m)
         state.setdefault("log", {}).setdefault(dev, []).append(m)
     return msgs
+
+
+def _hsrp_hand_over(state: dict, dev: str) -> None:
+    """While `dev` is down its peers take over the groups it was active for; without preemption they keep them."""
+    from .netlab_model import Net
+
+    history = state.get("hsrp_last") or {}
+    held = [pid for pid, active in history.items() if active == dev]
+    if not held:
+        return
+    down = copy.deepcopy(state)
+    for ifc in down["devices"][dev]["ifaces"].values():
+        ifc["admin_up"] = False
+    takeover = {st["pid"]: st["active"] for st in Net(down).hsrp_state().values()}
+    for pid in held:
+        if takeover.get(pid) not in (None, dev):
+            history[pid] = takeover[pid]
+        else:
+            history.pop(pid)
 
 
 def _dhcp_on_boot(state: dict, dev: str) -> None:

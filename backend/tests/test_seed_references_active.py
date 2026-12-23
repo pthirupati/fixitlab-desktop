@@ -23,6 +23,7 @@ import glob
 import json
 import os
 import re
+import unittest
 
 import yaml
 from django.core.management import call_command
@@ -237,6 +238,8 @@ class SeedDataStaticTests(SimpleTestCase):
                     hits[os.path.relpath(path, REPO_ROOT)] = sorted(found)
         self.assertEqual(hits, {})
 
+    @unittest.skipUnless(os.path.exists(os.path.join(FRONTEND_SRC, "pages", "home", "sections", "OnboardingSection.jsx")),
+                         "this edition has no landing-page onboarding section")
     def test_onboarding_cta_labs_are_active(self):
         path = os.path.join(FRONTEND_SRC, "pages", "home", "sections", "OnboardingSection.jsx")
         with open(path, "r", encoding="utf-8") as fh:

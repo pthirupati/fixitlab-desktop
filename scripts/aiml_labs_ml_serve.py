@@ -627,13 +627,13 @@ add(dict(
         (40, "On ServiceError: if attempts > retries return the fallback with reason 'errors'; otherwise sleep backoff_ms * 2 ** (attempts - 1) but cap it with the budget still left, clock.sleep(max(0, min(wait, left))), then loop. Do not catch ValueError, it must propagate."),
         (60, "Build every return through one helper that reports value, source, attempts and elapsed_ms = clock.now() - start; the service itself advances the clock only by min(latency, timeout), which is why elapsed_ms can never exceed budget_ms."),
     ],
-    explanation=("A model call without a deadline is an unbounded dependency. The caller owns an end-to-end SLO and must spend it deliberately: "
+    explanation=("A model call without a deadline is an unbounded dependency. The caller owns an end-to-end SLO (budget_ms) and must spend it deliberately: "
                  "per-attempt timeouts shrink with the remaining budget, retries only make sense for fast transient errors, backoff is exponential "
                  "and capped by the budget, and a defined fallback (a default ranking, a cached score) keeps the feature useful. Programming errors "
                  "such as a malformed request must surface instead of being retried."),
     learn=["End-to-end budgets versus per-call timeouts", "Which errors are retryable", "Exponential backoff that respects a deadline",
            "Designing a fallback and reporting why it was used"],
-    limits=["A fake clock and scripted services, so the incidents are exact; no threads or sockets.",
+    limits=["A manual clock and scripted services, so the incidents are exact; no threads or sockets.",
             "Real clients also add jitter to backoff and a circuit breaker; both are omitted to keep the arithmetic checkable."],
 ))
 

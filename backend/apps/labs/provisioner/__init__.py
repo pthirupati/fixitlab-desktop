@@ -29,6 +29,14 @@ def get_provisioner(provider="docker"):
     Returns:
         A provisioner instance with provision(), terminate(), etc.
     """
+    if provider in ("aws_ec2", "digitalocean"):
+        from django.conf import settings
+
+        # Desktop build: there is no cloud account behind the app, so cloud-backed
+        # labs always run in the built-in simulator. No-op on the server.
+        if getattr(settings, "DESKTOP_MODE", False):
+            return get_provisioner("simulation")
+
     if provider == "docker":
         # Desktop build: with no reachable Docker engine (or on a low-spec machine
         # where the user chose simulation) fall back to the built-in simulator so a

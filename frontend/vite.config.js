@@ -90,6 +90,7 @@ export default defineConfig({
             || id.includes("/src/store/labStore")
             || id.includes("/src/utils/reportClientError")
             || id.includes("/src/components/SimErrorBoundary")
+            || id.includes("/src/api/client")
           ) {
             return "app-shared";
           }

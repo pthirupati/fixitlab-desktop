@@ -2,7 +2,8 @@
 const { app, BrowserWindow, Menu, dialog, shell, session } = require('electron')
 const path = require('node:path')
 const { Backend } = require('./backend')
-const { isSafeExternalUrl, isAppOrigin, isPermissionAllowed } = require('./security')
+const { isSafeExternalUrl, isSupportMailto, isAppOrigin, windowOpenTarget, isPermissionAllowed } = require('./security')
+const { menuTemplate, navigateScript } = require('./menu')
 
 const SMOKE = process.env.FIXITLAB_SMOKE_TEST === '1'
 const gotLock = app.requestSingleInstanceLock()
@@ -24,30 +25,51 @@ function splashHtml(message) {
 <div>${message}</div><style>@keyframes s{to{transform:rotate(360deg)}}</style></body>`)
 }
 
+// Only once the app itself is showing: the splash screen has no routes.
+function goTo(route) {
+  if (!win || !backend?.port || !isAppOrigin(win.webContents.getURL(), backend.port)) return
+  win.webContents.executeJavaScript(navigateScript(route))
+}
+
 function buildMenu() {
-  const isMac = process.platform === 'darwin'
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(isMac ? [{ role: 'appMenu' }] : []),
-    { role: 'editMenu' },
-    { label: 'View', submenu: [{ role: 'reload' }, { role: 'togglefullscreen' }, { type: 'separator' },
-      { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
-    { role: 'windowMenu' },
-  ]))
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate({ isMac: process.platform === 'darwin', go: goTo })))
+}
+
+// The engine only answers requests carrying this; no other program or web page knows it.
+const launchToken = require('node:crypto').randomBytes(32).toString('hex')
+
+// Every window, including ones the app opens itself, gets the same rules.
+function guardContents(contents, port) {
+  // App pages open in another app window; web links go to the browser, support mail to the mail app.
+  contents.setWindowOpenHandler(({ url }) => {
+    const target = windowOpenTarget(url, port)
+    if (target === 'window') {
+      return { action: 'allow', overrideBrowserWindowOptions: {
+        width: 1200, height: 800, backgroundColor: '#080a16',
+        webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
+      } }
+    }
+    if (target === 'external') shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  contents.on('did-create-window', (child) => guardContents(child.webContents, port))
+  const keepInApp = (e, url) => {
+    if (!isAppOrigin(url, port)) {
+      e.preventDefault()
+      if (isSafeExternalUrl(url) || isSupportMailto(url)) shell.openExternal(url)
+    }
+  }
+  contents.on('will-navigate', keepInApp)
+  contents.on('will-redirect', (e, url, _inPlace, isMainFrame) => { if (isMainFrame) keepInApp(e, url) })
+  contents.on('will-attach-webview', (e) => e.preventDefault())
 }
 
 function lockDownWindow(w, port) {
-  // Anything the page tries to open in a new window goes to the user's browser, https only.
-  w.webContents.setWindowOpenHandler(({ url }) => {
-    if (isSafeExternalUrl(url)) shell.openExternal(url)
-    return { action: 'deny' }
-  })
-  w.webContents.on('will-navigate', (e, url) => {
-    if (url.startsWith('data:')) return
-    if (!isAppOrigin(url, port)) {
-      e.preventDefault()
-      if (isSafeExternalUrl(url)) shell.openExternal(url)
-    }
-  })
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: [`http://127.0.0.1:${port}/*`, `ws://127.0.0.1:${port}/*`] },
+    (details, cb) => cb({ requestHeaders: { ...details.requestHeaders, 'X-FixItLab-Token': launchToken } }))
+
+  guardContents(w.webContents, port)
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) =>
     cb(isPermissionAllowed(permission, details.requestingUrl || wc.getURL(), port)))
   session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => isPermissionAllowed(permission, origin, port))
@@ -64,6 +86,7 @@ async function createWindow() {
 }
 
 async function start() {
+  if (!app.isPackaged && process.platform === 'darwin') app.dock.setIcon(path.join(__dirname, '..', 'assets', 'icon.png'))
   buildMenu()
   await createWindow()
   backend = new Backend({
@@ -71,7 +94,10 @@ async function start() {
     resourcesPath: process.resourcesPath,
     repoRoot,
     env: { FIXITLAB_DATA_DIR: process.env.FIXITLAB_DATA_DIR || path.join(app.getPath('userData'), 'data'),
-           FIXITLAB_APP_VERSION: app.getVersion() },
+           FIXITLAB_APP_VERSION: app.getVersion(),
+           // Lets JavaScript labs run on machines without Node installed.
+           FIXITLAB_NODE: process.execPath,
+           FIXITLAB_LAUNCH_TOKEN: launchToken },
   })
   let started = false
   backend.onExit = async (info) => {

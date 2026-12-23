@@ -9,7 +9,7 @@ export function describeVoiceFailure(input) {
   if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'notallowederror' || code === 'permissiondeniederror') {
     return {
       kind: 'permission', title: 'Microphone is blocked',
-      message: 'Your browser is not letting FixitLab use the microphone. Click the lock icon in the address bar, allow Microphone, then retry. You can keep going by typing.',
+      message: 'FixItLab cannot use the microphone. Allow it in your computer\'s privacy settings, then retry. You can keep going by typing.',
       actions: ['retry', 'type'],
     }
   }
@@ -66,8 +66,9 @@ export function describeVoiceFailure(input) {
  * Coarse turn phase for the interviewer tile / end-of-turn indicator.
  * Priority order matters: a held "still thinking" turn is still the candidate's turn.
  */
-export function derivePhase({ processing, thinking, speaking, listening, candidateSpeaking, held }) {
+export function derivePhase({ processing, thinking, speaking, listening, transcribing, candidateSpeaking, held }) {
   if (speaking) return 'interviewer_speaking'
+  if (transcribing) return 'transcribing'
   if (thinking || processing) return 'interviewer_thinking'
   if (listening && held) return 'candidate_thinking'
   if (listening && candidateSpeaking) return 'candidate_speaking'

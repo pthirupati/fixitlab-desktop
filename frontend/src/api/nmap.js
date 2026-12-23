@@ -1,56 +1,33 @@
 import api from './client'
 
-// Mirrors api/vmware.js + api/monitoring.js: session-scoped calls that fall back
-// transparently to a per-user demo sandbox so the Nmap simulator ALWAYS loads
-// (expired session, non-nmap lab, or a reloaded standalone URL). The backend
-// mounts nmap under /api/vmware/nmap/ (the vmware_sim app owns the engines).
-async function getStateWithFallback(sessionId, scenario) {
+// Session-scoped calls (mounted under /api/vmware/nmap/). There is no demo sandbox for this
+// console, so a refused or expired session comes back as a readable result, not a second 404.
+const SESSION_GONE = 'This lab session is no longer running. Start the lab again.'
+
+async function getState(sessionId, scenario) {
   const params = scenario ? { scenario } : undefined
-  if (!sessionId) {
-    const { data } = await api.get('/vmware/nmap/demo/', { params, silentError: true })
-    return data
-  }
-  try {
-    const { data } = await api.get(`/vmware/nmap/sessions/${sessionId}/`, { params, silentError: true })
-    return data
-  } catch (err) {
-    const status = err?.response?.status
-    if (status === 404 || status === 400 || status === 403) {
-      const { data } = await api.get('/vmware/nmap/demo/', { params, silentError: true })
-      return data
-    }
-    throw err
-  }
+  const { data } = await api.get(`/vmware/nmap/sessions/${sessionId}/`, { params, silentError: true })
+  return data
 }
 
-async function actionWithFallback(sessionId, action, payload) {
-  if (!sessionId) {
-    const { data } = await api.post('/vmware/nmap/demo/action/', { action, payload }, { silentError: true })
-    return data
-  }
+async function sessionAction(sessionId, action, payload) {
   try {
     const { data } = await api.post(`/vmware/nmap/sessions/${sessionId}/action/`, { action, payload }, { silentError: true })
     return data
   } catch (err) {
-    const status = err?.response?.status
-    // A 400 that carries an error message is the engine refusing the request (an unsupported flag, a missing sudo, an
-    // out-of-order finding): show it. Only a missing/expired session falls back to the free-play sandbox.
-    if (status === 400 && err?.response?.data?.error && err.response.data.error !== 'Lab session not running') {
-      return { ok: false, error: err.response.data.error }
-    }
-    if (status === 404 || status === 400 || status === 403) {
-      const { data } = await api.post('/vmware/nmap/demo/action/', { action, payload }, { silentError: true })
-      return data
-    }
-    throw err
+    const { status, data } = err?.response || {}
+    if (status !== 400 && status !== 403 && status !== 404) throw err
+    // An engine refusal (bad filter, missing sudo, out-of-order finding) carries its own message.
+    const refused = data?.error && data.error !== 'Lab session not running' && data.error !== 'Session not found'
+    return { ...data, ok: false, error: refused ? data.error : SESSION_GONE }
   }
 }
 
 export const nmapApi = {
-  getState: (sessionId, scenario = '') => getStateWithFallback(sessionId, scenario),
-  action: (sessionId, action, payload = {}) => actionWithFallback(sessionId, action, payload),
+  getState: (sessionId, scenario = '') => getState(sessionId, scenario),
+  action: (sessionId, action, payload = {}) => sessionAction(sessionId, action, payload),
   // Convenience wrapper for the most common action.
-  scan: (sessionId, payload) => actionWithFallback(sessionId, 'scan', payload),
+  scan: (sessionId, payload) => sessionAction(sessionId, 'scan', payload),
   release: (sessionId) => {
     if (!sessionId) return Promise.resolve({ released: true })
     return api.post(`/vmware/nmap/sessions/${sessionId}/release/`, {}, { silentError: true })

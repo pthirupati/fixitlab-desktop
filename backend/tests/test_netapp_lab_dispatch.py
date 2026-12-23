@@ -13,6 +13,7 @@ from apps.labs.provisioner.simulation_provisioner import SimulationProvisioner
 from apps.vmware_sim import netapp_engine as na
 from tests import AuthMixin, ScenarioMixin
 from tests.test_netapp_labs import FIXES, _Lab
+from tests.test_storage_boot_labs import NA as BOOT_FIXES
 
 STUB_CHECK = "#!/usr/bin/env bash\nexit 0\n"
 
@@ -73,8 +74,8 @@ class NetappSeedTests(TestCase):
 
         active = set(Scenario.objects.filter(technology__slug="netapp", is_active=True)
                      .values_list("slug", flat=True))
-        self.assertEqual(active, set(FIXES) | {"ontap-volume-offline"})
+        self.assertEqual(active, set(FIXES) | set(BOOT_FIXES) | {"ontap-volume-offline"})
         retired = Scenario.objects.filter(technology__slug="netapp", is_active=False)
         self.assertEqual(retired.count(), 149)
         self.assertTrue(all(s.slug.startswith("academy-netapp-") for s in retired))
-        self.assertEqual(Scenario.objects.filter(technology__slug="netapp").count(), 186)
+        self.assertEqual(Scenario.objects.filter(technology__slug="netapp").count(), 188)

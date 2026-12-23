@@ -483,7 +483,7 @@ export default function BaremetalSimulator({
 
   if (!loading && state && !loggedIn) {
     return (
-      <div className={simPanelRoot(embedded, 'maas-app bm-shell')}>
+      <div className={simPanelRoot(embedded, 'maas-app is-light bm-shell')}>
         <LabChromeBar title="MAAS" subtitle={scenario?.title || slug} accent={ACCENT} {...chromeProps} />
         <div className="maas-login-wrap">
           <div className="maas-login-card">
@@ -524,7 +524,7 @@ export default function BaremetalSimulator({
   const sections = [...new Set(NAV.map((n) => n.section))]
 
   return (
-    <div className={simPanelRoot(embedded, 'maas-app bm-shell sim-product')}>
+    <div className={simPanelRoot(embedded, 'maas-app is-light bm-shell sim-product')}>
       <LabChromeBar title="MAAS" subtitle={scenario?.title || slug} accent={ACCENT} {...chromeProps} />
 
       {goal.objective && (

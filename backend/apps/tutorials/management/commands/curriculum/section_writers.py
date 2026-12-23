@@ -37,6 +37,7 @@ import re
 
 from .book_chapter import get_book_body
 from .topic_profiles import get_profile
+from .topic_worked import NOT_IN_BUCKET, TOPIC_WORKED
 
 LEVEL_LABELS = {
     "beginner": "Beginner",
@@ -70,6 +71,8 @@ def _topic_key(topic: str, course_slug: str = "") -> str:
     Matches on a substring of ``course_slug`` + ``topic`` so PostgreSQL/MySQL land
     on ``database``, OpenShift lands on ``kubernetes``, etc.
     """
+    if (topic or "").lower() in NOT_IN_BUCKET:
+        return ""
     hay = f"{course_slug} {topic}".lower()
     # Order matters: most specific first.
     buckets = [
@@ -558,7 +561,7 @@ _WORKED: dict[str, list[tuple[str, str, str]]] = {
 
 
 def _worked_for(topic: str, course_slug: str = "") -> list[tuple[str, str, str]]:
-    return _WORKED.get(_topic_key(topic, course_slug), [])
+    return TOPIC_WORKED.get(topic) or _WORKED.get(_topic_key(topic, course_slug), [])
 
 
 def _generic_worked(topic: str, module: str, profile: dict) -> list[tuple[str, str, str]]:
@@ -723,6 +726,11 @@ _CHEATSHEET: dict[str, list[tuple[str, str]]] = {
 
 
 def _cheatsheet_for(topic: str, course_slug: str = "") -> list[tuple[str, str]]:
+    if topic in TOPIC_WORKED:
+        return [
+            (narration.split(":")[0].rstrip("."), f"`{cmd.splitlines()[0]}`".replace("|", "\\|"))
+            for narration, cmd, _out in TOPIC_WORKED[topic]
+        ]
     return _CHEATSHEET.get(_topic_key(topic, course_slug), [])
 
 

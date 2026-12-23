@@ -18,6 +18,8 @@ vi.mock('react-hot-toast', () => ({ default: { error: (...a) => toastError(...a)
 vi.mock('../hooks/useConfirm', () => ({ useConfirm: () => ({ confirm: vi.fn(), ConfirmPortal: () => null }) }))
 vi.mock('../components/engagement', () => ({ XpLevelCard: () => null, StreakWidget: () => null, BadgeWall: () => null }))
 
+vi.mock('../desktop/LearningPreferencesCard', () => ({ default: () => null }))
+
 import Profile from './Profile'
 
 describe('Profile (local, single user)', () => {

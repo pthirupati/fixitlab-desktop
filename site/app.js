@@ -6,7 +6,6 @@
   var set = function (id, t) { var e = $(id); if (e) e.textContent = t }
   var LABEL = { 'mac-arm64': 'macOS (Apple Silicon)', 'mac-x64': 'macOS (Intel)', 'win-x64': 'Windows', 'linux-x64': 'Linux (x86_64)' }
   var SHORT = { 'mac-arm64': 'macOS', 'mac-x64': 'macOS', 'win-x64': 'Windows', 'linux-x64': 'Linux' }
-  if ($('releases-link')) $('releases-link').href = REPO
 
   function detect() {
     var ua = navigator.userAgent || '', p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || ''
@@ -32,12 +31,14 @@
   function paint() {
     var by = state.by, v = state.version ? 'v' + state.version : ''
     var mac = by[state.chip], win = by['win-x64']
-    if ($('dl-mac')) { $('dl-mac').href = mac ? mac.browser_download_url : REPO + '/releases/latest'; set('mac-ver', 'Version: ' + (v || 'first release coming soon')); set('mac-size', 'Installer: .dmg' + (mac ? ' · ' + mb(mac.size) : '')); set('cnt-mac', mac && mac.download_count ? mac.download_count.toLocaleString() + ' downloads' : '') }
-    if ($('dl-win')) { $('dl-win').href = win ? win.browser_download_url : REPO + '/releases/latest'; set('win-ver', 'Version: ' + (v || 'first release coming soon')); set('win-size', 'Installer: .exe' + (win ? ' · ' + mb(win.size) : '')); set('cnt-win', win && win.download_count ? win.download_count.toLocaleString() + ' downloads' : '') }
+    if ($('dl-mac')) { $('dl-mac').href = mac ? mac.browser_download_url : REPO + '/releases/latest'; set('mac-ver', 'Version: ' + (v || 'first release coming soon')); set('mac-size', 'Installer: .dmg' + (mac ? ' · ' + mb(mac.size) : '')); set('cnt-mac', mac && mac.download_count ? mac.download_count.toLocaleString() + ' downloads of this version' : '') }
+    if ($('dl-win')) { $('dl-win').href = win ? win.browser_download_url : REPO + '/releases/latest'; set('win-ver', 'Version: ' + (v || 'first release coming soon')); set('win-size', 'Installer: .exe' + (win ? ' · ' + mb(win.size) : '')); set('cnt-win', win && win.download_count ? win.download_count.toLocaleString() + ' downloads of this version' : '') }
     var lin = by['linux-x64']
-    if ($('dl-linux')) { $('dl-linux').href = lin ? lin.browser_download_url : REPO + '/releases/latest'; set('linux-ver', 'Version: ' + (v || 'first release coming soon')); set('linux-size', 'Installer: .AppImage' + (lin ? ' · ' + mb(lin.size) : '')); set('cnt-linux', lin && lin.download_count ? lin.download_count.toLocaleString() + ' downloads' : '') }
-    var p = state.platform, prim = $('dl-primary'), other = $('dl-other'), sub = $('dl-sub')
+    if ($('dl-linux')) { $('dl-linux').href = lin ? lin.browser_download_url : REPO + '/releases/latest'; set('linux-ver', 'Version: ' + (v || 'first release coming soon')); set('linux-size', 'Installer: .AppImage' + (lin ? ' · ' + mb(lin.size) : '')); set('cnt-linux', lin && lin.download_count ? lin.download_count.toLocaleString() + ' downloads of this version' : '') }
+    var p = state.platform, prim = $('dl-primary') || {}, other = $('dl-other') || {}, sub = $('dl-sub') || {}
     var hit = p === 'other' ? null : by[p]
+    var cardId = p === 'win-x64' ? 'card-win' : p === 'linux-x64' ? 'card-linux' : p === 'other' ? '' : 'card-mac'
+    if ($(cardId)) $(cardId).classList.add('me')
     if (p === 'other') {
       prim.textContent = 'Download for Mac'; prim.href = (by['mac-arm64'] || {}).browser_download_url || '#get'
       other.textContent = 'Download for Windows'; other.href = (win || {}).browser_download_url || '#get'
@@ -49,8 +50,6 @@
       other.textContent = p === 'win-x64' ? 'Download for Mac' : 'Download for Windows'; other.href = (by[op] || {}).browser_download_url || '#get'
       if (p === 'linux-x64') { other.textContent = 'Download for Windows' }
       sub.textContent = askChip ? 'Choose Apple Silicon or Intel below · free' : (v ? v + ' · ' : '') + LABEL[p] + (hit ? ' · ' + mb(hit.size) : '') + ' · free'
-      var cardId = p === 'win-x64' ? 'card-win' : p === 'linux-x64' ? 'card-linux' : 'card-mac'
-      if ($(cardId)) $(cardId).classList.add('me')
     }
   }
 
@@ -62,25 +61,52 @@
     })
   })
 
-  var KEY = 'fxl-rel-v2', TTL = 30 * 60 * 1000
+  function all(sel, text) { document.querySelectorAll(sel).forEach(function (e) { e.textContent = text }) }
+  var API = 'https://api.github.com/repos/' + cfg.repo + '/releases?per_page=100&page='
+  function fetchPage(n, acc) {
+    return fetch(API + n, { headers: { Accept: 'application/vnd.github+json' } })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json() })
+      .then(function (rels) { acc = acc.concat(rels); return rels.length === 100 && n < 10 ? fetchPage(n + 1, acc) : acc })
+  }
+
+  var KEY = 'fxl-rel-v3', TTL = 30 * 60 * 1000
   function load() {
     try { var c = JSON.parse(localStorage.getItem(KEY) || 'null'); if (c && Date.now() - c.at < TTL) return Promise.resolve(c.rels) } catch (e) {}
-    return fetch('https://api.github.com/repos/' + cfg.repo + '/releases?per_page=30', { headers: { Accept: 'application/vnd.github+json' } })
-      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json() })
-      .then(function (rels) { try { localStorage.setItem(KEY, JSON.stringify({ at: Date.now(), rels: rels })) } catch (e) {} return rels })
+    return fetchPage(1, []).then(function (rels) {
+      try { localStorage.setItem(KEY, JSON.stringify({ at: Date.now(), rels: rels })) } catch (e) {}
+      return rels
+    })
   }
   window.FXL_LOAD = load
+
+  // Latest stable release, its installers and the all-time installer download total.
+  function summarise(rels) {
+    var published = (rels || []).filter(function (r) { return !r.draft })
+    // Installers only: checksums, blockmaps and content packs are not app downloads.
+    var total = 0
+    published.forEach(function (r) { (r.assets || []).forEach(function (a) { if (/\.(dmg|exe|AppImage)$/i.test(a.name)) total += a.download_count || 0 }) })
+    var live = published.filter(function (r) { return !r.prerelease && /^v\d/.test(r.tag_name || '') })[0]
+    return { total: total, by: live ? pick(live) : {}, version: live ? live.tag_name.replace(/^v/, '') : '' }
+  }
+
+  // Used by the React pages (site-src/), which render their own download UI.
+  window.FXL = {
+    labels: LABEL, short: SHORT, mb: mb, repo: REPO,
+    platform: function () { return refine(detect()).then(function (p) { return { platform: p, archKnown: state.archKnown } }) },
+    release: function () { return load().then(summarise) },
+  }
 
   refine(detect()).then(function (p) {
     state.platform = p; if (p === 'mac-x64') { state.chip = 'mac-x64'; document.querySelectorAll('.seg button').forEach(function (x) { x.setAttribute('aria-selected', String(x.dataset.chip === 'mac-x64')) }) }
     paint()
     return load()
   }).then(function (rels) {
-    var live = (rels || []).filter(function (r) { return !r.draft && !r.prerelease })
-    if (!live.length) return
-    state.by = pick(live[0]); state.version = (live[0].tag_name || '').replace(/^v/, '')
-    var total = 0; live.forEach(function (r) { (r.assets || []).forEach(function (a) { total += a.download_count || 0 }) })
-    if (total > 0) { set('stat-dl', total.toLocaleString()); set('stat-dl-l', 'downloads so far') }
+    var rel = summarise(rels)
+    all('[data-dl-total]', rel.total.toLocaleString())
+    if (!rel.version) return
+    state.by = rel.by; state.version = rel.version
+    all('[data-latest]', 'v' + state.version)
+    all('[data-latest-label]', 'Latest version v' + state.version + '.')
     paint()
   }).catch(function () { /* no release yet or rate-limited: fallback links to the releases page still work */ })
 })()

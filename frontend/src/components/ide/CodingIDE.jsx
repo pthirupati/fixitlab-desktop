@@ -154,7 +154,7 @@ function TestRow({ name, passed, message, hidden }) {
  *   onSolved    (result) => void  — called once the backend confirms a pass
  *   solved      boolean — externally controlled solved state (locks the editor)
  */
-export default function CodingIDE({ sessionId, scenario, onSolved, solved: solvedProp = false }) {
+export default function CodingIDE({ sessionId, scenario, onSolved, solved: solvedProp = false, practice = false }) {
   // No IDE-local login gate: the lab session already authenticates the learner.
   // The previous gate compared hardcoded credentials client-side and printed
   // them on screen next to an autofill button, so it gated nothing and only
@@ -575,6 +575,13 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
       })
       if (!mountedRef.current) return
 
+      if (result.practice) {
+        setTestResults(null)
+        appendTerminal(`server: ${result.message}`)
+        toast(result.message, { icon: '📝' })
+        return
+      }
+
       const tests = result.tests || []
       setTestResults({
         tests,
@@ -923,7 +930,7 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
   // after the lab is solved).
   const commands = useMemo(() => [
     { id: 'run', group: 'Run', label: 'Run', hint: 'Ctrl+Enter', disabled: running || checking || solved || !activePath, run: handleRun },
-    { id: 'check', group: 'Run', label: 'Check Solution (grade on server)', disabled: checking || running || solved, run: handleCheck },
+    { id: 'check', group: 'Run', label: 'Check Solution (grade on server)', disabled: checking || running || solved || practice, run: handleCheck },
     { id: 'save', group: 'File', label: 'Save draft to this browser', hint: 'Ctrl+S', disabled: solved, run: handleSave },
     { id: 'refresh', group: 'File', label: 'Reload starter files (discards edits)', disabled: solved || loading, run: handleRefresh },
     { id: 'newfile', group: 'File', label: 'New File', disabled: solved, run: () => createFileAt(newFileHint(language, Object.keys(files))) },
@@ -946,7 +953,7 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
     { id: 'preview', group: 'View', label: 'Open HTML Preview', hidden: !showHtmlPreview, run: () => { setRightTab('preview'); setPreviewKey((k) => k + 1) } },
   ], [
     running, checking, solved, activePath, loading, language, files, formatOnSave, vimMode,
-    showExplorer, openTabs.length, mentor, showHtmlPreview, handleRun, handleCheck, handleSave,
+    showExplorer, openTabs.length, mentor, showHtmlPreview, handleRun, handleCheck, handleSave, practice,
     handleRefresh, createFileAt, createFolderAt, goToDefinition, toggleTheme, closeOtherTabs,
     closeAllTabs, askMentor,
   ])
@@ -1054,7 +1061,7 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
             {running ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
             {pyLoading && running ? 'Loading…' : 'Run'}
           </button>
-          <button type="button" onClick={handleCheck} disabled={checking || running || solved} className="vsc-btn vsc-btn-primary" title="Grade on server">
+          <button type="button" onClick={handleCheck} disabled={checking || running || solved || practice} className="vsc-btn vsc-btn-primary" title={practice ? 'Practice lab: not auto-scored' : 'Grade on server'}>
             {checking ? <Loader2 size={13} className="animate-spin" /> : solved ? <Trophy size={13} /> : <ListChecks size={13} />}
             {solved ? 'Solved' : 'Check Solution'}
           </button>
@@ -1161,9 +1168,7 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
             />
           </div>
         </div>
-      ) : (
-        {explorerNode}
-      )}
+      ) : explorerNode}
       editorTabs={tabPaths.length ? tabPaths.map((p) => (
         <VscEditorTab key={p} active={activePath === p} onClick={() => openFile(p)}>
           <FileCode size={12} />

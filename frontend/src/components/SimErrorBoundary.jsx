@@ -2,6 +2,7 @@ import { Component } from 'react'
 import { AlertTriangle, RefreshCw } from '../ui/eagerIcons'
 import { isChunkLoadError } from '../utils/lazyWithRetry'
 import { reportClientError } from '../utils/reportClientError'
+import SupportHint from '../desktop/SupportHint'
 
 /**
  * Localized error boundary for heavy lab consoles (AWS, VMware, Interview, labs).
@@ -136,6 +137,7 @@ export default class SimErrorBoundary extends Component {
               Reload page
             </button>
           </div>
+          <SupportHint context={`lab error (${this.props.name || 'lab'})`} />
         </div>
       )
     }

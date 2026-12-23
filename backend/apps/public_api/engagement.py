@@ -114,22 +114,12 @@ class StreakView(APIView):
         days = max(7, min(days, 365))
 
         try:
-            from django.db.models import Count
-            from django.db.models.functions import TruncDate
-            from apps.progress.services import compute_current_streak
+            from apps.progress.services import completions_by_day, compute_current_streak
 
             since = timezone.now() - timezone.timedelta(days=days)
-            rows = (
-                UserScenarioProgress.objects.filter(
-                    user=request.user, completed=True, completed_at__gte=since
-                )
-                .annotate(day=TruncDate("completed_at"))
-                .values("day")
-                .annotate(count=Count("id"))
-            )
             calendar = {
-                r["day"].isoformat(): r["count"]
-                for r in rows if r["day"] is not None
+                day.isoformat(): count
+                for day, count in completions_by_day(request.user, since).items()
             }
             current = compute_current_streak(request.user)
 
@@ -204,7 +194,7 @@ class ScenarioStatsView(APIView):
 
         data = self._safe_defaults(slug)
         try:
-            scenario = Scenario.objects.filter(slug=slug, is_active=True).only(
+            scenario = Scenario.objects.filter(Scenario.browsable_q(), slug=slug).only(
                 "id", "slug", "attempts_count", "completions_count"
             ).first()
             if scenario is None:

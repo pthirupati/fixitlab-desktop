@@ -162,9 +162,6 @@ export default function AwsConsole({ embedded = false }) {
           <footer style={{ padding: '16px 20px', borderTop: '1px solid var(--aws-border-light)', fontSize: 12, color: 'var(--aws-text-secondary)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <span>FixitLab simulated AWS console: a training model, not Amazon Web Services. AWS and service names belong to their owners.</span>
             <span style={{ display: 'flex', gap: 16 }}>
-              <span style={{ cursor: 'pointer' }}>Privacy</span>
-              <span style={{ cursor: 'pointer' }}>Terms</span>
-              <span style={{ cursor: 'pointer' }}>Cookie preferences</span>
               <span style={{ cursor: 'pointer' }} onClick={() => setShowShortcuts(true)}>Keyboard shortcuts (?)</span>
             </span>
           </footer>

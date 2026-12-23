@@ -45,6 +45,9 @@ export default function LabHistory() {
 
   const passed = history.filter(h => h.passed).length
   const total = history.length
+  // A lab that is still running has not been failed.
+  const notPassed = history.filter(h => !h.passed && !['RUNNING', 'PROVISIONING', 'PAUSED'].includes(h.status)).length
+  const finished = passed + notPassed
 
   return (
     <div className="space-y-4 animate-fade-in">
@@ -65,11 +68,11 @@ export default function LabHistory() {
           <p className="text-xs text-surface-400 mt-1">Passed</p>
         </div>
         <div className="glass-card p-4 text-center">
-          <p className="text-2xl font-bold text-accent-red">{total - passed}</p>
+          <p className="text-2xl font-bold text-accent-red">{notPassed}</p>
           <p className="text-xs text-surface-400 mt-1">Not Passed</p>
         </div>
         <div className="glass-card p-4 text-center">
-          <p className="text-2xl font-bold text-accent-cyan">{total > 0 ? Math.round((passed / total) * 100) : 0}%</p>
+          <p className="text-2xl font-bold text-accent-cyan">{finished > 0 ? Math.round((passed / finished) * 100) : 0}%</p>
           <p className="text-xs text-surface-400 mt-1">Pass Rate</p>
         </div>
       </div>

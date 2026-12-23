@@ -6,6 +6,14 @@ before anything is unpacked. If a manifest carries an Ed25519 "signature" it MUS
 verify (a wrong signature is always rejected); a manifest with no signature is
 accepted unless FIXITLAB_REQUIRE_SIGNED=1 is set. Publishing therefore needs no
 private key, only access to the site and the GitHub Releases.
+
+Accepted risk: without a required signature, whoever controls the manifest host
+AND can publish a release asset on the project's GitHub repository can ship code
+(content packs include graders that run on the learner's computer). The limits
+that need no key: HTTPS on every request and redirect, downloads only from this
+project's releases, size and SHA-256 checks, no rolling back an installed pack,
+an installer name that must match the advertised version, and a second checksum
+before the installer is opened.
 """
 from __future__ import annotations
 
@@ -140,6 +148,18 @@ def _require_https(url: str) -> None:
         raise UpdateError("Updates must be fetched over HTTPS")
 
 
+class _HttpsRedirects(urllib.request.HTTPRedirectHandler):
+    """Checking only the first URL would let a redirect drop the download to plain HTTP."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _require_https(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open(req, timeout):
+    return urllib.request.build_opener(_HttpsRedirects).open(req, timeout=timeout)
+
+
 def fetch_manifest(url: str | None = None, timeout: float = 8.0) -> dict:
     url = url or manifest_url()
     if not url:
@@ -147,7 +167,7 @@ def fetch_manifest(url: str | None = None, timeout: float = 8.0) -> dict:
     _require_https(url)
     req = urllib.request.Request(url, headers={"User-Agent": "FixItLab-Desktop"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 https enforced above
+        with _open(req, timeout) as resp:
             raw = resp.read(MAX_MANIFEST_BYTES + 1)
     except urllib.error.HTTPError as exc:  # reached a server, but it has no manifest (yet) / is erroring
         raise UpdateError(f"The update server answered {exc.code}. Try again later.") from exc
@@ -179,7 +199,11 @@ ALLOWED_DOWNLOAD_PREFIXES = tuple(getattr(settings, "FIXITLAB_ALLOWED_DOWNLOAD_P
 
 
 def _allowed_url(u) -> bool:
-    return isinstance(u, str) and u.startswith(ALLOWED_DOWNLOAD_PREFIXES)
+    if not (isinstance(u, str) and u.startswith(ALLOWED_DOWNLOAD_PREFIXES)):
+        return False
+    # A prefix match alone is bypassed by "../" segments that climb to another repository.
+    low = u.lower()
+    return ".." not in low and "%2e" not in low and "\\" not in low
 
 
 def evaluate(manifest: dict, current_app_version: str, installed_packs: dict) -> dict:
@@ -304,6 +328,11 @@ def install_pack(job: Job, pack_id: str, *, manifest: dict | None = None, seed: 
     if not _allowed_url(url) and os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS") != "1":
         raise UpdateError("Pack is not hosted on this project's GitHub Releases")
 
+    installed = config_store.load()["packs"].get(pack_id)
+    if installed and is_newer(installed, version):
+        # An unsigned list could otherwise roll content back to an older, flawed release.
+        raise UpdateError("A newer version of this pack is already installed")
+
     packs_root = Path(settings.SCENARIO_PACKS_DIR)
     packs_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="fxl-pack-", dir=packs_root) as tmp:
@@ -313,7 +342,7 @@ def install_pack(job: Job, pack_id: str, *, manifest: dict | None = None, seed: 
         got = 0
         job.update(0, f"Downloading {pack.get('title', pack_id)}…")
         req = urllib.request.Request(url, headers={"User-Agent": "FixItLab-Desktop"})
-        with urllib.request.urlopen(req, timeout=60) as resp, open(archive, "wb") as out:  # noqa: S310
+        with _open(req, 60) as resp, open(archive, "wb") as out:
             while True:
                 chunk = resp.read(1024 * 256)
                 if not chunk:
@@ -376,7 +405,7 @@ def connectivity(url: str | None = None, timeout: float = 3.0) -> dict:
         _require_https(url)
         started = time.time()
         req = urllib.request.Request(url, headers={"User-Agent": "FixItLab-Desktop", "Range": "bytes=0-0"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 https enforced above
+        with _open(req, timeout) as resp:
             resp.read(1)
         out["update_service"] = True
         out["internet"] = True
@@ -410,9 +439,9 @@ def _expected_sha256(app: dict, url: str, key: str) -> str:
     base, _, name = url.rpartition("/")
     try:
         req = urllib.request.Request(base + "/SHA256SUMS.txt", headers={"User-Agent": "FixItLab-Desktop"})
-        with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310
+        with _open(req, 15) as resp:
             text = resp.read(256 * 1024).decode("utf-8", "replace")
-    except (urllib.error.URLError, OSError, TimeoutError):
+    except (urllib.error.URLError, OSError, TimeoutError, UpdateError):
         return ""
     for line in text.splitlines():
         parts = line.split()
@@ -433,6 +462,9 @@ def download_app(job: Job) -> None:
     name = url.rsplit("/", 1)[-1]
     if not _INSTALLER_NAME.match(name):
         raise UpdateError("Unexpected installer file name")
+    if res["latest"] not in name:
+        # Stops an altered list from offering an old installer under a new version number.
+        raise UpdateError("The installer file does not match the advertised version")
     expected = _expected_sha256(manifest.get("app") or {}, url, res["platform"])
     if not expected:
         raise UpdateError("The update has no published checksum, so it was not downloaded")
@@ -442,7 +474,7 @@ def download_app(job: Job) -> None:
     got = 0
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "FixItLab-Desktop"})
-        with urllib.request.urlopen(req, timeout=60) as resp, open(part, "wb") as out:  # noqa: S310
+        with _open(req, 60) as resp, open(part, "wb") as out:
             total = int(resp.headers.get("Content-Length") or 0)
             if total > MAX_INSTALLER_BYTES:
                 raise UpdateError("The installer is larger than expected; download refused")
@@ -484,6 +516,13 @@ def open_installer() -> str:
     path = (downloads_dir() / str(info.get("file", ""))).resolve()
     if downloads_dir().resolve() not in path.parents or not path.is_file() or not _INSTALLER_NAME.match(path.name):
         raise UpdateError("The downloaded installer is missing")
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 512), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != info.get("sha256"):  # changed on disk since it was verified
+        path.unlink(missing_ok=True)
+        raise UpdateError("The installer changed after it was downloaded and was deleted. Download it again.")
     if os.environ.get("FIXITLAB_NO_OPEN") == "1":  # tests
         return str(path)
     if sys.platform == "darwin":

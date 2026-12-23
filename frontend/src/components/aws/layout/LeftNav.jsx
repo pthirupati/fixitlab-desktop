@@ -1,6 +1,9 @@
 import { useNavigate, useLocation } from 'react-router-dom'
-import * as Icons from 'lucide-react'
+// Named imports only: a namespace import ships every lucide icon (600 kB).
+import { Activity, Box, Boxes, Database, Dot, Network, PanelLeft, PanelLeftClose, Server, Shield, Workflow } from 'lucide-react'
 import { LEFT_NAV } from './serviceNav'
+
+const NAV_ICONS = { Activity, Box, Boxes, Database, Network, Server, Shield, Workflow }
 
 // LeftNav renders the per-service navigation. When `collapsed` is true it does
 // NOT unmount — it renders a ~48px icon rail instead, so AwsConsole's
@@ -11,7 +14,7 @@ export default function LeftNav({ service, collapsed = false, onExpand }) {
   const location = useLocation()
   const cfg = LEFT_NAV[service]
   if (!cfg) return null
-  const Icon = Icons[cfg.icon] || Icons.Box
+  const Icon = NAV_ICONS[cfg.icon] || Box
 
   if (collapsed) {
     // Icon rail: service icon + the first clickable item per group as a compact
@@ -26,12 +29,12 @@ export default function LeftNav({ service, collapsed = false, onExpand }) {
           aria-label={`Expand ${cfg.title} navigation`}
           onClick={() => onExpand?.()}
         >
-          <Icons.PanelLeft size={16} />
+          <PanelLeft size={16} />
         </button>
         <div className="aws-leftnav-rail-icon" title={cfg.title}><Icon size={18} /></div>
         {railItems.map((item, i) => {
           const active = location.pathname === item.path
-          const ItemIcon = Icons[item.icon] || Icons.Dot
+          const ItemIcon = NAV_ICONS[item.icon] || Dot
           return (
             <button
               key={i}
@@ -54,7 +57,7 @@ export default function LeftNav({ service, collapsed = false, onExpand }) {
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Icon size={16} /> {cfg.title}</span>
         {onExpand && (
           <button type="button" className="aws-leftnav-collapse-btn" title="Collapse navigation" aria-label="Collapse navigation" onClick={() => onExpand(true)}>
-            <Icons.PanelLeftClose size={15} />
+            <PanelLeftClose size={15} />
           </button>
         )}
       </div>
@@ -62,7 +65,8 @@ export default function LeftNav({ service, collapsed = false, onExpand }) {
         if (item.group) return <div key={i} className="aws-leftnav-group">{item.group}</div>
         const active = location.pathname === item.path
         return (
-          <a key={i} className={`aws-leftnav-item ${active ? 'aws-active' : ''}`} onClick={() => navigate(item.path)}>{item.label}</a>
+          <a key={i} href={item.path} className={`aws-leftnav-item ${active ? 'aws-active' : ''}`}
+            aria-current={active ? 'page' : undefined} onClick={(e) => { e.preventDefault(); navigate(item.path) }}>{item.label}</a>
         )
       })}
     </nav>

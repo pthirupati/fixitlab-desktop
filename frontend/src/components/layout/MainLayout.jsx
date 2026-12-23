@@ -1,8 +1,8 @@
-import { Outlet, Link, useLocation } from 'react-router-dom'
+import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import {
-  LayoutDashboard, Target, Trophy, User, Menu, X, Bookmark, Layers, Sun, Moon, History, Award, Search, Mic2, FolderKanban, Cpu, BookOpen,
+  Home, LayoutDashboard, Target, Trophy, User, Menu, X, Bookmark, Layers, Sun, Moon, History, Award, Search, Mic2, FolderKanban, Cpu, BookOpen,
 } from '../../ui/eagerIcons'
 import { useState, useEffect, useRef } from 'react'
 import api from '../../api/client'
@@ -11,11 +11,14 @@ import { useModalA11y } from '../ConfirmModal'
 import ConnectionBadge from '../../desktop/ConnectionBadge'
 
 const navItems = [
+  { path: '/', icon: Home, label: 'Home' },
   { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { path: '/technologies', icon: Layers, label: 'Technologies' },
   { path: '/scenarios', icon: Target, label: 'Scenarios' },
   { path: '/tutorials', icon: BookOpen, label: 'Tutorials' },
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
+  { path: '/playgrounds', icon: Cpu, label: 'Playgrounds' },
+  { path: '/simulators', icon: Layers, label: 'Simulators' },
   { path: '/certifications', icon: Award, label: 'Certifications' },
   { path: '/interviews', icon: Mic2, label: 'Interviews' },
   { path: '/achievements', icon: Trophy, label: 'Achievements' },
@@ -25,16 +28,24 @@ const navItems = [
   { path: '/desktop', icon: Cpu, label: 'Settings & Updates' },
 ]
 
+const helpLinks = [
+  { path: '/support', label: 'Support' },
+  { path: '/faq', label: 'FAQ' },
+  { path: '/about', label: 'About' },
+  { path: '/terms', label: 'Terms' },
+  { path: '/privacy', label: 'Privacy' },
+]
+
 function SidebarContent({ navVisible, location, user, theme, toggleTheme, onNavClick }) {
   return (
     <>
       <div className="shrink-0 px-3.5 pt-[18px] pb-4">
-        <FixitLogo to="/dashboard" size="md" />
+        <FixitLogo to="/" size="md" />
       </div>
 
       <nav className="flex-1 min-h-0 overflow-y-auto px-2.5 space-y-0.5" aria-label="Main navigation">
         {navVisible.map(({ path, icon: Icon, label }) => {
-          const active = location.pathname === path || (path !== '/dashboard' && location.pathname.startsWith(path))
+          const active = location.pathname === path || (path !== '/' && path !== '/dashboard' && location.pathname.startsWith(path))
           return (
             <Link
               key={path}
@@ -51,6 +62,15 @@ function SidebarContent({ navVisible, location, user, theme, toggleTheme, onNavC
 
       </nav>
 
+      <nav aria-label="Help and information" className="shrink-0 flex flex-wrap gap-x-3 gap-y-1 px-4 py-3 border-t border-white/[0.07]">
+        {helpLinks.map(({ path, label }) => (
+          <Link key={path} to={path} onClick={onNavClick} aria-current={location.pathname === path ? 'page' : undefined}
+            className={`text-xs py-1 ${location.pathname === path ? 'text-accent-cyan' : 'text-surface-400 hover:text-white'}`}>
+            {label}
+          </Link>
+        ))}
+      </nav>
+
       <div className="shrink-0 p-2.5 border-t border-white/[0.07] min-[1100px]:hidden">
         <div className="flex items-center gap-2 px-2 py-2">
           <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-accent-cyan to-accent-purple flex items-center justify-center text-xs font-bold text-white shrink-0">
@@ -60,7 +80,7 @@ function SidebarContent({ navVisible, location, user, theme, toggleTheme, onNavC
             <p className="text-sm font-medium text-surface-200 truncate">
               {user?.first_name ? `${user.first_name} ${user.last_name || ''}`.trim() : user?.username}
             </p>
-            <p className="text-xs text-surface-500 truncate">{user?.email}</p>
+            <p className="text-xs text-surface-500 truncate">On this computer</p>
           </div>
           <button
             type="button"
@@ -80,6 +100,7 @@ export default function MainLayout() {
   const { user } = useAuthStore()
   const { theme, toggleTheme } = useThemeStore()
   const location = useLocation()
+  const navigate = useNavigate()
   const [mobileOpen, setMobileOpen] = useState(false)
   const mobileNavRef = useModalA11y(mobileOpen, () => setMobileOpen(false))
   const [searchQuery, setSearchQuery] = useState('')
@@ -106,7 +127,7 @@ export default function MainLayout() {
         .then(res => setSearchResults(res.data))
         .catch((err) => {
           if (controller.signal.aborted || err?.code === 'ERR_CANCELED') return
-          setSearchResults({ scenarios: [], users: [] })
+          setSearchResults({ failed: true })
         })
     }, 300)
     return () => {
@@ -150,7 +171,7 @@ export default function MainLayout() {
   }, [isFullscreenRoute])
 
   return (
-    <div className="h-screen flex overflow-hidden bg-[#080a16] relative">
+    <div className="h-screen flex overflow-hidden bg-surface-950 relative">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-2 focus:left-2 focus:px-4 focus:py-2 focus:rounded-md focus:bg-accent-cyan focus:text-surface-950 focus:font-semibold"
@@ -159,7 +180,7 @@ export default function MainLayout() {
       </a>
       {/* Subtle ambient glow — reference dashboard uses flat dark, not heavy particles */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-        <div className="absolute inset-0 bg-[#080a16]" />
+        <div className="absolute inset-0 bg-surface-950" />
         <div className="absolute top-0 left-1/4 w-[480px] h-[480px] rounded-full bg-accent-cyan/[0.04] blur-[120px]" />
         <div className="absolute bottom-0 right-1/4 w-[400px] h-[400px] rounded-full bg-accent-purple/[0.05] blur-[100px]" />
       </div>
@@ -184,6 +205,7 @@ export default function MainLayout() {
         aria-modal={mobileOpen ? 'true' : undefined}
         aria-label={mobileOpen ? 'Main navigation' : undefined}
         aria-hidden={!mobileOpen}
+        inert={mobileOpen ? undefined : ''}
         className={`
         min-[1100px]:hidden fixed inset-y-0 left-0 z-50 w-[248px] flex flex-col h-screen fx-sidebar outline-none
         transform transition-transform duration-300
@@ -206,15 +228,16 @@ export default function MainLayout() {
 
       {/* Main column — only this area scrolls */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 relative z-10">
-        <header className="sticky top-0 shrink-0 z-40 fx-topbar">
+        {/* Labs and interview rooms need the height: no empty bar once the sidebar is visible. */}
+        <header className={`sticky top-0 shrink-0 z-40 fx-topbar ${isFullscreenRoute ? '!min-h-0 min-[1100px]:hidden' : ''}`}>
           {/* Mobile toggle + banners */}
           <div>
             <div>
-              <div className="min-[1100px]:hidden flex items-center gap-3 px-4 py-3">
+              <div className={`min-[1100px]:hidden flex items-center gap-3 px-4 ${isFullscreenRoute ? 'py-0.5' : 'py-3'}`}>
                 <button type="button" onClick={() => setMobileOpen(!mobileOpen)} className="p-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-surface-400" aria-label={mobileOpen ? 'Close menu' : 'Open menu'}>
                   {mobileOpen ? <X size={20} /> : <Menu size={20} />}
                 </button>
-                <FixitLogo to="/dashboard" size="sm" />
+                <FixitLogo to="/" size="sm" />
               </div>
             </div>
           </div>
@@ -226,11 +249,20 @@ export default function MainLayout() {
                 <input
                   ref={searchInputRef}
                   type="text"
-                  placeholder="Search scenarios, technologies… (⌘K)"
-                  aria-label="Search scenarios and technologies"
+                  placeholder="Search scenarios… (⌘K / Ctrl+K)"
+                  aria-label="Search scenarios"
                   value={searchQuery}
                   onChange={(e) => { setSearchQuery(e.target.value); setSearchOpen(true) }}
                   onFocus={() => setSearchOpen(true)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') { setSearchOpen(false); return }
+                    if (e.key !== 'Enter') return
+                    const first = (searchResults?.scenarios || searchResults?.results || [])[0]
+                    if (!first?.slug) return
+                    setSearchOpen(false); setSearchQuery('')
+                    e.currentTarget.blur()
+                    navigate(`/scenarios/${first.slug}`)
+                  }}
                   aria-keyshortcuts="Meta+K Control+K"
                   className="fx-input"
                 />
@@ -258,12 +290,14 @@ export default function MainLayout() {
                           <Target size={16} className="text-accent-cyan shrink-0" />
                           <div className="min-w-0">
                             <p className="text-sm text-white truncate">{item.title}</p>
-                            <p className="text-xs text-surface-500">{item.difficulty} · {item.category || item.technology}</p>
+                            <p className="text-xs text-surface-500">{[item.difficulty, item.category || item.technology].filter(Boolean).join(' · ')}</p>
                           </div>
                         </Link>
                       ))
                     ) : (
-                      <p className="px-4 py-6 text-sm text-surface-500 text-center">No results for &ldquo;{searchQuery}&rdquo;</p>
+                      <p role="status" className="px-4 py-6 text-sm text-surface-400 text-center">
+                        {searchResults.failed ? 'Search is unavailable right now. Try again.' : <>No results for &ldquo;{searchQuery}&rdquo;</>}
+                      </p>
                     )}
                   </div>
                 )}
@@ -301,7 +335,7 @@ export default function MainLayout() {
                     <p className="text-[13px] font-semibold text-white m-0 truncate max-w-[120px]">
                       {user?.first_name ? `${user.first_name}${user.last_name ? ` ${user.last_name[0]}.` : ''}` : user?.username}
                     </p>
-                    <p className="text-[11px] text-white/45 m-0">Member</p>
+                    <p className="text-[11px] text-white/45 m-0">This computer</p>
                   </div>
                 </Link>
               </div>

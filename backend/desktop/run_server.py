@@ -23,6 +23,10 @@ def pick_port(preferred: int = DEFAULT_PORT) -> int:
     """The preferred port if free, otherwise any free loopback port."""
     for candidate in (preferred, 0):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            # A just-closed app leaves the port in TIME_WAIT; reusing it keeps the
+            # same web origin, so saved drafts and preferences are still there.
+            if os.name != "nt":
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 s.bind(("127.0.0.1", candidate))
                 return s.getsockname()[1]

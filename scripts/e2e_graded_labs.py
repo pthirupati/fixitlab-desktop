@@ -391,12 +391,23 @@ def probe_retired_not_startable(stats, user, sample: int | None = None):
         reset_throttle(user)
         r = call(user, "POST", f"/api/labs/{sc.id}/start/")
         d = call(user, "GET", f"/api/scenarios/{sc.slug}/")
+        if sc.is_practice:
+            # Openable by design, but its retired grader must never produce a pass.
+            sid = (r.data or {}).get("id") if r.status_code < 300 else None
+            v = call(user, "POST", f"/api/labs/{sid}/validate/") if sid else None
+            if sid:
+                call(user, "POST", f"/api/labs/{sid}/stop/")
+            if v is not None and v.status_code == 200 and v.data.get("passed") is False and v.data.get("practice"):
+                continue
+            bad += 1
+            stats.fail(f"{label} practice lab did not refuse grading", f"start={r.status_code} check={getattr(v, 'data', None)}")
+            continue
         if r.status_code in (400, 404) and d.status_code == 404:
             continue
         bad += 1
         stats.fail(f"{label} retired lab is reachable", f"start={r.status_code} detail={d.status_code}")
     if not bad:
-        stats.ok(f"retired labs: {len(picks)} sampled across {len(by_tech)} technologies are not startable (start 400/404, detail 404)")
+        stats.ok(f"retired labs: {len(picks)} sampled across {len(by_tech)} technologies are either unreachable or unscored practice")
     # the public catalog must not list any inactive lab
     r = call(user, "GET", "/api/scenarios/?page_size=500")
     body = r.data if hasattr(r, "data") else {}

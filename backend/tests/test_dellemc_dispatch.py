@@ -126,7 +126,7 @@ class DellSeedTests(TestCase):
         retired = Scenario.objects.filter(technology__slug="dellemc", is_active=False)
         self.assertEqual(retired.count(), 149)
         self.assertTrue(all(s.slug.startswith("academy-dellemc-") for s in retired))
-        self.assertEqual(Scenario.objects.filter(technology__slug="dellemc").count(), 178)
+        self.assertEqual(Scenario.objects.filter(technology__slug="dellemc").count(), 180)
         guided = Scenario.objects.get(slug="dellemc-port-offline").guided_mode
         self.assertTrue(guided["authored"])
         self.assertEqual([s["task"] for s in guided["steps"]], ["ports", "rescan"])

@@ -7,6 +7,7 @@ import ErrorBoundary from '../components/ErrorBoundary'
 import MainLayout from '../components/layout/MainLayout'
 
 // Lazy-loaded pages (code-split)
+const Home = lazyWithRetry(() => import('../pages/Home'))
 const Dashboard = lazyWithRetry(() => import('../pages/Dashboard'))
 const Technologies = lazyWithRetry(() => import('../pages/Technologies'))
 const TechnologyDetail = lazyWithRetry(() => import('../pages/TechnologyDetail'))
@@ -38,19 +39,23 @@ const Projects = lazyWithRetry(() => import('../pages/projects/Projects'))
 const ProjectDetail = lazyWithRetry(() => import('../pages/projects/ProjectDetail'))
 const SimulatorLauncher = lazyWithRetry(() => import('../pages/SimulatorLauncher'))
 const DesktopSettings = lazyWithRetry(() => import('../desktop/DesktopSettings'))
+const About = lazyWithRetry(() => import('../desktop/pages/About'))
+const Support = lazyWithRetry(() => import('../desktop/pages/Support'))
+const Faq = lazyWithRetry(() => import('../desktop/pages/Faq'))
+const Terms = lazyWithRetry(() => import('../desktop/pages/Terms'))
+const Privacy = lazyWithRetry(() => import('../desktop/pages/Privacy'))
 
 // This is the desktop app: there is no sign-in, billing, admin, team, marketing or
 // recruiter surface. Any stale link, bookmark or persisted route that still points at
 // one lands on the dashboard instead of a 404.
 const HIDDEN_PREFIXES = ['/login', '/register', '/forgot-password', '/reset-password', '/pricing',
   '/payment', '/subscriptions', '/contact-sales', '/team', '/admin',
-  '/blog', '/about', '/faq', '/refunds', '/unsubscribe', '/contact', '/support', '/verify-certificate',
-  '/privacy', '/terms', '/acceptable-use', '/changelog',
+  '/blog', '/refunds', '/unsubscribe', '/contact', '/verify-certificate', '/acceptable-use', '/changelog',
   '/mock-interviews', '/interviews/invite', '/interviews/compare', '/interviews/async',
   '/interviews/analytics', '/interviews/templates',
   '/community', '/leaderboard', '/auth']
 export function isDesktopHiddenPath(pathname) {
-  return pathname === '/' || HIDDEN_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + '/'))
+  return HIDDEN_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + '/'))
 }
 
 function PageLoader() {
@@ -80,6 +85,7 @@ export default function AppRouter() {
 
         {/* The AWS console only exists embedded (AwsLabOverlay's own MemoryRouter). */}
         <Route element={<MainLayout />}>
+          <Route path="/" element={<Home />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/technologies" element={<Technologies />} />
           <Route path="/technologies/:slug" element={<TechnologyDetail />} />
@@ -104,6 +110,11 @@ export default function AppRouter() {
           <Route path="/session-replay/:sessionId" element={<SessionReplay />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/desktop" element={<DesktopSettings />} />
+          <Route path="/about" element={<About />} />
+          <Route path="/support" element={<Support />} />
+          <Route path="/faq" element={<Faq />} />
+          <Route path="/terms" element={<Terms />} />
+          <Route path="/privacy" element={<Privacy />} />
           <Route path="/interviews" element={<InterviewHub />} />
           <Route path="/interviews/setup" element={<InterviewSetup />} />
           <Route path="/interviews/campaign/:campaignId" element={<InterviewCampaign />} />

@@ -5,6 +5,7 @@ may run at a time, so a double-click can never start two downloads.
 """
 from __future__ import annotations
 
+import logging
 import threading
 import time
 import uuid
@@ -14,6 +15,8 @@ _lock = threading.Lock()
 _jobs: dict[str, "Job"] = {}
 _MAX_KEPT = 50
 
+
+logger = logging.getLogger(__name__)
 
 @dataclass
 class Job:
@@ -68,6 +71,7 @@ def start(kind: str, target, *args, **kwargs) -> Job:
             if job.state == "running":
                 job.finish()
         except Exception as exc:  # a failed download must never crash the app
+            logger.exception("Background job %s failed", kind)
             job.fail(str(exc) or exc.__class__.__name__)
 
     threading.Thread(target=runner, name=f"fxl-job-{kind}", daemon=True).start()

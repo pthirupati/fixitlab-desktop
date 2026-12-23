@@ -30,7 +30,7 @@ from apps.labs.serializers import LabSessionSerializer
 from apps.labs.capacity import at_global_capacity
 from apps.labs.start_gates import lab_start_block_reason, lab_start_block_http_status
 from apps.labs.provisioner import get_provisioner, terminate_lab_session, DockerProvisioner
-from apps.labs.completion import finalize_validated_session
+from apps.labs.completion import finalize_validated_session, practice_verdict
 from apps.question_bank.scenario_copy import public_objectives
 from apps.hints.models import Hint, HintFeedback
 from apps.progress.models import UserScenarioProgress, UserAchievement
@@ -369,10 +369,13 @@ class TechnologiesListView(APIView):
 
             cert_ids = certification_scenario_ids()
             count_filter = Q(scenarios__is_active=True) & Q(scenarios__certification_only=False)
+            practice_filter = Q(scenarios__is_practice=True) & Q(scenarios__certification_only=False)
             if cert_ids:
                 count_filter &= ~Q(scenarios__id__in=cert_ids)
+                practice_filter &= ~Q(scenarios__id__in=cert_ids)
             techs = Technology.objects.filter(is_active=True).annotate(
-                scenario_count=Count("scenarios", filter=count_filter)
+                scenario_count=Count("scenarios", filter=count_filter),
+                practice_count=Count("scenarios", filter=practice_filter),
             ).order_by("order", "name")
             data = TechnologySerializer(techs, many=True).data
             cache.set(cache_key, data, 300)  # 5 min
@@ -442,7 +445,17 @@ class TechnologyDetailView(APIView):
             subscribed_anon = _get_subscribed_tech_ids(None)
             _mark_accessible(scenario_data, subscribed_anon, user=None)
 
-            base = {"technology": tech_data, "scenarios": scenario_data}
+            # Practice labs travel in their own list: progress, totals and learning paths above stay scored-only.
+            practice = Scenario.objects.filter(
+                technology=tech, is_practice=True, certification_only=False,
+            ).exclude(id__in=cert_ids).select_related("technology").prefetch_related("tags").order_by(
+                "difficulty", "title"
+            )
+            practice_data = ScenarioListSerializer(practice, many=True).data
+            _mark_accessible(practice_data, subscribed_anon, user=None)
+            tech_data["practice_count"] = len(practice_data)
+
+            base = {"technology": tech_data, "scenarios": scenario_data, "practice_scenarios": practice_data}
             cache.set(cache_key, base, 60)  # 60s for anonymous base
 
         from apps.certifications.models import CertificationTrack
@@ -505,8 +518,14 @@ class TechnologyDetailView(APIView):
             item["is_bookmarked"] = item["id"] in bookmark_ids
 
         # Include projects
+        practice_data = [dict(item) for item in base["practice_scenarios"]]
+        _mark_accessible(practice_data, subscribed, user=request.user)
+        for item in practice_data:
+            item["is_bookmarked"] = item["id"] in bookmark_ids
+
         projects = _serialize_projects(tech, request.user if request.user.is_authenticated else None)
-        return Response({"technology": tech_data, "scenarios": scenario_data, "projects": projects, "cert_tracks": cert_tracks})
+        return Response({"technology": tech_data, "scenarios": scenario_data, "practice_scenarios": practice_data,
+                         "projects": projects, "cert_tracks": cert_tracks})
 
 
 # Trigram similarity below this is treated as "not a match" for typo fallback.
@@ -586,13 +605,13 @@ class ScenariosListView(APIView):
         if not request.user.is_authenticated:
             params = request.query_params
             cache_key = (
-                f"scenarios_anon_{params.get('technology','')}_{params.get('technology_slug','')}_{params.get('difficulty','')}_{params.get('type','')}_{params.get('category','')}_{params.get('tag','')}_{params.get('search','')}_{params.get('free','')}_{params.get('gradeable','')}_{params.get('page',1)}_{params.get('page_size',50)}"
+                f"scenarios_anon_{params.get('technology','')}_{params.get('technology_slug','')}_{params.get('difficulty','')}_{params.get('type','')}_{params.get('category','')}_{params.get('tag','')}_{params.get('search','')}_{params.get('free','')}_{params.get('gradeable','')}_{params.get('page',1)}_{params.get('page_size',50)}_{params.get('scoring','')}"
             )
             cached = cache.get(cache_key)
             if cached is not None:
                 return Response(cached)
 
-        qs = Scenario.objects.filter(is_active=True).select_related(
+        qs = Scenario.objects.filter(Scenario.browsable_q()).select_related(
             "technology"
         ).prefetch_related("tags")
 
@@ -670,6 +689,8 @@ class ScenariosListView(APIView):
                 ) == want
             ]
             qs = qs.filter(id__in=gradeable_ids)
+            if want:
+                qs = qs.filter(is_practice=False)
 
         # Certification labs are listed under /certifications only unless explicitly requested.
         scenario_group = (request.query_params.get("scenario_group") or "").strip().lower()
@@ -680,6 +701,17 @@ class ScenariosListView(APIView):
             qs = qs.filter(id__in=cert_ids)
         elif request.query_params.get("include_cert") not in ("1", "true", "yes"):
             qs = qs.exclude(id__in=cert_ids).filter(certification_only=False)
+        # scoring=scored (default, so existing callers never pick up practice labs) | practice | all.
+        scoring = (request.query_params.get("scoring") or "scored").strip().lower()
+        scoring_counts = qs.aggregate(
+            scored=Count("id", filter=Q(is_practice=False), distinct=True),
+            practice=Count("id", filter=Q(is_practice=True), distinct=True),
+        )
+        if scoring == "practice":
+            qs = qs.filter(is_practice=True)
+        elif scoring != "all":
+            qs = qs.filter(is_practice=False)
+
         if request.user.is_authenticated:
             qs = qs.annotate(
                 is_bookmarked=Exists(
@@ -691,9 +723,9 @@ class ScenariosListView(APIView):
         # first; free/difficulty/title stay as tie-breakers. Otherwise keep the
         # historical stable ordering (also the SQLite icontains path).
         if search and connection.vendor == "postgresql":
-            qs = qs.order_by("-search_rank", "-is_free", "difficulty", "title")
+            qs = qs.order_by("is_practice", "-search_rank", "-is_free", "difficulty", "title")
         else:
-            qs = qs.order_by("-is_free", "difficulty", "title")
+            qs = qs.order_by("is_practice", "-is_free", "difficulty", "title")
 
         # Pagination
         from rest_framework.pagination import PageNumberPagination
@@ -740,6 +772,7 @@ class ScenariosListView(APIView):
             # No pagination applied — still return the paginated envelope shape
             # the frontend expects (results/count) so the response is consistent.
             payload = {"count": len(data), "next": None, "previous": None, "results": data}
+        payload["scoring_counts"] = scoring_counts
 
         # Cache anonymous list result to reduce DB load on repeated browses
         if not request.user.is_authenticated:
@@ -754,7 +787,7 @@ class ScenarioDetailView(APIView):
     def get(self, request, slug):
         scenario = get_object_or_404(
             Scenario.objects.select_related("technology").prefetch_related("tags"),
-            slug=slug, is_active=True
+            Scenario.browsable_q(), slug=slug
         )
 
         # Annotate
@@ -888,7 +921,7 @@ class CategoriesListView(APIView):
         if cached is not None:
             return Response(cached)
         categories = (
-            Scenario.objects.filter(is_active=True)
+            Scenario.objects.filter(Scenario.browsable_q())
             .values_list("category", flat=True)
             .distinct()
             .order_by("category")
@@ -939,7 +972,7 @@ class BookmarkView(APIView):
     def post(self, request):
         """Toggle bookmark on a scenario."""
         scenario_id = request.data.get("scenario_id")
-        scenario = get_object_or_404(Scenario, pk=scenario_id, is_active=True)
+        scenario = get_object_or_404(Scenario, Scenario.browsable_q(), pk=scenario_id)
 
         from apps.account_data import services as _acct
 
@@ -958,7 +991,7 @@ class StartLabView(APIView):
     throttle_classes = [LabStartThrottle]
 
     def post(self, request, scenario_id):
-        scenario = get_object_or_404(Scenario, pk=scenario_id, is_active=True)
+        scenario = get_object_or_404(Scenario, Scenario.browsable_q(), pk=scenario_id)
 
         block = lab_start_block_reason(request.user, scenario)
         if block:
@@ -1332,6 +1365,8 @@ class ValidateLabView(APIView):
         )
 
         scenario = session.scenario
+        if scenario.is_practice:
+            return Response(practice_verdict())
         from apps.labs import check_guard
         guarded = check_guard.applies_to(scenario)
         if guarded:
@@ -1486,6 +1521,8 @@ class ValidateGuidedStepView(APIView):
             return Response({"error": "step_index must be an integer"}, status=400)
 
         scenario = session.scenario
+        if scenario.is_practice:
+            return Response(practice_verdict())
         from apps.labs import check_guard
         if check_guard.applies_to(scenario):
             wait = check_guard.retry_after(session.id)
@@ -1851,6 +1888,8 @@ class CodeValidateView(APIView):
         scenario = session.scenario
         if not getattr(scenario, "coding_mode", False):
             return Response({"error": "Not a coding scenario"}, status=400)
+        if scenario.is_practice:
+            return Response(practice_verdict())
 
         spec = scenario.coding_spec or {}
         # Client may still send the authoring language; grade on resolved runtime
@@ -2104,6 +2143,8 @@ class PromptValidateView(APIView):
         spec = scenario.coding_spec or {}
         if not getattr(scenario, "coding_mode", False) or spec.get("kind") != "prompt":
             return Response({"error": "Not a prompt scenario"}, status=400)
+        if scenario.is_practice:
+            return Response(practice_verdict())
 
         submissions = request.data.get("submissions") or {}
         if not isinstance(submissions, dict):
@@ -2201,6 +2242,7 @@ class LabSessionStatusView(APIView):
                 "lab_mode": session.scenario.lab_mode,
                 "simulation_type": session.scenario.simulation_type,
                 "coding_mode": bool(getattr(session.scenario, "coding_mode", False)),
+                "is_practice": session.scenario.is_practice,
                 # Cross-technology flags so the LabRunner surfaces the "Open VMware"
                 # link for a shared-server scenario (e.g. add a disk in VMware that
                 # then appears in this terminal after a rescan/reboot).
@@ -2471,7 +2513,7 @@ class LabAiReviewView(APIView):
             improvements.append("Log inspection was minimal. Start with `journalctl -xe` or check /var/log/.")
         if not used_grep and total > 5:
             improvements.append("Adding `grep` to filter command output speeds up root-cause identification.")
-        if not solved:
+        if not solved and not session.scenario.is_practice:
             improvements.append("The scenario wasn't fully resolved. Review the solution to understand the fix.")
 
         overall = (
@@ -2510,7 +2552,7 @@ class UserProgressView(APIView):
             ).select_related("scenario", "scenario__technology")
 
             total_scenarios = Scenario.objects.filter(is_active=True).count()
-            completed = progress.filter(completed=True).count()
+            completed = progress.filter(completed=True, scenario__is_active=True).count()
             total_attempts = progress.aggregate(total=Sum("attempts"))["total"] or 0
             avg_score = progress.filter(completed=True).aggregate(avg=Avg("best_score"))["avg"] or 0
 
@@ -2524,7 +2566,7 @@ class UserProgressView(APIView):
             )
             # Build completed count and avg_score per tech from already-loaded progress queryset
             user_progress_by_tech: dict[int, list] = {}
-            for p in progress.filter(completed=True).select_related("scenario__technology"):
+            for p in progress.filter(completed=True, scenario__is_active=True).select_related("scenario__technology"):
                 tid = p.scenario.technology_id
                 user_progress_by_tech.setdefault(tid, []).append(p.best_score)
 
@@ -2549,7 +2591,7 @@ class UserProgressView(APIView):
             }
             diff_done = {
                 row["scenario__difficulty"]: row["cnt"]
-                for row in progress.filter(completed=True)
+                for row in progress.filter(completed=True, scenario__is_active=True)
                 .values("scenario__difficulty")
                 .annotate(cnt=Count("id"))
             }
@@ -2578,9 +2620,11 @@ class UserProgressView(APIView):
             completed_slugs = set(progress.filter(completed=True).values_list("scenario__slug", flat=True))
             recommended = []
             for tech in Technology.objects.filter(is_active=True).prefetch_related("scenarios"):
-                easy_s = [s for s in tech.scenarios.filter(is_active=True, difficulty="easy")]
-                medium_s = [s for s in tech.scenarios.filter(is_active=True, difficulty="medium")]
-                hard_s = [s for s in tech.scenarios.filter(is_active=True, difficulty="hard")]
+                # Filter the prefetched rows in Python: .filter() here would query per tier.
+                active = [s for s in tech.scenarios.all() if s.is_active]
+                easy_s = [s for s in active if s.difficulty == "easy"]
+                medium_s = [s for s in active if s.difficulty == "medium"]
+                hard_s = [s for s in active if s.difficulty == "hard"]
                 easy_done = sum(1 for s in easy_s if s.slug in completed_slugs)
                 medium_done = sum(1 for s in medium_s if s.slug in completed_slugs)
                 if easy_s and medium_s and easy_done >= len(easy_s) * 0.8 > 0:
@@ -3010,6 +3054,7 @@ class AchievementsCertificateView(APIView):
                 completed = UserScenarioProgress.objects.filter(
                     user=user,
                     scenario__technology=tech_obj,
+                    scenario__is_active=True,
                     completed=True,
                 ).count()
                 eligible.append({
@@ -3044,10 +3089,10 @@ class AchievementsCertificateView(APIView):
         # Check completion
         total_scenarios = tech.scenarios.filter(is_active=True).count()
         completed = UserScenarioProgress.objects.filter(
-            user=user, scenario__technology=tech, completed=True
+            user=user, scenario__technology=tech, scenario__is_active=True, completed=True
         ).count()
 
-        if completed < total_scenarios:
+        if not total_scenarios or completed < total_scenarios:
             return Response({
                 "error": "Complete all scenarios first",
                 "total_scenarios": total_scenarios,
@@ -3057,24 +3102,28 @@ class AchievementsCertificateView(APIView):
 
         # Generate certificate data
         total_score = UserScenarioProgress.objects.filter(
-            user=user, scenario__technology=tech, completed=True
+            user=user, scenario__technology=tech, scenario__is_active=True, completed=True
         ).aggregate(total=Sum("best_score"))["total"] or 0
-
-        cert_id = f"FIXIT-{tech.slug.upper()}-{user.id}-{timezone.now().strftime('%Y%m%d')}"
-        issued_at = timezone.now()
-        expires_at = issued_at + timezone.timedelta(days=365)
 
         from apps.billing.models import UserCertificate
 
-        cert_record, _ = UserCertificate.objects.update_or_create(
-            user=user,
-            technology=tech,
-            defaults={
-                "certificate_id": cert_id,
-                "issued_at": issued_at,
-                "expires_at": expires_at,
-            },
-        )
+        # Viewing or downloading the certificate again must not change its ID: the
+        # learner may already have shared it. A new one is issued only on expiry.
+        cert_record = UserCertificate.objects.filter(user=user, technology=tech).first()
+        newly_issued = cert_record is None or cert_record.is_expired
+        if newly_issued:
+            now = timezone.now()
+            cert_record, _ = UserCertificate.objects.update_or_create(
+                user=user,
+                technology=tech,
+                defaults={
+                    "certificate_id": f"FIXIT-{tech.slug.upper()}-{user.id}-{now.strftime('%Y%m%d')}",
+                    "issued_at": now,
+                    "expires_at": now + timezone.timedelta(days=365),
+                },
+            )
+        issued_at = cert_record.issued_at
+        expires_at = cert_record.expires_at
 
         cert_data = {
             "certificate_id": cert_record.certificate_id,
@@ -3090,28 +3139,29 @@ class AchievementsCertificateView(APIView):
             "completion_percentage": round((completed / total_scenarios) * 100) if total_scenarios > 0 else 0,
         }
 
-        # Send certificate email
-        try:
-            from apps.notifications.tasks import send_notification_email
-            from django.conf import settings as dj_settings
+        # Email the certificate once, when it is issued.
+        if newly_issued:
+            try:
+                from apps.notifications.tasks import send_notification_email
+                from django.conf import settings as dj_settings
 
-            verify_url = f"{dj_settings.FRONTEND_URL}/verify-certificate"
-            send_notification_email.delay(
-                subject=f"FixitLab Certificate — {tech.name} Completed!",
-                to_email=user.email,
-                template="emails/certificate_issued.html",
-                context={
-                    "username": user.get_full_name() or user.username,
-                    "technology": tech.name,
-                    "certificate_id": cert_record.certificate_id,
-                    "scenarios_completed": completed,
-                    "total_score": total_score,
-                    "expires_at": expires_at.strftime("%B %d, %Y"),
-                    "verify_url": verify_url,
-                },
-            )
-        except Exception as e:
-            logger.warning(f"Failed to send certificate email: {e}")
+                verify_url = f"{dj_settings.FRONTEND_URL}/verify-certificate"
+                send_notification_email.delay(
+                    subject=f"FixitLab Certificate — {tech.name} Completed!",
+                    to_email=user.email,
+                    template="emails/certificate_issued.html",
+                    context={
+                        "username": user.get_full_name() or user.username,
+                        "technology": tech.name,
+                        "certificate_id": cert_record.certificate_id,
+                        "scenarios_completed": completed,
+                        "total_score": total_score,
+                        "expires_at": expires_at.strftime("%B %d, %Y"),
+                        "verify_url": verify_url,
+                    },
+                )
+            except Exception as e:
+                logger.warning(f"Failed to send certificate email: {e}")
 
         return Response(cert_data)
 
@@ -3274,10 +3324,10 @@ class CertificateVerifyView(APIView):
         # technology — never from client input.
         total_scenarios = tech.scenarios.filter(is_active=True).count()
         completed = UserScenarioProgress.objects.filter(
-            user=user, scenario__technology=tech, completed=True
+            user=user, scenario__technology=tech, scenario__is_active=True, completed=True
         ).count()
         total_score = UserScenarioProgress.objects.filter(
-            user=user, scenario__technology=tech, completed=True
+            user=user, scenario__technology=tech, scenario__is_active=True, completed=True
         ).aggregate(total=Sum("best_score"))["total"] or 0
 
         return Response({

@@ -9,7 +9,8 @@ const READY_RE = /FIXITLAB_READY port=(\d+)/
 
 /** Where the engine lives: bundled next to the app when packaged, else a dev override / the repo venv. */
 function resolveCommand({ isPackaged, resourcesPath, repoRoot, env = process.env }) {
-  if (env.FIXITLAB_BACKEND_CMD) {
+  // A developer override only: an installed app runs its own engine and nothing else.
+  if (!isPackaged && env.FIXITLAB_BACKEND_CMD) {
     const [cmd, ...args] = env.FIXITLAB_BACKEND_CMD.split(' ').filter(Boolean)
     return { cmd, args, cwd: env.FIXITLAB_BACKEND_CWD || repoRoot }
   }
@@ -23,9 +24,9 @@ function resolveCommand({ isPackaged, resourcesPath, repoRoot, env = process.env
   return { cmd: py, args: ['-m', 'desktop.run_server'], cwd: path.join(repoRoot, 'backend') }
 }
 
-function getJson(port, urlPath, timeoutMs = 1500) {
+function getJson(port, urlPath, timeoutMs = 1500, headers = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.get({ host: '127.0.0.1', port, path: urlPath, timeout: timeoutMs }, (res) => {
+    const req = http.get({ host: '127.0.0.1', port, path: urlPath, timeout: timeoutMs, headers }, (res) => {
       let body = ''
       res.on('data', (c) => { body += c })
       res.on('end', () => {
@@ -50,7 +51,8 @@ class Backend {
   /** Resolves with the port once the HTTP API answers. Rejects if the process dies or times out. */
   start({ timeoutMs = 120000 } = {}) {
     const { cmd, args, cwd } = resolveCommand(this.opts)
-    if (!fs.existsSync(cmd) && !this.opts.env?.FIXITLAB_BACKEND_CMD && !process.env.FIXITLAB_BACKEND_CMD) {
+    const overridden = !this.opts.isPackaged && (this.opts.env?.FIXITLAB_BACKEND_CMD || process.env.FIXITLAB_BACKEND_CMD)
+    if (!overridden && !fs.existsSync(cmd)) {
       return Promise.reject(new Error(`Engine not found: ${cmd}`))
     }
     const env = { ...process.env, ...(this.opts.env || {}), PYTHONUNBUFFERED: '1', PYTHONDONTWRITEBYTECODE: '1' }
@@ -86,7 +88,8 @@ class Backend {
     const until = Date.now() + timeoutMs
     while (Date.now() < until) {
       if (this.exited) throw new Error('The engine stopped during startup')
-      try { await getJson(port, '/api/desktop/status/'); return } catch { await new Promise((r) => setTimeout(r, 300)) }
+      const token = this.opts.env?.FIXITLAB_LAUNCH_TOKEN
+      try { await getJson(port, '/api/desktop/status/', 1500, token ? { 'X-FixItLab-Token': token } : {}); return } catch { await new Promise((r) => setTimeout(r, 300)) }
     }
     throw new Error('The engine never became healthy')
   }

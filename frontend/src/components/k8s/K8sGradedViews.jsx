@@ -198,7 +198,7 @@ export function renderGradedPage({ nav, cluster, sessionId, busy, run, inspect, 
           { key: 'name', label: 'Name', sortable: true }, { key: 'namespace', label: 'Namespace' }, { key: 'reference', label: 'Target' },
           { key: 'targets', label: 'CPU now/target', render: (r) => <SimStatusBadge status={r.scalingActive === 'True' ? (r.scalingLimited === 'True' ? 'pending' : 'success') : 'error'} label={r.targets} /> },
           { key: 'min', label: 'Min' }, { key: 'max', label: 'Max' }, { key: 'replicas', label: 'Replicas' },
-          { key: 'message', label: 'Condition', render: (r) => <span title={r.message || ''}>{r.scalingActive === 'True' ? (r.scalingLimited === 'True' ? 'Capped at maxReplicas' : 'Scaling normally') : (r.reason || 'No metrics')}</span> },
+          { key: 'message', label: 'Condition', render: (r) => <span>{r.scalingActive === 'True' ? (r.scalingLimited === 'True' ? 'Capped at maxReplicas' : 'Scaling normally') : (r.reason || 'No metrics')}{r.scalingActive !== 'True' && r.message ? <span className="block text-[11px] text-slate-500">{r.message}</span> : null}</span> },
           { key: 'actions', label: 'Actions', render: (r) => (
             <div className="flex gap-1">
               <button type="button" className={ghost} onClick={stop(() => describe('hpa', r.name, r.namespace))}><Eye size={12} className="inline mr-0.5" />Describe</button>

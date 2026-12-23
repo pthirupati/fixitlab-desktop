@@ -252,7 +252,7 @@ function QualityMeter({ analysis }) {
   )
 }
 
-export default function PromptPlayground({ sessionId, scenario, solved: solvedProp = false, onSolved }) {
+export default function PromptPlayground({ sessionId, scenario, solved: solvedProp = false, onSolved, practice = false }) {
   const [spec, setSpec] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -441,7 +441,8 @@ export default function PromptPlayground({ sessionId, scenario, solved: solvedPr
         </div>
         <button
           onClick={handleComplete}
-          disabled={completing || solved}
+          disabled={completing || solved || practice}
+          title={practice ? 'Practice lab: not auto-scored' : undefined}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold border transition-all disabled:opacity-60 ${
             solved
               ? 'border-accent-green/30 text-accent-green bg-accent-green/10'

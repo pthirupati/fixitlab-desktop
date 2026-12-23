@@ -1695,8 +1695,11 @@ class LabHistoryView(APIView):
 
     def get(self, request):
         from apps.labs.models import LabSession
-        page = int(request.query_params.get("page", 1))
-        page_size = min(int(request.query_params.get("page_size", 20)), 100)
+        try:
+            page = max(1, int(request.query_params.get("page", 1)))
+            page_size = min(max(1, int(request.query_params.get("page_size", 20))), 100)
+        except (TypeError, ValueError):
+            page, page_size = 1, 20
         start = (page - 1) * page_size
         end = start + page_size
 
@@ -1743,8 +1746,8 @@ class SearchView(APIView):
         from django.db.models import Q
         results = Scenario.objects.filter(
             Q(title__icontains=q) | Q(description__icontains=q) | Q(slug__icontains=q),
-            is_active=True,
-        )[:20]
+            Scenario.browsable_q(),
+        ).order_by("-is_active", "title")[:20]  # scored labs first, then practice
         data = []
         for s in results:
             data.append({
@@ -1752,6 +1755,7 @@ class SearchView(APIView):
                 "title": s.title,
                 "slug": s.slug,
                 "difficulty": s.difficulty,
+                "is_practice": s.is_practice,
             })
         return Response({"results": data, "query": q})
 

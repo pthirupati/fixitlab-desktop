@@ -799,7 +799,6 @@ RETIRED_SCENARIO_MAP: dict[str, tuple[str | None, str]] = {
     'user-invalid-primary-group': (None, 'retired as unsolvable/forgeable/duplicate (see its retired_reason); no active lab of the same technology covers this topic'),
     'user-nologin-shell': (None, 'retired as unsolvable/forgeable/duplicate (see its retired_reason); no active lab of the same technology covers this topic'),
     'vault-sealed': (None, 'retired as unsolvable/forgeable/duplicate (see its retired_reason); no active lab of the same technology covers this topic'),
-    'win-print-spooler': (None, 'retired as unsolvable/forgeable/duplicate (see its retired_reason); no active lab of the same technology covers this topic'),
     'xfs-repair-damage': (None, 'retired as unsolvable/forgeable/duplicate (see its retired_reason); no active lab of the same technology covers this topic'),
     # --- 2026-10-26 java: 50 non-academy labs graded only by a planted FIXED-OK marker on a placeholder file (reasons in each scenario.yaml retired_reason)
     'actuator-health-failing': (None, 'marker-graded placeholder lab retired; no active Java lab covers this topic'),

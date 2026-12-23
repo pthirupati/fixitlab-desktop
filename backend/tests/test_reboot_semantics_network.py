@@ -13,7 +13,10 @@ from django.test import SimpleTestCase, override_settings
 from apps.vmware_sim import netlab_boot as boot
 from apps.vmware_sim import netlab_engine as ne
 from apps.vmware_sim.netlab_model import Net
-from tests.netlab_fixtures import FIX
+from tests.netlab_fixtures import FIX as FIXTURE_FIX
+from tests.test_netlab_labs import FIX as LAB_FIX
+
+FIX = {**LAB_FIX, **FIXTURE_FIX}
 
 LOCMEM = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "netlab-reboot"}}
 
@@ -140,7 +143,8 @@ class NetworkRebootSemanticsTests(SimpleTestCase):
         self.reload_via_console(sid, "ACC1")
         # the cause (a BPDU on a guarded port) is still there: spanning tree disables the port again after boot
         self.assertTrue(self.state(sid)["devices"]["ACC1"]["ifaces"]["Gi0/5"]["errdisabled"])
-        self.run_all(sid, [x for x in FIX["net-bpduguard-approved-switch"]])
+        self.cli(sid, "ACC1", "enable")  # the reload left the console in user EXEC mode
+        self.run_all(sid, FIX["net-bpduguard-approved-switch"])
         self.assertFalse(self.state(sid)["devices"]["ACC1"]["ifaces"]["Gi0/5"]["errdisabled"])
         self.run_all(sid, [("ACC1", "copy running-config startup-config")])
         self.reload_via_console(sid, "ACC1")
@@ -208,8 +212,10 @@ class NetworkRebootSemanticsTests(SimpleTestCase):
     def test_linux_resolv_conf_edits_persist_and_uptime_restarts(self):
         sid = self.start("net-dhcp-dns-client")
         self.run_all(sid, [("PC2", "echo 'nameserver 10.99.0.5' > /etc/resolv.conf")])
+        seconds = lambda: float(self.cli(sid, "PC2", "cat /proc/uptime")["output"].split()[0])
+        before = seconds()  # hosts start with a deliberate non-zero uptime
         self.t += 7200
-        self.assertIn("up 2:", self.cli(sid, "PC2", "uptime")["output"])
+        self.assertAlmostEqual(seconds() - before, 7200, delta=1)
         self.cli(sid, "PC2", "reboot")
         self.assertIn("nameserver 10.99.0.5", self.cli(sid, "PC2", "cat /etc/resolv.conf")["output"])
         self.assertIn("up 0 min", self.cli(sid, "PC2", "uptime")["output"])

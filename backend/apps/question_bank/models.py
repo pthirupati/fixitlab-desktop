@@ -341,6 +341,10 @@ class Scenario(models.Model):
     definition_path = models.CharField(max_length=255, blank=True)
     is_free = models.BooleanField(default=False, help_text="Available without login")
     is_active = models.BooleanField(default=True)
+    # Practice labs are listed, openable and runnable but never auto-scored: their graders were retired because they
+    # test the wrong thing. They stay is_active=False, so progress, journeys, exams and certificates (which all filter
+    # is_active=True) exclude them without having to know about this flag.
+    is_practice = models.BooleanField(default=False, db_index=True, help_text="Unscored practice lab (never awards a pass)")
     interview_mode = models.BooleanField(
         default=False,
         help_text="Timed interview-style scenario with stricter hints",
@@ -368,6 +372,19 @@ class Scenario(models.Model):
             models.Index(fields=["is_active", "technology"], name="scenario_active_tech_idx"),
             models.Index(fields=["is_active", "difficulty"], name="scenario_active_diff_idx"),
         ]
+
+    @staticmethod
+    def browsable_q(prefix: str = ""):
+        """Labs a learner can see and start: scored (active) or practice."""
+        return models.Q(**{f"{prefix}is_active": True}) | models.Q(**{f"{prefix}is_practice": True})
+
+    def save(self, *args, **kwargs):
+        # A scored lab is never also practice (e.g. re-activated from the admin panel).
+        if self.is_active and self.is_practice:
+            self.is_practice = False
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = {*kwargs["update_fields"], "is_practice"}
+        super().save(*args, **kwargs)
 
     @property
     def completion_rate(self):

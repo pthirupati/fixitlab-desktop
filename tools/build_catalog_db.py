@@ -36,8 +36,10 @@ def content_hash(scenarios: Path) -> str:
             h.update(str(p.relative_to(scenarios)).encode())
             h.update(p.read_bytes())
     # Seeder code is content too: a changed tutorial generator must refresh users' DBs.
-    for p in sorted((BACKEND / "apps").glob("*/management/commands/**/*.py")):
-        h.update(p.read_bytes())
+    # Seeders read data files and helper modules all over apps/, so hash all of it.
+    for p in sorted((BACKEND / "apps").rglob("*")):
+        if p.suffix in {".py", ".yaml", ".yml", ".json"} and not {"tests", "migrations", "__pycache__"} & set(p.parts):
+            h.update(p.read_bytes())
     return h.hexdigest()[:16]
 
 

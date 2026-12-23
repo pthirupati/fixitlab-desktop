@@ -34,6 +34,16 @@ def compute_score(session) -> int:
     return max(10, 100 + time_bonus - hint_penalty)
 
 
+PRACTICE_MESSAGE = (
+    "This is a practice lab. It is not auto-scored: no pass, score, XP or certificate credit is awarded."
+)
+
+
+def practice_verdict() -> dict:
+    """The only answer any grading endpoint gives for a practice lab."""
+    return {"passed": False, "practice": True, "output": "PRACTICE_LAB_NOT_SCORED", "message": PRACTICE_MESSAGE}
+
+
 def finalize_validated_session(session, request_user, provisioner):
     """Mark `session` validated/completed and run all completion side-effects.
 
@@ -41,6 +51,9 @@ def finalize_validated_session(session, request_user, provisioner):
     response. Callers must have already confirmed the solution genuinely passed
     — this function trusts that and performs the irreversible completion.
     """
+    if session.scenario.is_practice:  # last line of defence; the views refuse before grading
+        return practice_verdict()
+
     from apps.jira_integration.sync import sync_lab_completed
     from apps.labs.provisioner import terminate_lab_session
 

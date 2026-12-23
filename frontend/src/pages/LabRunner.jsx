@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import api from '../api/client'
+import { IS_DESKTOP } from '../desktop/env'
 import { labApi } from '../api/labs'
 import { ratingsApi } from '../api/ratings'
 import { useLabStore } from '../store/labStore'
@@ -74,6 +75,7 @@ import useHintFeedback from '../hooks/useHintFeedback'
 import { scenarioTagHaystack } from '../utils/scenarioTags'
 import { parseScenarioSections } from '../components/scenarios/ScenarioNarrative'
 import { isPromptPlaygroundLab } from '../components/promptlab/promptLabKind'
+import { PracticeBanner, PRACTICE_NOTE } from '../components/practice/PracticeLab'
 
 function formatLabTime(seconds) {
   const m = Math.floor(seconds / 60)
@@ -755,7 +757,8 @@ export default function LabRunner() {
 
         if (lab.status === 'PROVISIONING') {
           setProvisioning(true)
-          const cloud = lab.provider === 'aws_ec2' || lab.provider === 'digitalocean'
+          // Desktop labs always run locally, whatever provider the scenario names.
+          const cloud = !IS_DESKTOP && (lab.provider === 'aws_ec2' || lab.provider === 'digitalocean')
           setIsCloudLab(cloud)
           elapsedCounter += 3
           setProvisioningElapsed(elapsedCounter)
@@ -1089,6 +1092,10 @@ export default function LabRunner() {
   }
 
   const handleValidate = async () => {
+    if (isPracticeLab) {
+      toast(PRACTICE_NOTE, { icon: '📝', duration: 5000, ...TOAST })
+      return
+    }
     setValidating(true)
     try {
       const result = await labApi.validateLab(sessionId)
@@ -1298,7 +1305,7 @@ export default function LabRunner() {
       closeLabChildTabs(sessionId)
 
       // For cloud labs, wait until the EC2/DO instance is fully terminated
-      if (result?.is_cloud) {
+      if (result?.is_cloud && !IS_DESKTOP) {
         toast('Terminating cloud server — please wait...', { icon: '☁️', duration: 8000, ...TOAST })
         const maxWait = 90 // seconds — DO/EC2 destroy can exceed 30s
         const start = Date.now()
@@ -1334,6 +1341,7 @@ export default function LabRunner() {
   }
 
   const scenario = session?.scenario_detail || session?.scenario || {}
+  const isPracticeLab = Boolean(session?.scenario?.is_practice || session?.scenario_detail?.is_practice)
   // Keep the technology slug in a ref so async/cross-tab handlers (which don't
   // re-subscribe on session changes) can route back to the technology page.
   techSlugRef.current = scenario?.technology?.slug || techSlugRef.current
@@ -1484,7 +1492,7 @@ export default function LabRunner() {
       { label: 'Starting terminal session', done: provisioningStep >= 5 },
     ]
     const dockerSteps = [
-      { label: 'Creating isolated container', done: provisioningStep >= 1 },
+      { label: IS_DESKTOP ? 'Server is provisioning' : 'Creating isolated container', done: provisioningStep >= 1 },
       { label: 'Setting up broken scenario', done: provisioningStep >= 2 },
       { label: 'Starting terminal session', done: provisioningStep >= 3 },
     ]
@@ -1508,7 +1516,7 @@ export default function LabRunner() {
         </div>
         <h2 className="text-xl font-bold text-white mb-2">
           {provisioning
-            ? (isCloudLab ? 'Launching Cloud Server' : 'Preparing Lab Environment')
+            ? (isCloudLab ? 'Launching Cloud Server' : IS_DESKTOP ? 'Server is provisioning' : 'Preparing Lab Environment')
             : 'Connecting to Lab...'}
         </h2>
         {provisioning && isCloudLab && (
@@ -1919,12 +1927,14 @@ export default function LabRunner() {
     onStop: () => setShowStopConfirm(true),
     onExtend: handleExtendLab,
     hintsLabel: `Hints (${hints.hints_used}/${hints.total_hints})`,
-    checkDisabled: validating || solved,
+    checkDisabled: validating || solved || isPracticeLab,
     extendDisabled: extending || extensionsUsed >= 2,
     // LabRunner is the only place that knows WHICH condition disabled these, so
     // it names it. LabChromeControls falls back to a generic string for the
     // simulators that still pass bare booleans (audit L2306).
-    checkDisabledReason: solved
+    checkDisabledReason: isPracticeLab
+      ? PRACTICE_NOTE
+      : solved
       ? 'Already solved — this lab is complete.'
       : 'Checking your work…',
     extendDisabledReason: extensionsUsed >= 2
@@ -2332,12 +2342,14 @@ export default function LabRunner() {
             Lesson complete — closing in {closingIn}s…
           </div>
         )}
+        {isPracticeLab && <PracticeBanner />}
         <LazySimPanel
           Sim={LazyPromptPlayground}
           label="prompt playground"
           sessionId={sessionId}
           scenario={scenario}
           solved={solved}
+          practice={isPracticeLab}
           onSolved={handleCodingSolved}
         />
         <ConfirmDialog
@@ -2391,12 +2403,14 @@ export default function LabRunner() {
             Challenge solved — lab is closing in {closingIn}s…
           </div>
         )}
+        {isPracticeLab && <PracticeBanner />}
         <LazySimPanel
           Sim={LazyCodingIDE}
           label="coding IDE"
           sessionId={sessionId}
           scenario={scenario}
           solved={solved}
+          practice={isPracticeLab}
           onSolved={handleCodingSolved}
         />
         <ConfirmDialog
@@ -2426,6 +2440,13 @@ export default function LabRunner() {
       {closingIn != null && (
         <div className="shrink-0 px-4 py-2 bg-accent-green/15 border-b border-accent-green/30 text-center text-sm text-accent-green font-medium animate-pulse">
           Lab is closing in {closingIn}s…
+        </div>
+      )}
+      {isPracticeLab && <PracticeBanner />}
+      {isPracticeLab && (
+        // Full-screen consoles cover the banner above, so keep a label on top of them too.
+        <div className="fixed bottom-1 left-1 z-[95] pointer-events-none rounded border border-amber-500/40 bg-surface-950/90 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+          Practice lab: not auto-scored
         </div>
       )}
       {/* Top bar - hidden on mobile where floating bar is used */}
@@ -3689,7 +3710,8 @@ export default function LabRunner() {
           </button>
           <button
             onClick={handleValidate}
-            disabled={validating || solved}
+            disabled={validating || solved || isPracticeLab}
+            title={isPracticeLab ? PRACTICE_NOTE : undefined}
             className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border font-medium disabled:opacity-50 ${
               solved ? 'border-accent-green/30 text-accent-green bg-accent-green/10' : 'border-accent-cyan/40 text-accent-cyan bg-accent-cyan/10 hover:bg-accent-cyan/20'
             }`}
@@ -3865,7 +3887,7 @@ export default function LabRunner() {
             <Terminal size={20} />
           </button>
         )}
-        <button onClick={handleValidate} disabled={validating || solved}
+        <button onClick={handleValidate} disabled={validating || solved || isPracticeLab}
           className="p-3 bg-accent-cyan rounded-full text-surface-950" aria-label="Check solution">
           <CheckCircle2 size={22} />
         </button>

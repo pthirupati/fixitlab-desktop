@@ -80,6 +80,9 @@ def finalize_lab_completion_if_ready(session) -> bool:
             completed=True,
             time_seconds=elapsed,
             hints_used=session.hints_used,
+            started_attempts=LabSession.objects.filter(
+                user=session.user, scenario=session.scenario,
+            ).exclude(status="FAILED").count(),
         )
 
         # Grant XP only on the FIRST completion of a given scenario.

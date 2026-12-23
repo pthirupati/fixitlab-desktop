@@ -21,8 +21,10 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.account_data.models import LabCompletionEvent
 from apps.adminpanel.permissions import IsPlatformAdmin
 from apps.progress.models import UserScenarioProgress
+from apps.question_bank.models import Scenario
 
 from common.throttles import StrictAnonRateThrottle
 from . import openbadge
@@ -52,9 +54,18 @@ def _completed_scenario_ids(user, scenario_ids, since=None):
     qs = UserScenarioProgress.objects.filter(
         user=user, completed=True, scenario_id__in=scenario_ids
     )
-    if since is not None:
-        qs = qs.filter(completed_at__gte=since)
-    return set(qs.values_list("scenario_id", flat=True))
+    if since is None:
+        return set(qs.values_list("scenario_id", flat=True))
+    done = set(qs.filter(completed_at__gte=since).values_list("scenario_id", flat=True))
+    # ``completed_at`` keeps the FIRST solve, so a lab practised before the exam and
+    # solved again during it is only visible in the per-session completion events.
+    events = LabCompletionEvent.objects.filter(
+        user=user,
+        completed_at__gte=since,
+        scenario_slug__in=Scenario.objects.filter(id__in=scenario_ids).values("slug"),
+    ).values("scenario_slug")
+    done.update(Scenario.objects.filter(slug__in=events, id__in=scenario_ids).values_list("id", flat=True))
+    return done
 
 
 def _track_objectives_payload(track, user):

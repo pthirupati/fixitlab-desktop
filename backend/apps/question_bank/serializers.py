@@ -11,12 +11,13 @@ class TagSerializer(serializers.ModelSerializer):
 
 class TechnologySerializer(serializers.ModelSerializer):
     scenario_count = serializers.IntegerField(read_only=True, required=False)
+    practice_count = serializers.IntegerField(read_only=True, required=False)
 
     class Meta:
         model = Technology
         fields = [
             "id", "name", "slug", "icon", "color", "description",
-            "price", "is_free", "is_active", "coming_soon", "order", "scenario_count",
+            "price", "is_free", "is_active", "coming_soon", "order", "scenario_count", "practice_count",
             "learning_path", "created_at",
             "maintenance_enabled", "maintenance_message",
             "maintenance_scheduled_start", "maintenance_scheduled_end",
@@ -44,7 +45,7 @@ class ScenarioListSerializer(serializers.ModelSerializer):
             "id", "slug", "title", "subtitle", "category", "difficulty",
             "scenario_type", "technology", "tags", "time_limit", "max_score",
             "is_free", "attempts_count", "completions_count", "completion_rate",
-            "is_bookmarked", "learn",
+            "is_bookmarked", "learn", "is_practice",
             "lab_mode", "simulation_type", "dual_terminal", "requires_companion_hosts",
             "interview_mode", "coding_mode", "cross_technology", "vmware_link", "datacenter_link",
             "created_at",
@@ -75,7 +76,7 @@ class ScenarioDetailSerializer(serializers.ModelSerializer):
             "lab_mode", "simulation_type", "dual_terminal", "requires_companion_hosts",
             "interview_mode", "coding_mode", "cross_technology", "vmware_link", "datacenter_link",
             "consoles", "lab_servers", "linked_tutorial", "guided_mode",
-            "created_at", "updated_at",
+            "is_practice", "created_at", "updated_at",
         ]
 
     def get_objectives(self, scenario):

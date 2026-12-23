@@ -13,6 +13,21 @@ const KIND_ICON = {
   lab_link: Play,
 }
 
+/** Terminal engines answer with `output`, code runners with stdout/stderr, SQL with rows. */
+export function formatRunResult(res = {}) {
+  if (res.output) return res.output
+  if (res.stdout !== undefined || res.stderr !== undefined) {
+    const text = [res.stdout, res.stderr, res.error].filter(Boolean).join('\n').replace(/\n+$/, '')
+    return text || `(no output, exit code ${res.exit_code ?? 0})`
+  }
+  if (res.columns?.length) {
+    const rows = (res.rows || []).map((r) => r.map((v) => (v === null ? 'NULL' : String(v))).join(' | '))
+    const count = res.rowcount ?? rows.length
+    return [res.columns.join(' | '), ...rows, `(${count} row${count === 1 ? '' : 's'}${res.truncated ? ', truncated' : ''})`].join('\n')
+  }
+  return res.error || res.message || ''
+}
+
 export default function PlaygroundDetail() {
   const { slug } = useParams()
   const [pg, setPg] = useState(null)
@@ -47,11 +62,9 @@ export default function PlaygroundDetail() {
     if (!pg || busy) return
     setBusy(true)
     try {
-      const payload = pg.kind === 'code'
-        ? { session: sessionRef.current, input: cmd ?? input }
-        : { session: sessionRef.current, input: cmd ?? input }
+      const payload = { session: sessionRef.current, input: cmd ?? input }
       const res = await playgroundApi.run(slug, payload)
-      const text = res.output || res.error || res.message || JSON.stringify(res, null, 2)
+      const text = formatRunResult(res)
       setOutput((prev) => `${prev}${prev ? '\n' : ''}${text}`.slice(-120000))
     } catch {
       setOutput((prev) => `${prev}${prev ? '\n' : ''}[error] Could not run — try again.`)
@@ -126,6 +139,7 @@ export default function PlaygroundDetail() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               spellCheck={false}
+              aria-label={`${pg.name} code`}
               className="w-full min-h-[220px] p-4 bg-surface-950 text-surface-100 font-mono text-sm border-0 outline-none resize-y"
               placeholder="# Write code here"
             />
@@ -134,11 +148,15 @@ export default function PlaygroundDetail() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') run() }}
+              aria-label={pg.kind === 'sql' ? 'SQL statement' : 'Command'}
+              spellCheck={false}
               className="w-full px-4 py-3 bg-surface-950 text-surface-100 font-mono text-sm border-0 border-b border-surface-800 outline-none"
               placeholder={pg.kind === 'sql' ? 'SELECT * FROM employees;' : '$ type a command and press Enter'}
             />
           )}
-          <pre className="min-h-[240px] max-h-[420px] overflow-auto p-4 bg-surface-950/80 text-[13px] font-mono text-surface-200 whitespace-pre-wrap">
+          {/* Focusable so keyboard users can scroll long output. */}
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+          <pre role="log" aria-label="Output" tabIndex={0} className="min-h-[240px] max-h-[420px] overflow-auto p-4 bg-surface-950/80 text-[13px] font-mono text-surface-200 whitespace-pre-wrap">
             {output || (pg.prompt ? `${pg.prompt}` : 'Output appears here…')}
           </pre>
         </FixitPanel>

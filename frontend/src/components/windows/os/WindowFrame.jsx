@@ -57,7 +57,14 @@ export default function WindowFrame({ win, icon, children }) {
 
   const style = win.maximized
     ? { left: 0, top: 0, width: '100%', height: '100%', zIndex: win.zIndex }
-    : { left: win.x, top: win.y, width: win.width, height: win.height, zIndex: win.zIndex }
+    // Fit inside the desktop: a 900px window opened at x=140 was cut off in a small app window.
+    : {
+        left: `max(0px, min(${win.x}px, 100% - ${win.width}px))`,
+        top: `max(0px, min(${win.y}px, 100% - ${win.height}px))`,
+        width: `min(${win.width}px, 100%)`,
+        height: `min(${win.height}px, 100%)`,
+        zIndex: win.zIndex,
+      }
 
   if (win.minimized) return null
 

@@ -142,7 +142,7 @@ export default function JiraTicketPage() {
           <AlertCircle size={40} className="text-accent-red mx-auto mb-4" />
           <p className="text-lg font-medium text-white mb-2">Issue not found</p>
           <p className="text-sm text-surface-400 mb-6">
-            Issue {issueKey} does not exist or you do not have permission to view it.
+            Issue {issueKey} does not exist.
           </p>
           <BackToLabLink sessionId={labSessionId} className="btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm">
             <ArrowLeft size={14} /> {labSessionId ? 'Return to lab' : 'Return to FixitLab'}

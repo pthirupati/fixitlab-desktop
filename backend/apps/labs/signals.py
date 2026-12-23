@@ -14,7 +14,8 @@ def handle_lab_status_change(sender, instance, created, **kwargs):
         return
 
     if instance.status in ["FAILED", "TERMINATED", "EXPIRED"]:
-        if instance.container_id:
+        # "sim-" ids are simulated labs: there is no container to remove.
+        if instance.container_id and not instance.container_id.startswith("sim-"):
             try:
                 provisioner = DockerProvisioner()
                 provisioner.terminate(instance.container_id, session_id=str(instance.id))

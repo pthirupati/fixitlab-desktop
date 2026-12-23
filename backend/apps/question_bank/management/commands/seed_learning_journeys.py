@@ -454,59 +454,60 @@ JOURNEYS = [
 class Command(BaseCommand):
     help = "Seed named role-based Learning Journeys that bundle existing content."
 
-    @transaction.atomic
     def handle(self, *args, **options):
         created_j = updated_j = 0
         total_steps = 0
 
         for spec in JOURNEYS:
-            tech = None
-            tech_slug = spec.get("primary_tech")
-            if tech_slug:
-                tech = Technology.objects.filter(slug=tech_slug).first()
-                if tech is None:
-                    self.stderr.write(self.style.WARNING(
-                        f"  primary_tech {tech_slug!r} not found for {spec['slug']} — leaving null"
-                    ))
+            # One short transaction each: the app stays usable while content updates.
+            with transaction.atomic():
+                tech = None
+                tech_slug = spec.get("primary_tech")
+                if tech_slug:
+                    tech = Technology.objects.filter(slug=tech_slug).first()
+                    if tech is None:
+                        self.stderr.write(self.style.WARNING(
+                            f"  primary_tech {tech_slug!r} not found for {spec['slug']} — leaving null"
+                        ))
 
-            journey, created = LearningJourney.objects.update_or_create(
-                slug=spec["slug"],
-                defaults={
-                    "title": spec["title"],
-                    "role_label": spec.get("role_label", ""),
-                    "description": spec.get("description", ""),
-                    "level": spec.get("level", "beginner"),
-                    "primary_technology": tech,
-                    "order": JOURNEYS.index(spec),
-                    "is_active": True,
-                },
-            )
-            if created:
-                created_j += 1
-            else:
-                updated_j += 1
-
-            # Rebuild steps deterministically so re-seeding converges.
-            journey.steps.all().delete()
-            for i, step in enumerate(spec["steps"]):
-                JourneyStep.objects.create(
-                    journey=journey,
-                    order=i,
-                    kind=step["kind"],
-                    title=step["title"],
-                    description=step.get("description", ""),
-                    ref_slug=step.get("ref", ""),
-                    # Belt and braces: a ref that was later retired is repointed
-                    # (or dropped) here instead of reaching an unstartable lab.
-                    ref_slugs=repoint(step.get("refs", [])),
-                    est_minutes=step.get("est"),
+                journey, created = LearningJourney.objects.update_or_create(
+                    slug=spec["slug"],
+                    defaults={
+                        "title": spec["title"],
+                        "role_label": spec.get("role_label", ""),
+                        "description": spec.get("description", ""),
+                        "level": spec.get("level", "beginner"),
+                        "primary_technology": tech,
+                        "order": JOURNEYS.index(spec),
+                        "is_active": True,
+                    },
                 )
-                total_steps += 1
+                if created:
+                    created_j += 1
+                else:
+                    updated_j += 1
 
-            self.stdout.write(
-                f"  {'Created' if created else 'Updated'}: {journey.title} "
-                f"({journey.steps.count()} steps)"
-            )
+                # Rebuild steps deterministically so re-seeding converges.
+                journey.steps.all().delete()
+                for i, step in enumerate(spec["steps"]):
+                    JourneyStep.objects.create(
+                        journey=journey,
+                        order=i,
+                        kind=step["kind"],
+                        title=step["title"],
+                        description=step.get("description", ""),
+                        ref_slug=step.get("ref", ""),
+                        # Belt and braces: a ref that was later retired is repointed
+                        # (or dropped) here instead of reaching an unstartable lab.
+                        ref_slugs=repoint(step.get("refs", [])),
+                        est_minutes=step.get("est"),
+                    )
+                    total_steps += 1
+
+                self.stdout.write(
+                    f"  {'Created' if created else 'Updated'}: {journey.title} "
+                    f"({journey.steps.count()} steps)"
+                )
 
         self.stdout.write(self.style.SUCCESS(
             f"Learning journeys seeded: {created_j} created, {updated_j} updated, "

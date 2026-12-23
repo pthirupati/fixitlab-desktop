@@ -17,6 +17,7 @@ import { fadeUp, staggerContainer, viewportOnce } from '../ui/motion'
 import { usePageTitle } from '../hooks/usePageTitle'
 import SmallScreenLabGate, { useSmallScreenLabGate } from '../components/SmallScreenLabGate'
 import PageBreadcrumbs from '../components/PageBreadcrumbs'
+import { PracticeBadge, PRACTICE_NOTE } from '../components/practice/PracticeLab'
 
 const difficultyConfig = {
   easy:   { label: 'Easy',   color: '#56e0b0', bg: 'rgba(86,224,176,.12)' },
@@ -247,6 +248,7 @@ export default function TechnologyDetail() {
   const [activeTab, setActiveTab] = useState('scenarios')
   const [techTutorials, setTechTutorials] = useState([])
   const [awsTrack, setAwsTrack] = useState('')
+  const [showPractice, setShowPractice] = useState(false)
 
   usePageTitle(
     techDetail?.name,
@@ -441,6 +443,7 @@ export default function TechnologyDetail() {
   const tech = techDetail.technology
   const projects = techDetail.projects || []
   const scenarios = sortScenarios(techDetail.scenarios || [])
+  const practiceScenarios = techDetail.practice_scenarios || []
   const filteredScenarios = awsTrack && tech.slug === 'aws'
     ? scenarios.filter((s) => {
         const tagSlugs = (s.tags || []).map((t) => (typeof t === 'string' ? t : t.slug))
@@ -732,10 +735,41 @@ export default function TechnologyDetail() {
           <FxPanel padding="p-6">
             <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
               <h3 className="font-display font-bold text-base text-white m-0">
-                Popular scenarios
+                {showPractice ? 'Practice labs' : 'Popular scenarios'}
               </h3>
+              {practiceScenarios.length > 0 && (
+                <div className="flex gap-2" role="group" aria-label="Scoring">
+                  {[[false, 'Scored', scenarios.length], [true, 'Practice', practiceScenarios.length]].map(([value, label, count]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={showPractice === value}
+                      onClick={() => setShowPractice(value)}
+                      className={`text-xs px-3 py-1 rounded-full border ${showPractice === value ? 'border-accent-cyan text-accent-cyan bg-accent-cyan/10' : 'border-white/10 text-white/50'}`}
+                    >
+                      {label} ({count})
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-            {popularScenarios.length > 0 ? (
+            {showPractice ? (
+              <div className="flex flex-col max-h-[640px] overflow-y-auto">
+                <p className="text-xs text-accent-amber m-0 mb-2">{PRACTICE_NOTE}</p>
+                {practiceScenarios.map(scenario => (
+                  <Link
+                    key={scenario.id}
+                    to={`/scenarios/${scenario.slug}`}
+                    className="flex items-center gap-2 py-2 text-sm transition-colors text-white/75 hover:text-accent-cyan"
+                  >
+                    <ChevronRight size={12} className="text-white/25 shrink-0" />
+                    <span className="truncate flex-1">{scenario.title}</span>
+                    <span className="text-[11px] text-white/40 capitalize">{scenario.difficulty}</span>
+                    <PracticeBadge />
+                  </Link>
+                ))}
+              </div>
+            ) : popularScenarios.length > 0 ? (
               <div className="flex flex-col">
                 {popularScenarios.map(scenario => (
                   <ScenarioListRow key={scenario.id} scenario={scenario} />
@@ -749,7 +783,7 @@ export default function TechnologyDetail() {
             )}
 
             {/* Full scenario list by difficulty */}
-            {hasScenarios && filteredScenarios.length > popularScenarios.length && (
+            {!showPractice && hasScenarios && filteredScenarios.length > popularScenarios.length && (
               <div className="mt-6 pt-6 border-t border-white/[0.06]">
                 <h4 className="text-sm font-semibold text-white/70 mb-3">All scenarios by difficulty</h4>
                 {['easy', 'medium', 'hard'].map(difficulty => {

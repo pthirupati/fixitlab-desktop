@@ -7,6 +7,7 @@ celery_app/beat_schedule.py keeps working unchanged.
 """
 from __future__ import annotations
 
+import importlib
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -26,8 +27,8 @@ SKIP_TASKS = frozenset({
     "billing.fail_stuck_payment_transactions",         # no payments
     "monitoring.check_business_signals",               # server alerting
     "celery_app.tasks.beat_heartbeat",                 # container healthcheck only
-})
-DOCKER_TASKS = frozenset({
+    # Server host housekeeping. On someone's own computer these would delete their
+    # unused Docker volumes, images and containers that have nothing to do with the app.
     "celery_app.tasks.cleanup_orphaned_containers",
     "celery_app.tasks.prune_docker_artifacts",
 })
@@ -59,13 +60,11 @@ class DesktopScheduler:
         from django.db import close_old_connections
 
         try:
-            if task_name in DOCKER_TASKS:
-                from .runtime import resolve_lab_runtime
-
-                if resolve_lab_runtime() != "docker":
-                    return
             from celery import current_app
 
+            # There is no worker process to import task modules for us.
+            current_app.loader.import_default_modules()
+            importlib.import_module("celery_app.tasks")
             current_app.tasks[task_name].apply()
         except Exception:  # a failing job must never take the app down
             logger.exception("Scheduled task %s failed", task_name)

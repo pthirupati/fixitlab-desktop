@@ -77,7 +77,7 @@ export function LabChromeControls({
         <span title={checkDisabled ? checkDisabledReason : 'Grade your work against this lab\'s checks'} className="inline-flex">
           <button
             type="button"
-            className={buttonClass}
+            className={`${buttonClass} disabled:opacity-40 disabled:cursor-not-allowed`}
             onClick={onCheck}
             disabled={checkDisabled}
             aria-label={checkDisabled ? `Check — ${checkDisabledReason}` : 'Check'}

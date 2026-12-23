@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 
 from .simulation.rhel_os import SimUser
@@ -950,7 +951,8 @@ class SimulationProvisioner:
         return holder.exec_id, holder
 
     def execute_command(self, resource_id, command):
-        if "check.sh" in (command or ""):
+        # Only the grader script itself: a learner's healthcheck.sh or precheck.sh is an ordinary file.
+        if re.search(r"(?<![\w.-])check\.sh\b", command or ""):
             return 127, "simulation: use validation_script"
         entry = get_sim_session_by_resource(resource_id)
         if not entry:

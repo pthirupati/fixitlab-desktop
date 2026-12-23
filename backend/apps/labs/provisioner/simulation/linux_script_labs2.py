@@ -220,7 +220,7 @@ def _s13_samples(rng):
 # =========================================================================== S14 read loop with validation
 S14_STARTER = '''#!/bin/bash
 # ask_port.sh  -- reads candidate ports from stdin
-read p
+read p || exit 1
 echo port=$p
 '''
 S14_SOLUTION = '''#!/bin/bash
@@ -462,7 +462,8 @@ S17_README = """wordfreq.sh FILE [N]
 Print the N (default 3) most frequent words of FILE as lines   <count> <word>
 Words are case-insensitive, made of letters, digits and apostrophes; every other character separates words.
 Order: count descending, then word ascending.  Unreadable FILE: stderr, exit 66.  N not a positive integer: usage on stderr, exit 64.
-(bash 4+ associative arrays are available: declare -A)
+With bash 4+ use associative arrays (declare -A) and ${line,,}.  Stock macOS only has bash 3.2, which has neither:
+there, solve it with tr, awk and sort (only the behaviour is checked), or `brew install bash`.
 """
 
 
@@ -576,7 +577,7 @@ register_specs({
         solution_text="while loops with arithmetic in both directions, validated integers and a positive step.",
         tags=["bash", "brace-expansion", "loops", "arithmetic", "validation"], learn=["Order of expansions in bash", "Arithmetic loops", "Validating integers", "Avoiding infinite loops"]),
     "sh-assoc-array-wordfreq": dict(
-        title="wordfreq.sh Counts 'The' and 'the' Separately and Keeps Punctuation", difficulty="hard", minutes=30, xp=250, file="wordfreq.sh", starter=S17_STARTER,
+        title="wordfreq.sh Counts 'The' and 'the' Separately and Keeps Punctuation", difficulty="hard", minutes=30, xp=250, file="wordfreq.sh", starter=S17_STARTER, min_bash=4,
         solution=S17_SOLUTION, readme=S17_README, cases=_s17_cases, samples=_s17_samples,
         summary="Associative arrays, case folding and character-class substitution in pure bash, with deterministic ordering and argument validation.",
         ticket="The text-statistics tool counts `The`, `the` and `the,` as different words, orders ties randomly and prints uniq's padded format.",

@@ -11,6 +11,7 @@ import { authApi } from './api/auth'
 import { rehydrateAwsSimForUser, waitAwsPersistHydrated } from './utils/awsSimLifecycle'
 import { IS_DESKTOP } from './desktop/env'
 import DesktopBoot from './desktop/DesktopBoot'
+import OnboardingGate from './desktop/OnboardingGate'
 import UpdateBanner from './desktop/UpdateBanner'
 import { ensureDesktopSession } from './desktop/api'
 
@@ -80,7 +81,7 @@ function AppShell() {
       <ScrollToTop />
       <OfflineBanner />
       <DismissableToaster />
-      <AppRouter />
+      {IS_DESKTOP ? <OnboardingGate><AppRouter /></OnboardingGate> : <AppRouter />}
       {IS_DESKTOP && <UpdateBanner />}
     </AuthBootValidator>
   )

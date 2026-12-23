@@ -9,6 +9,7 @@ import { SkeletonCard } from '../components/Skeleton'
 import { PageHeader } from '../components/design'
 import { interviewsApi } from '../api/interviews'
 import { XpLevelCard, StreakWidget, BadgeWall } from '../components/engagement'
+import LearningPreferencesCard from '../desktop/LearningPreferencesCard'
 
 /**
  * Local profile. FixItLab Desktop has a single local user, so this page only holds
@@ -52,6 +53,8 @@ export default function Profile() {
     setSaving(true)
     try {
       await authApi.updateProfile({ username, first_name: firstName, last_name: lastName })
+      // Keep the header and Home greeting in step with what was just saved.
+      useAuthStore.setState({ user: { ...user, username, first_name: firstName, last_name: lastName } })
       toast.success('Profile updated')
       setErrors({})
     } catch {
@@ -112,6 +115,8 @@ export default function Profile() {
           </button>
         </form>
       </div>
+
+      <LearningPreferencesCard />
 
       <div className="glass-card p-6">
         <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">

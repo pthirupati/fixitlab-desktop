@@ -112,6 +112,11 @@ def send_email(subject, to_email, template, context=None, headers=None):
     """
     context = context or {}
 
+    # The desktop app has no mail server: the in-app notification is the message.
+    if getattr(settings, "DESKTOP_MODE", False):
+        logger.debug("Email not sent on desktop: template=%s", template)
+        return True
+
     try:
         html_content = render_to_string(template, context)
         html_content = (

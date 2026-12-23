@@ -21,6 +21,8 @@ hard-throttled, hard-truncated, and it never echoes input back.
 
 import logging
 
+from django.contrib.auth.models import AnonymousUser
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -45,6 +47,13 @@ class ClientErrorView(APIView):
 
     permission_classes = [AllowAny]
     throttle_classes = [ClientErrorThrottle]
+
+    def perform_authentication(self, request):
+        # A crash report sent with an expired session must still be recorded.
+        try:
+            request.user
+        except AuthenticationFailed:
+            request._user, request._auth = AnonymousUser(), None
 
     def post(self, request):
         data = request.data if isinstance(request.data, dict) else {}

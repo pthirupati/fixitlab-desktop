@@ -106,7 +106,8 @@ def guard(state: dict, action: str, payload: dict) -> dict | None:
     if action in ("start_instance", "instance_action") and (payload.get("op") or ("start" if action == "start_instance" else "")) == "start":
         for ident in payload.get("instance_ids") or [payload.get("instance_id") or payload.get("id")]:
             inst = m.instance(state, ident or "")
-            if inst and inst.get("state") != "stopped":
+            # StartInstances on a pending or running instance succeeds and changes nothing, as in EC2.
+            if inst and inst.get("state") not in ("stopped", "pending", "running"):
                 return _err(f"IncorrectInstanceState: The instance '{inst['id']}' is not in a state from which it can be started.")
     if action == "start_instance" or (action == "instance_action" and payload.get("op") == "start"):
         for ident in payload.get("instance_ids") or [payload.get("instance_id") or payload.get("id")]:

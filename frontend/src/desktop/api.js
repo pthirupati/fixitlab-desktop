@@ -28,6 +28,9 @@ export const desktopApi = {
   openInstaller: () => http.post('/updates/open-installer/').then((r) => r.data),
   catalog: () => http.get('/catalog/').then((r) => r.data),
   refreshCatalog: () => http.post('/catalog/').then((r) => r.data),
+  diagnostics: () => http.get('/diagnostics/').then((r) => r.data),
+  exportBackup: () => http.get('/backup/', { timeout: 60000 }).then((r) => r.data),
+  restoreBackup: (data) => http.post('/backup/', data, { timeout: 120000 }).then((r) => r.data),
 }
 
 let sessionPromise = null

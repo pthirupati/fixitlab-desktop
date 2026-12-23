@@ -20,6 +20,7 @@ test('permissions: media for our origin only', () => {
   assert.ok(isPermissionAllowed('media', 'http://127.0.0.1:8801/interviews', 8801))
   assert.equal(isPermissionAllowed('media', 'https://evil.com/', 8801), false)
   assert.equal(isPermissionAllowed('geolocation', 'http://127.0.0.1:8801/', 8801), false)
+  assert.equal(isPermissionAllowed('notifications', 'http://127.0.0.1:8801/', 8801), false)
   assert.equal(isPermissionAllowed('openExternal', 'http://127.0.0.1:8801/', 8801), false)
 })
 test('engine location: packaged vs dev vs override', () => {
@@ -27,8 +28,11 @@ test('engine location: packaged vs dev vs override', () => {
   assert.match(p.cmd, /R[\\/]backend[\\/]fixitlab-backend/)
   const d = resolveCommand({ isPackaged: false, resourcesPath: '/R', repoRoot: '/repo', env: {} })
   assert.deepEqual(d.args, ['-m', 'desktop.run_server'])
-  const o = resolveCommand({ isPackaged: true, resourcesPath: '/R', repoRoot: '/repo', env: { FIXITLAB_BACKEND_CMD: 'python3 -m x' } })
+  const o = resolveCommand({ isPackaged: false, resourcesPath: '/R', repoRoot: '/repo', env: { FIXITLAB_BACKEND_CMD: 'python3 -m x' } })
   assert.deepEqual([o.cmd, ...o.args], ['python3', '-m', 'x'])
+  // an installed app cannot be pointed at another program through the environment
+  const q = resolveCommand({ isPackaged: true, resourcesPath: '/R', repoRoot: '/repo', env: { FIXITLAB_BACKEND_CMD: 'python3 -m x' } })
+  assert.match(q.cmd, /R[\\/]backend[\\/]fixitlab-backend/)
 })
 test('ready line parser', () => {
   assert.equal(READY_RE.exec('log\nFIXITLAB_READY port=51234\n')[1], '51234')

@@ -1,0 +1,523 @@
+import { useState } from 'react'
+import { motion } from 'framer-motion'
+import {
+  ArrowRight, Play, Terminal, BookOpen, Sparkles, Award, Mic2, Server, Layers, Zap, Wrench, LineChart,
+  Cpu, Boxes, Thermometer, Cable, Gauge, Shield, Clock, Trophy, Monitor, CheckCircle2, Ticket, Bot, Hammer, Gift,
+} from 'lucide-react'
+import Page from '../components/Chrome'
+import DownloadCards, { primaryDownload } from '../components/Downloads'
+import HeroShowcase from '../components/HeroShowcase'
+import TechIcon from '../components/TechIcon'
+import TechCardGrid from '../components/TechCardGrid'
+import InterviewShowcase from '../components/InterviewShowcase'
+import VMwareShowcase from '../components/VMwareShowcase'
+import DatacenterWalkAnimation from '../components/DatacenterWalkAnimation'
+import { catalogEntryForTech } from '../techCatalog'
+import { fadeUp, fadeLeft, fadeRight, scaleIn, blurIn, staggerContainer, viewportOnce } from '../motion'
+import { Link, num, useData, useRelease } from '../lib'
+
+const reveal = (variants) => ({ initial: 'hidden', whileInView: 'visible', viewport: viewportOnce, variants })
+
+function Eyebrow({ rgb, color, children, center = true }) {
+  return (
+    <div className={`fx-home-eyebrow ${center ? 'mx-auto' : ''}`} style={{ background: `rgba(${rgb},.12)`, border: `1px solid rgba(${rgb},.3)`, color }}>
+      {children}
+    </div>
+  )
+}
+
+function Heading({ eyebrow, rgb, color, title, children, className = 'mb-14' }) {
+  return (
+    <motion.div className={`text-center max-w-[640px] mx-auto ${className}`} {...reveal(blurIn)}>
+      {eyebrow && <Eyebrow rgb={rgb} color={color}>{eyebrow}</Eyebrow>}
+      <h2 className="fx-home-title">{title}</h2>
+      <p className="fx-home-sub mx-auto">{children}</p>
+    </motion.div>
+  )
+}
+
+function Orb({ className, parallax, size, color, opacity = 0.1 }) {
+  return (
+    <div className={`fx-parallax-orb absolute pointer-events-none ${className}`} aria-hidden="true" data-parallax={parallax}
+      style={{ width: size, height: size, background: `radial-gradient(circle, ${color} 0%, transparent 70%)`, opacity, filter: 'blur(44px)' }} />
+  )
+}
+
+/* ── Hero ─────────────────────────────────────────────── */
+function Hero({ stats, download }) {
+  const orbs = [
+    { top: '-180px', left: '8%', width: 560, height: 560, c: '--fx-ac3', opacity: 0.3, animation: 'fxFloat 13s ease-in-out infinite' },
+    { top: 80, right: -100, width: 520, height: 520, c: '--fx-ac2', opacity: 0.26, animation: 'fxFloatX 16s ease-in-out infinite' },
+    { bottom: -220, left: '38%', width: 480, height: 480, c: '--fx-ac', opacity: 0.22, animation: 'fxMorph 18s ease-in-out infinite' },
+  ]
+  return (
+    <section className="fx-hero">
+      <div className="fx-hero-bg" aria-hidden="true" />
+      <div className="fx-hero-grid-bg" aria-hidden="true" data-parallax="0.06" />
+      {orbs.map(({ c, ...style }) => (
+        <div key={c} className="fx-hero-orb" aria-hidden="true" style={{ ...style, background: `radial-gradient(circle, var(${c}) 0%, transparent 65%)` }} />
+      ))}
+      <motion.div className="fx-hero-inner" initial="hidden" animate="visible" variants={staggerContainer}>
+        <div>
+          <motion.div className="fx-hero-eyebrow" variants={fadeUp}>
+            <span className="fx-pulse-dot" style={{ background: '#56e0b0' }} />
+            Free desktop app · Jira tickets · AI interviews
+          </motion.div>
+          <motion.h1 className="fx-hero-h1" variants={fadeUp}>
+            Break things.<br />
+            <span className="fx-hero-gradient-text">Fix them.</span> Get hired.
+          </motion.h1>
+          <motion.p className="fx-hero-lead" variants={fadeUp}>
+            Train like your whole platform team is on call. Break-fix labs across{' '}
+            <strong>{stats ? num(stats.technologies) : 'dozens of'} technologies</strong> — Linux, AWS, Azure,
+            GCP, Kubernetes, Docker, Terraform, VMware, Ansible, networking, databases, security &amp; SOC,
+            observability, and a deep <strong>AI infrastructure track</strong>: GPUs and NVIDIA
+            diagnostics, LLM serving, prompt engineering and data science.
+          </motion.p>
+          <motion.p className="fx-hero-lead" variants={fadeUp}>
+            Start from zero with guided tutorials, pick up a Jira-style incident, work the problem in a simulated
+            environment on your own computer, fix it under time pressure, and check it instantly. Walk a{' '}
+            <strong>3D datacenter</strong> to swap failed hardware, chase thermal and power faults, and trace
+            cabling. Then work through <strong>portfolio projects</strong> and practise a{' '}
+            <strong>mock interview</strong> — free, offline and with no account.
+          </motion.p>
+          <motion.div className="fx-hero-cta-row" variants={fadeUp}>
+            <a href={download.href} data-magnetic className="fx-btn-primary">
+              {download.label} <ArrowRight size={17} />
+            </a>
+            <Link to="/technologies" className="fx-btn-secondary">
+              <Play size={16} fill="currentColor" stroke="none" /> Browse challenges
+            </Link>
+          </motion.div>
+          <motion.p className="text-sm text-white/55 -mt-2 mb-6 min-h-[1.4em]" variants={fadeUp}>{download.note}</motion.p>
+          <motion.div className="fx-hero-stats" variants={fadeUp}>
+            {[['technologies', 'Technologies'], ['scenarios', 'Hands-on labs'], ['scored', 'Auto-scored labs'], ['tutorials', 'Tutorials']].map(([key, label]) => (
+              <div key={key}>
+                <div className="fx-hero-stat-val">{num(stats?.[key])}</div>
+                <div className="fx-hero-stat-label">{label}</div>
+              </div>
+            ))}
+          </motion.div>
+        </div>
+        <motion.div variants={fadeUp} className="order-first lg:order-none">
+          <HeroShowcase />
+        </motion.div>
+      </motion.div>
+    </section>
+  )
+}
+
+/* ── Marquee ──────────────────────────────────────────── */
+function Marquee({ technologies }) {
+  const pills = (hidden) => technologies.map((tech) => (
+    <Link key={tech.slug} to={`/technologies?t=${tech.slug}`} className="fx-marquee-pill" tabIndex={hidden ? -1 : undefined}>
+      <span className="fx-marquee-pill-icon"><TechIcon slug={tech.slug} name={tech.name} size={19} /></span>
+      <span className="fx-marquee-pill-name">{tech.name}</span>
+      <span className="fx-marquee-pill-count">{num(tech.scenario_count)} labs</span>
+    </Link>
+  ))
+  return (
+    <section className="fx-marquee-section">
+      <p className="fx-marquee-label">Practise across every technology</p>
+      <div className="fx-marquee-track-wrap">
+        <div className="fx-marquee-track">{pills(false)}</div>
+        <div className="fx-marquee-track" aria-hidden="true" inert="">{pills(true)}</div>
+      </div>
+    </section>
+  )
+}
+
+/* ── Start from zero ──────────────────────────────────── */
+const TRACKS = [
+  { id: 'linux', label: 'Linux & Cloud Ops', tutorial: '/tutorials?c=guides-linux&t=linux-command-line-basics', tech: 'linux', basics: 'the Linux command line', path: 'Linux' },
+  { id: 'ai', label: 'AI Infra & GPUs', tutorial: '/tutorials?c=gpu-nvidia-zero-hero', tech: 'gpu', basics: 'GPUs, drivers and CUDA', path: 'GPU & AI infrastructure' },
+  { id: 'data', label: 'Data & ML', tutorial: '/tutorials?c=data-science-zero-hero', tech: 'data-science', basics: 'pandas, SQL and real datasets', path: 'data science' },
+  { id: 'k8s', label: 'Containers & K8s', tutorial: '/tutorials?c=docker-containers-zero-hero', tech: 'kubernetes', basics: 'containers and Kubernetes', path: 'container platform' },
+]
+
+function Onboarding() {
+  const [trackId, setTrackId] = useState(TRACKS[0].id)
+  const track = TRACKS.find((t) => t.id === trackId)
+  const steps = [
+    { icon: BookOpen, title: 'Learn the basics', desc: `A plain-English tutorial on ${track.basics} — no prior experience needed.`, to: track.tutorial, cta: 'Read the tutorial' },
+    { icon: Terminal, title: 'Fix your first lab', desc: 'Install the app, open an easy scenario and solve it with hints when you need them.', to: '/download', cta: 'Get the app' },
+    { icon: Sparkles, title: 'Build a streak', desc: `Follow the ${track.path} scenarios from easy to hard and unlock achievements as you go.`, to: `/technologies?t=${track.tech}`, cta: 'See the scenarios' },
+  ]
+  return (
+    <section className="fx-home-section overflow-hidden">
+      <div className="fx-home-section-inner max-w-[1100px]">
+        <motion.div className="text-center max-w-[640px] mx-auto mb-12" {...reveal(blurIn)}>
+          <Eyebrow rgb="6,182,212" color="#22d3ee">New here?</Eyebrow>
+          <h2 className="fx-home-title">Start from zero — pick your track</h2>
+          <p className="fx-home-sub mx-auto">
+            Whether you are heading for cloud ops, GPUs and AI infrastructure, data and ML, or
+            container platforms — three short steps from zero to your first solved lab.
+          </p>
+          <div className="flex flex-wrap justify-center gap-2 mt-7">
+            {TRACKS.map((t) => (
+              <button key={t.id} type="button" onClick={() => setTrackId(t.id)} aria-pressed={t.id === trackId}
+                className="px-3.5 py-2 rounded-full text-xs font-semibold transition-colors"
+                style={t.id === trackId
+                  ? { background: 'rgba(6,182,212,.16)', border: '1px solid rgba(6,182,212,.5)', color: '#67e8f9' }
+                  : { background: 'rgba(255,255,255,.04)', border: '1px solid rgba(255,255,255,.1)', color: 'rgba(255,255,255,.62)' }}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </motion.div>
+        <motion.div className="grid gap-4 sm:grid-cols-3" {...reveal(staggerContainer)}>
+          {steps.map(({ icon: Icon, title, desc, to, cta }, i) => (
+            <motion.div key={title} variants={fadeUp}>
+              <Link to={to} data-magnetic className="group flex h-full flex-col rounded-2xl p-6 transition-colors" style={{ background: 'rgba(255,255,255,.03)', border: '1px solid rgba(255,255,255,.08)' }}>
+                <div className="flex items-center gap-3 mb-3">
+                  <span className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style={{ background: 'rgba(6,182,212,.12)', border: '1px solid rgba(6,182,212,.25)', color: '#22d3ee' }}>
+                    <Icon size={18} strokeWidth={1.8} />
+                  </span>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-white/55">Step {i + 1}</span>
+                </div>
+                <h3 className="text-base font-bold text-white mb-1.5">{title}</h3>
+                <p className="text-sm text-white/55 leading-relaxed flex-1">{desc}</p>
+                <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-accent-cyan group-hover:gap-2 transition-all">
+                  {cta} <ArrowRight size={15} />
+                </span>
+              </Link>
+            </motion.div>
+          ))}
+        </motion.div>
+      </div>
+    </section>
+  )
+}
+
+/* ── Challenge modes ──────────────────────────────────── */
+const MODES = [
+  { type: 'fix', icon: Wrench, label: 'Fix It', rgb: '73,181,255', accent: '#49b5ff', desc: 'Something is broken. Diagnose the root cause and repair it before the timer runs out — like a real on-call page.' },
+  { type: 'do', icon: Play, label: 'Do It', rgb: '86,224,176', accent: '#56e0b0', desc: 'Carry out an operational task from start to finish — configure services and prove you can deliver.' },
+  { type: 'build', icon: Hammer, label: 'Build It', rgb: '235,106,94', accent: '#ec6a5e', desc: 'Start from a minimal environment and put a working setup together yourself.' },
+]
+
+function ChallengeModes({ stats }) {
+  return (
+    <section id="modes" className="fx-home-section">
+      <Orb className="top-[4%] right-[5%]" parallax="0.24" size={320} color="var(--fx-ac3)" />
+      <div className="fx-home-section-inner">
+        <Heading eyebrow="Challenge modes" rgb="109,120,255" color="#aeb4ff" title="Three ways to prove yourself" className="mb-16">
+          Each scenario type tests a different depth of skill — from rapid triage to building from scratch.
+        </Heading>
+        <div className="fx-challenge-grid">
+          {MODES.map(({ type, icon: Icon, label, rgb, accent, desc }, i) => (
+            <motion.div key={type} {...reveal([fadeLeft, scaleIn, fadeRight][i])} transition={{ delay: i * 0.08 }}>
+              <Link to="/technologies" className="fx-challenge-card" style={{ background: `linear-gradient(165deg, rgba(${rgb},.08), rgba(255,255,255,.02))` }}>
+                <div className="fx-challenge-icon" style={{ background: `linear-gradient(135deg, rgba(${rgb},.22), rgba(${rgb},.06))`, borderColor: `rgba(${rgb},.3)`, color: accent }}>
+                  <Icon size={28} />
+                </div>
+                <h3>{label}</h3>
+                <p>{desc}</p>
+                {stats?.by_type?.[type] ? <p className="!mt-3 font-semibold" style={{ color: accent }}>{num(stats.by_type[type])} labs</p> : null}
+              </Link>
+            </motion.div>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/* ── Technologies ─────────────────────────────────────── */
+function Technologies({ technologies }) {
+  return (
+    <section id="tech" className="fx-home-section" style={{ paddingTop: 0 }}>
+      <div className="fx-home-section-inner">
+        <Heading eyebrow="Technologies" rgb="86,224,176" color="#56e0b0" title="Choose your battleground">
+          Every technology is included and free. Scenario counts come from the content shipped with the app.
+        </Heading>
+        {technologies.length > 0 && (
+          <motion.div {...reveal(staggerContainer)}>
+            <TechCardGrid technologies={technologies} linkTo={(tech) => `/technologies?t=${tech.slug}`} />
+          </motion.div>
+        )}
+        <motion.div className="fx-cta-strip mt-10" {...reveal(scaleIn)}>
+          <div className="fx-cta-strip-glow" aria-hidden="true" />
+          <div className="relative">
+            <h2>Not sure where to start?</h2>
+            <p>Browse the full challenge library and filter by technology, difficulty, and type.</p>
+          </div>
+          <Link to="/technologies" data-magnetic className="fx-btn-primary relative shrink-0">
+            Browse the library <ArrowRight size={15} />
+          </Link>
+        </motion.div>
+      </div>
+    </section>
+  )
+}
+
+/* ── Certifications and journeys ──────────────────────── */
+function Certifications({ paths }) {
+  const [all, setAll] = useState(false)
+  if (!paths) return null
+  const tracks = all ? paths.certifications : paths.certifications.slice(0, 8)
+  const card = 'block h-full p-5 rounded-2xl border border-surface-800 bg-surface-900/40'
+  return (
+    <section id="certifications" className="fx-home-section">
+      <div className="fx-home-section-inner">
+        <Heading eyebrow="Certification prep" rgb="245,166,35" color="#f5a623" title="Vendor-aligned certification labs">
+          RHCSA, CKA and more. These are practice tracks to organise your study — not official exams, and not affiliated with or endorsed by any vendor.
+        </Heading>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {tracks.map((track) => (
+            <div key={track.code} className={card}>
+              <div className="flex items-center gap-2 mb-2">
+                <Award size={18} className="text-amber-400 shrink-0" />
+                <span className="text-xs font-mono text-surface-500 uppercase">{track.vendor || 'Cert'}</span>
+              </div>
+              <h3 className="font-semibold text-white">{track.name}</h3>
+              <p className="text-xs text-surface-500 mt-2 line-clamp-2">{track.description || track.code}</p>
+            </div>
+          ))}
+        </div>
+        {paths.certifications.length > 8 && (
+          <div className="text-center mt-10">
+            <button type="button" className="fx-btn-secondary inline-flex items-center gap-2" aria-expanded={all} onClick={() => setAll(!all)}>
+              {all ? 'Show fewer' : `View all ${paths.certifications.length} tracks`}
+            </button>
+          </div>
+        )}
+        <h3 className="text-2xl font-bold text-white text-center mt-16 mb-6">Learning journeys</h3>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {paths.journeys.map((j) => (
+            <details key={j.title} className={card}>
+              <summary className="cursor-pointer font-semibold text-white">{j.title}</summary>
+              <p className="text-xs text-surface-400 mt-3 mb-0 leading-relaxed">{j.description}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/* ── Interview studio ─────────────────────────────────── */
+const INTERVIEW_BULLETS = [
+  { icon: Mic2, title: 'Interview-room practice', desc: 'Technical and behavioural rounds in a video-call style interface, on your own computer.' },
+  { icon: Award, title: 'STAR scoring engine', desc: 'Answers are scored on Situation, Task, Action and Result coverage, with feedback after the round.' },
+  { icon: Terminal, title: 'Works offline', desc: 'A built-in interview engine needs no internet. Optional local AI through Ollama runs on your machine.' },
+  { icon: Trophy, title: 'Reports you keep', desc: 'Round reports and practice certificates are records stored on your computer, not accredited qualifications.' },
+]
+
+function Interview() {
+  return (
+    <section id="interview" className="fx-home-section overflow-hidden">
+      <div className="absolute inset-[-120px] pointer-events-none" aria-hidden="true" data-parallax="0.1" style={{ background: 'linear-gradient(135deg, rgba(88,28,135,.28) 0%, rgba(139,92,246,.12) 42%, rgba(12,10,28,0) 72%)' }} />
+      <div className="fx-home-section-inner grid lg:grid-cols-2 gap-[72px] items-center relative">
+        <motion.div {...reveal(fadeLeft)}>
+          <Eyebrow rgb="178,102,224" color="#d6a8ee" center={false}>AI Interview Studio</Eyebrow>
+          <h2 className="fx-home-title">Get ready with face-to-face AI interviews</h2>
+          <p className="fx-home-sub !mb-9">
+            Sit across from an AI interviewer in a video-call style interface. Technical, behavioural and system-design rounds with STAR scoring and actionable feedback.
+          </p>
+          <div className="flex flex-col gap-5 mb-10">
+            {INTERVIEW_BULLETS.map(({ icon: Icon, title, desc }) => (
+              <div key={title} className="flex items-start gap-[15px]">
+                <div className="w-10 h-10 rounded-[11px] shrink-0 flex items-center justify-center" style={{ background: 'rgba(178,102,224,.12)', border: '1px solid rgba(178,102,224,.25)', color: '#d6a8ee' }}>
+                  <Icon size={17} />
+                </div>
+                <div>
+                  <p className="font-semibold text-base text-white m-0 mb-0.5">{title}</p>
+                  <p className="text-sm leading-relaxed text-white/55 m-0">{desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+          <Link to="/download" data-magnetic className="fx-btn-primary" style={{ background: 'linear-gradient(135deg, var(--fx-ac2), var(--fx-ac))', boxShadow: '0 10px 34px rgba(178,102,224,.38)' }}>
+            Download to practise <ArrowRight size={16} />
+          </Link>
+        </motion.div>
+        <motion.div {...reveal(fadeRight)}>
+          <InterviewShowcase />
+        </motion.div>
+      </div>
+    </section>
+  )
+}
+
+/* ── VMware ───────────────────────────────────────────── */
+function Bullets({ items, rgb, color }) {
+  return (
+    <div className="flex flex-col gap-4 mb-9">
+      {items.map(([Icon, text]) => (
+        <div key={text} className="flex items-center gap-[13px]">
+          <span className="w-[34px] h-[34px] rounded-[9px] shrink-0 flex items-center justify-center" style={{ background: `rgba(${rgb},.12)`, border: `1px solid rgba(${rgb},.25)`, color }}>
+            <Icon size={16} strokeWidth={1.8} />
+          </span>
+          <span className="fx-home-bullet-text text-[15px] text-white/80">{text}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function VMware() {
+  return (
+    <section id="vmware" className="fx-home-section overflow-hidden" style={{ paddingTop: 0 }}>
+      <div className="fx-home-section-inner grid lg:grid-cols-[1.05fr_0.95fr] gap-[60px] items-center relative">
+        <motion.div {...reveal(fadeLeft)}>
+          <VMwareShowcase />
+        </motion.div>
+        <motion.div {...reveal(fadeRight)}>
+          <Eyebrow rgb="91,155,213" color="#7cc0f0" center={false}><Server size={13} className="inline mr-1" /> VMware vCenter Lab</Eyebrow>
+          <h2 className="fx-home-title">Master VMware vSphere in a simulated lab</h2>
+          <p className="fx-home-sub !mb-[34px]">
+            Practise vCenter and ESXi operations in a simulated environment — no expensive lab hardware. Fix HA failures, run vMotion migrations, resolve datastore alerts and more.
+          </p>
+          <Bullets rgb="91,155,213" color="#7cc0f0" items={[
+            [Layers, 'vCenter-style UI — hosts, VMs, storage & networking'],
+            [Zap, 'vMotion, HA, DRS, snapshots & maintenance mode'],
+            [Wrench, 'Realistic faults: disconnected hosts, full datastores'],
+            [LineChart, 'Performance charts & recent-tasks panel'],
+          ]} />
+          <div className="flex flex-col sm:flex-row gap-3">
+            <Link to="/technologies?t=vmware" data-magnetic className="fx-btn-primary inline-flex" style={{ background: 'linear-gradient(135deg, #2a6ab5, #5b9bd5)', boxShadow: '0 10px 34px rgba(91,155,213,.4)' }}>
+              See VMware scenarios <ArrowRight size={16} />
+            </Link>
+            <Link to="/technologies" className="fx-btn-secondary inline-flex items-center gap-2">All technologies</Link>
+          </div>
+        </motion.div>
+      </div>
+    </section>
+  )
+}
+
+/* ── Datacenter / GPU ─────────────────────────────────── */
+function Datacenter() {
+  return (
+    <section id="datacenter" className="fx-home-section overflow-hidden">
+      <div className="fx-home-section-inner grid lg:grid-cols-[0.95fr_1.05fr] gap-[60px] items-center relative">
+        <motion.div {...reveal(fadeLeft)}>
+          <Eyebrow rgb="118,185,0" color="#9ae600" center={false}><Cpu size={13} className="inline mr-1" /> 3D Datacenter &amp; GPU / AI Infrastructure</Eyebrow>
+          <h2 className="fx-home-title">Walk a datacenter. Run a GPU fleet.</h2>
+          <p className="fx-home-sub !mb-[34px]">
+            Put on a badge and walk a simulated floor in 3D — open racks, pull a dead PSU, reseat a fibre run,
+            and watch the thermal envelope react. Then take the same fleet up the stack: NVIDIA driver and XID
+            diagnostics, DCGM health, MIG partitioning, LLM serving and MLOps.
+          </p>
+          <Bullets rgb="118,185,0" color="#9ae600" items={[
+            [Boxes, 'Walk the hall in first person — WASD, mouse-look, badge-in at the mantrap'],
+            [Thermometer, 'Chase facility faults: CRAC failure, hot aisles, PDU load, breaker trips'],
+            [Cable, 'Swap failed sleds, reseat cables, trace ToR-to-spine links by hand'],
+            [Gauge, 'GPU fleet ops: XID faults, ECC row-remap, NVLink degradation, MIG, DCGM'],
+          ]} />
+          <div className="flex flex-wrap gap-3">
+            <Link to="/technologies?t=datacenter" data-magnetic className="fx-btn-primary">Datacenter scenarios <ArrowRight size={17} /></Link>
+            <Link to="/technologies?t=gpu" className="fx-btn-secondary"><Cpu size={16} /> Explore GPU labs</Link>
+          </div>
+        </motion.div>
+        <motion.div {...reveal(fadeRight)}>
+          <DatacenterWalkAnimation />
+        </motion.div>
+      </div>
+    </section>
+  )
+}
+
+/* ── Features and how it works ────────────────────────── */
+const COLORS = {
+  cyan: { background: 'rgba(73,181,255,.18)', borderColor: 'rgba(73,181,255,.25)', color: '#49b5ff' },
+  purple: { background: 'rgba(178,102,224,.18)', borderColor: 'rgba(178,102,224,.25)', color: '#d6a8ee' },
+  amber: { background: 'rgba(254,177,85,.18)', borderColor: 'rgba(254,177,85,.25)', color: '#feb155' },
+  green: { background: 'rgba(86,224,176,.18)', borderColor: 'rgba(86,224,176,.25)', color: '#56e0b0' },
+}
+const FEATURES = [
+  [Terminal, 'cyan', 'Terminal & Technology Labs', 'A lab terminal plus Grafana, AWX, VMware vCenter, Terraform and Windows Server style consoles. Built-in simulator, with real containers for supported labs if you run Docker.'],
+  [Ticket, 'amber', 'Jira & ITSM Workflow', 'Scenarios open with a realistic ticket — incident narrative, priority, environment state and resolution criteria. Practise the way platform teams work.'],
+  [Mic2, 'purple', 'AI Interview Studio', 'Technical, behavioural, system design and hands-on rounds, with resume-aware questions and STAR scoring.'],
+  [Shield, 'purple', 'Private by Design', 'No account and no telemetry. Your progress and answers stay on your computer.'],
+  [Clock, 'amber', 'Timed Incident Response', 'Race the clock like a real on-call page — the same pressure you face in production.'],
+  [Zap, 'cyan', 'Instant Validation', 'Click "Check Solution" and the grader inspects your lab to verify the fix.'],
+  [Bot, 'green', 'Guided Hints', 'Progressive hints, from a nudge to the full fix. Learn the method first, answers only when you need them.'],
+  [Gift, 'amber', 'Free and Offline', 'Everything is unlocked from the first launch, with no account. Internet is only needed to download and update.'],
+]
+
+function Features() {
+  return (
+    <section id="features" className="fx-home-section">
+      <Orb className="top-[8%] left-[4%]" parallax="0.2" size={340} color="var(--fx-ac2)" opacity={0.09} />
+      <div className="fx-home-section-inner">
+        <Heading eyebrow="Platform" rgb="73,181,255" color="#7cc6ff" title="Built for serious engineers" className="mb-[60px]">
+          Everything you need to practise any of these technologies — in one app.
+        </Heading>
+        <motion.div className="fx-feature-grid" {...reveal(staggerContainer)}>
+          {FEATURES.map(([Icon, color, title, desc]) => (
+            <motion.div key={title} className="fx-feature-card" variants={scaleIn}>
+              <div className="fx-feature-icon" style={COLORS[color]}><Icon size={22} /></div>
+              <h3>{title}</h3>
+              <p>{desc}</p>
+            </motion.div>
+          ))}
+        </motion.div>
+      </div>
+    </section>
+  )
+}
+
+function HowItWorks() {
+  const steps = [
+    ['01', BookOpen, '73,181,255', '#49b5ff', 'Pick a ticket', 'Choose a scenario. Each one opens with a realistic incident ticket — priority, environment and what "resolved" looks like.'],
+    ['02', Monitor, '178,102,224', '#d6a8ee', 'Launch your lab', 'The lab starts on your own computer. Break it as much as you like, then reset it.'],
+    ['03', CheckCircle2, '86,224,176', '#56e0b0', 'Fix, validate, level up', 'Diagnose and repair, click "Check Solution" for instant grading, then practise an interview.'],
+  ]
+  return (
+    <section id="how" className="fx-home-section overflow-hidden" style={{ paddingTop: 0 }}>
+      <div className="fx-home-section-inner max-w-[1100px]">
+        <Heading eyebrow="How it works" rgb="254,177,85" color="#feb155" title="Install once, then just practise" className="mb-16">
+          No SSH keys. No VMs to configure. No cloud bill. Just open and fix.
+        </Heading>
+        <motion.div className="fx-how-grid" {...reveal(staggerContainer)}>
+          <div className="fx-how-line" aria-hidden="true" />
+          {steps.map(([step, Icon, rgb, color, title, desc], i) => (
+            <motion.div key={step} className="fx-how-step text-center relative z-[1]" variants={fadeUp}>
+              <div className="fx-how-step-icon" style={{ background: `rgba(${rgb},.18)`, border: `1px solid rgba(${rgb},.25)`, color, animationDelay: `${i * 1.2}s` }}>
+                <Icon size={30} strokeWidth={1.6} />
+              </div>
+              <div className="fx-how-step-pill" style={{ color, background: `rgba(${rgb},.18)`, borderColor: `rgba(${rgb},.25)` }}>Step {step}</div>
+              <h3>{title}</h3>
+              <p>{desc}</p>
+            </motion.div>
+          ))}
+        </motion.div>
+      </div>
+    </section>
+  )
+}
+
+export default function Home() {
+  const stats = useData('stats')
+  const raw = useData('technologies')
+  const paths = useData('paths')
+  const system = useRelease()
+  const technologies = (raw || []).map((t) => ({ ...catalogEntryForTech(t), ...t, scenario_count: t.count }))
+  const download = primaryDownload(system)
+
+  return (
+    <Page>
+      <Hero stats={stats} download={download} />
+      <Marquee technologies={technologies} />
+      <Onboarding />
+      <ChallengeModes stats={stats} />
+      <Technologies technologies={technologies} />
+      <Certifications paths={paths} />
+      <Interview />
+      <VMware />
+      <Datacenter />
+      <Features />
+      <HowItWorks />
+      <section id="get" className="fx-home-section" style={{ paddingTop: 0 }}>
+        <div className="fx-home-section-inner max-w-[1100px]">
+          <Heading eyebrow="Download" rgb="109,120,255" color="#aeb4ff" title="Download and start fixing">
+            Free installers for macOS, Windows and Linux. No account.
+          </Heading>
+          <DownloadCards platform={system.platform} release={system.release} />
+        </div>
+      </section>
+    </Page>
+  )
+}

@@ -24,12 +24,11 @@ export default function OfflineBanner() {
 
   return (
     <div
-      className="fixed top-0 inset-x-0 z-[100] bg-accent-red/95 text-white text-sm text-center py-2 px-4 flex items-center justify-center gap-2 shadow-lg"
-      role="alert"
-      aria-live="assertive"
+      className="fixed bottom-0 inset-x-0 z-[100] pointer-events-none bg-[#7f1d1d] text-[#fff] text-sm text-center py-2 px-4 flex items-center justify-center gap-2 shadow-lg"
+      role="status"
     >
       <WifiOff size={16} />
-      <span>You're offline. Some features may be unavailable.</span>
+      <span>No internet connection. Labs and progress keep working; updates need a connection.</span>
     </div>
   )
 }

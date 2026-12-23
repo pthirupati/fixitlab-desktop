@@ -146,14 +146,27 @@ class SecurityHeadersMiddleware(MiddlewareMixin):
         response['Referrer-Policy'] = 'strict-origin-when-cross-origin'
         
         # Feature policy: restrict dangerous APIs
+        # Mock interviews in the desktop app need the camera and microphone.
+        media = '(self)' if getattr(settings, 'DESKTOP_MODE', False) else '()'
         response['Permissions-Policy'] = (
-            'accelerometer=(), camera=(), geolocation=(), '
-            'gyroscope=(), magnetometer=(), microphone=(), '
+            f'accelerometer=(), camera={media}, geolocation=(), '
+            f'gyroscope=(), magnetometer=(), microphone={media}, '
             'payment=(), usb=()'
         )
         
         # Content Security Policy - strict
         if not settings.DEBUG:
+            # The desktop app runs physics (WebAssembly) and Python (Pyodide)
+            # inside the page, both of which need permission to compile.
+            desktop = getattr(settings, 'DESKTOP_MODE', False)
+            wasm = " 'unsafe-eval' 'wasm-unsafe-eval'" if desktop else ""
+            worker = "worker-src 'self' blob:; " if desktop else ""
+            fonts = " data: https://assets.ubuntu.com" if desktop else ""  # small fonts are inlined by the build
+            # The desktop app ships its own fonts and scripts, so no CDN is allowed there.
+            cdn = "" if desktop else " https://cdn.jsdelivr.net"
+            font_css = "" if desktop else " https://fonts.googleapis.com"
+            font_files = "" if desktop else " https://fonts.gstatic.com"
+            locked = "object-src 'none'; base-uri 'self'; form-action 'self'; " if desktop else ""
             response['Content-Security-Policy'] = (
                 "default-src 'self'; "
                 # NOTE: jsdelivr here is NOT the SPA's old Pyodide/MediaPipe
@@ -162,11 +175,15 @@ class SecurityHeadersMiddleware(MiddlewareMixin):
                 # Swagger UI from cdn.jsdelivr.net by default. Dropping it breaks
                 # that page; removing it properly means adding the
                 # drf-spectacular-sidecar package and SWAGGER_UI_DIST="SIDECAR".
-                "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-                "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-                "img-src 'self' data: https:; "
-                "font-src 'self' https://fonts.gstatic.com; "
-                "connect-src 'self' https:; "
+                f"script-src 'self' 'unsafe-inline'{wasm}{cdn}; "
+                f"style-src 'self' 'unsafe-inline'{font_css}; "
+                # The desktop app loads nothing from other hosts, so a script that got
+                # into a page has nowhere to send what it reads.
+                f"img-src 'self' data: {'blob:' if desktop else 'https:'}; "
+                f"font-src 'self'{font_files}{fonts}; "
+                f"connect-src 'self' {'data: blob:' if desktop else 'https:'}; "
+                f"{locked}"
+                f"{worker}"
                 "frame-ancestors 'none'"
             )
         

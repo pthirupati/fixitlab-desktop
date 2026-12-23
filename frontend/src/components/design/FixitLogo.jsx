@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom'
-import { Terminal } from '../../ui/eagerIcons'
 
 /** Shared FixitLab logo — matches Claude design system (ac → ac2 gradient). */
 export default function FixitLogo({ to = '/', size = 'md', showText = true, className = '' }) {
@@ -13,7 +12,7 @@ export default function FixitLogo({ to = '/', size = 'md', showText = true, clas
         className={`${box} flex items-center justify-center shrink-0 fixit-logo-mark`}
         aria-hidden="true"
       >
-        <Terminal size={icon} className="text-white" strokeWidth={2} />
+        <span className="text-white font-extrabold leading-none" style={{ fontSize: icon }}>F</span>
       </span>
       {showText && (
         <span className={`font-display font-extrabold ${text} tracking-tight text-white`}>FixitLab</span>

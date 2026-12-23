@@ -37,8 +37,9 @@ function TechCard({ tech, index, linkTo }) {
         <>
           <p className="fx-tech-tag">
             {tech.scenario_count > 0
-              ? `${tech.scenario_count} scenario${tech.scenario_count !== 1 ? 's' : ''}`
+              ? `${tech.scenario_count} scored lab${tech.scenario_count !== 1 ? 's' : ''}`
               : (tech.tag || 'Hands-on labs')}
+            {tech.practice_count > 0 && ` · ${tech.practice_count} practice`}
           </p>
           <ArrowRight size={15} className="fx-tech-arrow" style={{ color }} />
         </>

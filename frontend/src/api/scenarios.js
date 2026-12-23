@@ -23,6 +23,7 @@ export const scenarioApi = {
     if (filters.free === '1' || filters.free === '0') params.append('free', filters.free)
     if (filters.completed === '1' || filters.completed === '0') params.append('completed', filters.completed)
     if (filters.gradeable === '1' || filters.gradeable === '0') params.append('gradeable', filters.gradeable)
+    if (filters.scoring) params.append('scoring', filters.scoring)
     if (filters.page) params.append('page', filters.page)
     const { data } = await api.get(`/scenarios/?${params}`)
     return data

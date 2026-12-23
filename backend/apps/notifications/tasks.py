@@ -83,7 +83,7 @@ def notify_lab_completed(user_id, scenario_title, score, time_taken, hints_used)
                 user_id=user_id,
                 notification_type="system",
                 title=f"Challenge Solved: {scenario_title}",
-                message=f"Score: {score} | Time: {time_taken}",
+                message=f"Score: {score} | Time: {time_taken}s",
                 metadata={"score": score, "scenario": scenario_title},
             )
 
@@ -187,13 +187,21 @@ def send_lab_completion_notification(self, user_id, scenario_id, score, time_sec
 
         prefs = NotificationPreference.get_for_user(user)
 
-        # In-app notification
-        if prefs.should_notify_inapp("system"):
+        # In-app notification. A finalized session is announced by
+        # notify_lab_completed; this one covers "passed, ticket still open".
+        from apps.labs.models import LabSession
+
+        latest = (
+            LabSession.objects.filter(user=user, scenario=scenario)
+            .order_by("-started_at")
+            .first()
+        )
+        if prefs.should_notify_inapp("system") and not (latest and latest.completion_finalized):
             create_in_app_notification.delay(
                 user_id=user_id,
                 notification_type="system",
-                title=f"Challenge Solved: {scenario.title}",
-                message=f"Score: {score} | Time: {time_seconds}s",
+                title=f"Validation passed: {scenario.title}",
+                message=f"Score: {score}. Close the incident ticket to record it.",
                 metadata={"score": score, "scenario_id": scenario_id, "scenario_title": scenario.title},
             )
 

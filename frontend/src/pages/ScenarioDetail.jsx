@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { IS_DESKTOP } from '../desktop/env'
 import { useParams, useNavigate, Link, useLocation } from 'react-router-dom'
 import { scenarioApi } from '../api/scenarios'
 import { labApi } from '../api/labs'
@@ -22,6 +23,7 @@ import { ScenarioStatsChip } from '../components/engagement'
 import { usePageTitle } from '../hooks/usePageTitle'
 import { useStructuredData, scenarioCourseSchema, breadcrumbSchema } from '../hooks/useStructuredData'
 import PageBreadcrumbs from '../components/PageBreadcrumbs'
+import { PracticeBanner } from '../components/practice/PracticeLab'
 
 const typeConfig = {
   fix: { icon: Wrench, label: 'Fix', desc: 'Find and fix the broken service' },
@@ -171,7 +173,7 @@ export default function ScenarioDetail() {
           icon: '🔄', duration: 4000, closeButton: true,
         })
       } else if (session.status === 'PROVISIONING') {
-        toast('Launching cloud server — please wait...', { icon: '☁️', duration: 5000, closeButton: true })
+        toast(IS_DESKTOP ? 'Server is provisioning — please wait...' : 'Launching cloud server — please wait...', { icon: IS_DESKTOP ? '🖥️' : '☁️', duration: 5000, closeButton: true })
       } else {
         toast.success('Lab environment ready!')
       }
@@ -265,9 +267,11 @@ export default function ScenarioDetail() {
       {starting ? (
         <>
           <div className="w-5 h-5 border-2 border-surface-950 border-t-transparent rounded-full animate-spin" />
-          {scenario.infrastructure_type && scenario.infrastructure_type !== 'docker'
-            ? 'Launching cloud server...'
-            : 'Provisioning lab...'}
+          {IS_DESKTOP
+            ? 'Server is provisioning...'
+            : scenario.infrastructure_type && scenario.infrastructure_type !== 'docker'
+              ? 'Launching cloud server...'
+              : 'Provisioning lab...'}
         </>
       ) : activeLabSession ? (
         <>
@@ -324,6 +328,8 @@ export default function ScenarioDetail() {
           </span>
         </div>
       </StickyPageToolbar>
+
+      {scenario.is_practice && <PracticeBanner className="rounded-lg border" />}
 
       {/* Issue / Jira bar — top only, no duplicate panel below */}
       <ScenarioIssueBar
@@ -400,7 +406,7 @@ export default function ScenarioDetail() {
               ? `Est. ${timeMinutes} min · learners avg ${avgSolveMinutes} min`
               : `${timeMinutes} min`}
           </StatPill>
-          <StatPill icon={Target}>{scenario.max_score} pts max</StatPill>
+          <StatPill icon={Target}>{scenario.is_practice ? 'Not scored' : `${scenario.max_score} pts max`}</StatPill>
           <StatPill icon={Lightbulb}>{scenario.hints_count || 0} hints</StatPill>
           {scenario.attempts_count > 0 && (
             <StatPill icon={Users}>{scenario.attempts_count} attempts</StatPill>

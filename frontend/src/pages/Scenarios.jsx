@@ -15,6 +15,7 @@ import { useScrollHideToolbar } from '../hooks/useScrollHideToolbar'
 import { PageHeader } from '../components/design'
 import { ScenarioStatsChip } from '../components/engagement'
 import { usePageTitle } from '../hooks/usePageTitle'
+import { PracticeBadge } from '../components/practice/PracticeLab'
 
 const typeConfig = {
   fix:  { icon: Wrench,  label: 'Fix',  color: 'bg-accent-cyan/10 text-accent-cyan border-accent-cyan/20',    border: 'border-l-accent-cyan',   glow: 'hover:shadow-[0_0_20px_rgba(6,182,212,0.06)]' },
@@ -117,6 +118,7 @@ function ScenarioCard({ scenario, index, isAuthenticated, onBookmark }) {
           <span className="text-sm font-semibold text-white group-hover:text-accent-cyan transition-colors truncate">
             {scenario.title}
           </span>
+          {scenario.is_practice && <PracticeBadge />}
           {scenario.interview_mode && (
             <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-accent-purple/10 text-accent-purple border border-accent-purple/20 shrink-0">
               Interview
@@ -265,6 +267,7 @@ export default function Scenarios() {
   const getTechnologies = useDataStore(s => s.getTechnologies)
   const [scenarios, setScenarios] = useState([])
   const [totalCount, setTotalCount] = useState(0)
+  const [scoringCounts, setScoringCounts] = useState(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [technologies, setTechnologies] = useState([])
   const [tags, setTags] = useState([])
@@ -283,6 +286,7 @@ export default function Scenarios() {
     search:      searchParams.get('search')      || '',
     completed:   searchParams.get('completed')   || '',
     gradeable:   searchParams.get('gradeable')   || '',
+    scoring:     searchParams.get('scoring')     || '',
   }
 
   // The `technology` URL param can be either a numeric PK (from the filter
@@ -291,7 +295,8 @@ export default function Scenarios() {
   // the server filters by the right field instead of 500-ing on a slug-as-id.
   const buildQueryFilters = () => {
     const { technology, ...rest } = filters
-    const q = { ...rest }
+    // The catalog page lists everything unless narrowed; the API itself defaults to scored labs only.
+    const q = { ...rest, scoring: filters.scoring || 'all' }
     if (technology) {
       if (/^\d+$/.test(technology)) q.technology = technology
       else q.technology_slug = technology
@@ -317,7 +322,7 @@ export default function Scenarios() {
 
   const clearFilters = () => setSearchParams({})
   const hasFilters = Object.values(filters).some(Boolean)
-  const activeFilterCount = [filters.technology, filters.difficulty, filters.type, filters.category, filters.tag, filters.completed, filters.gradeable].filter(Boolean).length
+  const activeFilterCount = [filters.technology, filters.difficulty, filters.type, filters.category, filters.tag, filters.completed, filters.gradeable, filters.scoring].filter(Boolean).length
 
   // The active technology filter may be stored as an id (chips) or a slug
   // (links from a technology page). Match on either so the chip highlights.
@@ -334,6 +339,7 @@ export default function Scenarios() {
     scenarioApi.getScenarios({ ...buildQueryFilters(), page: currentPage })
       .then(data => {
         setLoadFailed(false)
+        setScoringCounts(data?.scoring_counts || null)
         if (data?.results) {
           setScenarios(data.results)
           setTotalCount(data.count || data.results.length)
@@ -385,8 +391,31 @@ export default function Scenarios() {
       <PageHeader
         eyebrow="Training"
         title="Scenarios"
-        subtitle={loading ? 'Loading…' : `${totalCount} challenge${totalCount !== 1 ? 's' : ''}`}
+        subtitle={loading ? 'Loading…' : `${totalCount} lab${totalCount !== 1 ? 's' : ''}`}
       />
+
+      <div className="flex items-center gap-2 flex-wrap mb-2" role="group" aria-label="Scoring">
+        {[
+          { key: '', label: 'All', count: scoringCounts && scoringCounts.scored + scoringCounts.practice },
+          { key: 'scored', label: 'Scored', count: scoringCounts?.scored },
+          { key: 'practice', label: 'Practice', count: scoringCounts?.practice },
+        ].map(({ key, label, count }) => (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={filters.scoring === key}
+            onClick={() => setFilter('scoring', key)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+              filters.scoring === key
+                ? 'bg-accent-cyan/10 text-accent-cyan border-accent-cyan/20'
+                : 'bg-surface-800 text-surface-400 hover:text-white border-surface-700'
+            }`}
+          >
+            {label}{count != null && <span className="opacity-70"> ({count})</span>}
+          </button>
+        ))}
+        <span className="text-[11px] text-surface-500">Practice labs run like any lab but are not auto-scored.</span>
+      </div>
 
       <StickyPageToolbar hidden={toolbarHidden} toolbarRef={toolbarRef} className="mb-2">
         <div className="flex items-center justify-end gap-1.5 flex-wrap mb-2">
@@ -485,7 +514,9 @@ export default function Scenarios() {
                   <TechIcon name={tech.name} />
                   {tech.name}
                   {tech.scenario_count > 0 && (
-                    <span className="text-surface-600 text-[10px]">({tech.scenario_count})</span>
+                    <span className="text-surface-600 text-[10px]" title="scored + practice labs">
+                      ({tech.scenario_count}{tech.practice_count > 0 ? ` + ${tech.practice_count} practice` : ''})
+                    </span>
                   )}
                 </button>
               ))}

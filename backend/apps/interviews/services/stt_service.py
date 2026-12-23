@@ -1,7 +1,9 @@
 """
 Speech-to-text helpers for FixitLab interviews.
 
-Default: browser Web Speech API (frontend). Note Chrome Web Speech
+Desktop app: the bundled Whisper model on this computer (local_whisper.py).
+
+Otherwise: browser Web Speech API (frontend). Note Chrome Web Speech
 streams audio to Google — free to us but NOT offline/privacy-local.
 
 Optional self-hosted (audit Y1e):
@@ -58,6 +60,51 @@ def _indic_whisper_ready() -> bool:
     return bool(os.environ.get("FIXITLAB_INDIC_WHISPER_URL"))
 
 
+def _local_ready() -> bool:
+    """The desktop app transcribes on this computer unless a Whisper server is configured."""
+    from django.conf import settings
+
+    if not getattr(settings, "DESKTOP_MODE", False) or _faster_whisper_ready():
+        return False
+    from . import local_whisper
+
+    return local_whisper.available()
+
+
+def _failed(provider: str, message: str) -> dict:
+    return {
+        "transcript": "",
+        "filtered_text": "",
+        "confidence": 0.0,
+        "is_final": False,
+        "provider": provider,
+        "word_count": 0,
+        "duration_seconds": None,
+        "error_code": "stt_unavailable",
+        "message": message,
+    }
+
+
+def _transcribe_local(audio_bytes: bytes, *, language: str, prompt: str) -> dict:
+    from . import local_whisper
+
+    if language[:2] != "en":
+        return _failed("local_whisper", "Voice answers on this computer are English only. Type your answer.")
+    try:
+        data = local_whisper.transcribe(audio_bytes, prompt=prompt)
+    except local_whisper.UnreadableAudio:
+        return _failed("local_whisper", "That recording could not be read. Retry, or type your answer.")
+    except Exception:
+        logger.warning("on-device speech recognition failed", exc_info=True)
+        return _failed("local_whisper", "Speech recognition failed on this computer. Retry, or type your answer.")
+    result = _pack_result(
+        transcript=data["text"], confidence=data["confidence"], provider="local_whisper",
+        avg_logprob=data["avg_logprob"], no_speech_prob=data["no_speech_prob"],
+    )
+    result["duration_seconds"] = data["duration"]
+    return result
+
+
 def filter_fillers(text: str) -> str:
     """Remove common filler words and normalize whitespace."""
     cleaned = FILLER_PATTERN.sub("", text or "")
@@ -97,6 +144,9 @@ def transcribe_audio(
 ) -> dict:
     """Server STT — faster-whisper / IndicWhisper when URLs set, else browser."""
     lang = (language or "en").lower()
+
+    if _local_ready() and not (_indic_whisper_ready() and lang.startswith(("hi", "te"))):
+        return _transcribe_local(audio_bytes, language=lang, prompt=prompt or "")
 
     try:
         from . import voice_stack as vs
@@ -196,7 +246,8 @@ def stt_config_for_frontend() -> dict:
     use_fw = _faster_whisper_ready()
     use_indic = _indic_whisper_ready()
     use_vosk = _vosk_enabled()
-    uses_server = use_fw or use_indic or use_vosk
+    use_local = _local_ready()
+    uses_server = use_fw or use_indic or use_vosk or use_local
     sim = True
     status = {}
     try:
@@ -210,6 +261,8 @@ def stt_config_for_frontend() -> dict:
         provider = "faster_whisper"
     elif use_indic:
         provider = "indic_whisper"
+    elif use_local:
+        provider = "local_whisper"
     elif use_vosk:
         provider = "vosk"
     elif sim:
@@ -226,7 +279,10 @@ def stt_config_for_frontend() -> dict:
         "chunk_interval_ms": 4000,
         # The client may cut the recording at pauses and transcribe the pieces while the
         # candidate is still talking (only meaningful for the HTTP Whisper engines).
-        "segmented_stt": bool(use_fw or use_indic),
+        "segmented_stt": bool(use_fw or use_indic) and not use_local,
+        # "wav": the client converts its recording to 16 kHz mono WAV before uploading.
+        "stt_audio_format": "wav" if use_local else None,
+        "stt_languages": ["en"] if use_local and not use_indic else ["en", "hi", "te"],
         "voice_stack": {
             "faster_whisper": use_fw,
             "indic_whisper": use_indic,

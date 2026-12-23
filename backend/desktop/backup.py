@@ -1,0 +1,222 @@
+"""Back up and restore the learner's progress as a JSON file.
+
+Restore only ever adds or improves: a solved lab stays solved, the higher score
+wins, and existing notes and preferences are left as they are. Content is matched
+by slug, so a backup works on a fresh install; anything this install does not
+have is counted as skipped.
+"""
+from __future__ import annotations
+
+import uuid
+
+from django.db import transaction
+from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime
+
+from apps.account_data.models import UserNote, UserPreference
+from apps.account_data.services import (
+    MAX_LIVE_NOTES, MAX_NOTE_BODY_BYTES, MAX_NOTE_TITLE, MAX_PREF_KEYS, MAX_PREF_VALUE_BYTES,
+)
+from apps.accounts.models import Profile
+from apps.progress.models import LearningPathProgress, UserAchievement, UserScenarioProgress
+from apps.question_bank.models import Bookmark, Scenario, Technology
+from apps.tutorials.models import Tutorial, TutorialProgress
+
+FORMAT = "fixitlab-desktop-backup"
+VERSION = 1
+MAX_BYTES = 20 * 1024 * 1024
+_MAX_INT = 1_000_000_000
+
+
+class BackupError(ValueError):
+    pass
+
+
+def _iso(value):
+    return value.isoformat() if value else None
+
+
+def export_backup(user, app_version: str) -> dict:
+    profile, _ = Profile.objects.get_or_create(user=user)
+    return {
+        "format": FORMAT,
+        "version": VERSION,
+        "app_version": app_version,
+        "exported_at": timezone.now().isoformat(),
+        "profile": {
+            "xp": profile.xp,
+            "daily_streak": profile.daily_streak,
+            "longest_streak": profile.longest_streak,
+            "last_activity_date": _iso(profile.last_activity_date),
+        },
+        "scenarios": [
+            {"slug": p.scenario.slug, "attempts": p.attempts, "completed": p.completed,
+             "best_score": p.best_score, "best_time": p.best_time, "hints_used_best": p.hints_used_best,
+             "completed_at": _iso(p.completed_at)}
+            for p in UserScenarioProgress.objects.filter(user=user).select_related("scenario")
+        ],
+        "tutorials": [
+            {"slug": p.tutorial.slug, "completed_sections": p.completed_sections,
+             "last_section_order": p.last_section_order, "completed": p.completed}
+            for p in TutorialProgress.objects.filter(user=user).select_related("tutorial")
+        ],
+        "learning_paths": [
+            {"technology": p.technology.slug, "completed_slugs": p.completed_slugs}
+            for p in LearningPathProgress.objects.filter(user=user).select_related("technology")
+        ],
+        "achievements": [
+            {"key": a.achievement, "earned_at": _iso(a.earned_at)}
+            for a in UserAchievement.objects.filter(user=user)
+        ],
+        "bookmarks": list(Bookmark.objects.filter(user=user).values_list("scenario__slug", flat=True)),
+        "notes": [
+            {"id": str(n.id), "scenario_slug": n.scenario_slug, "title": n.title, "body": n.body}
+            for n in UserNote.objects.filter(user=user, deleted_at__isnull=True)
+        ],
+        "preferences": {p.key: p.value for p in UserPreference.objects.filter(user=user)},
+    }
+
+
+def _rows(data: dict, key: str) -> list:
+    rows = data.get(key, [])
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise BackupError(f"The backup file is damaged ({key}).")
+    return rows
+
+
+def _int(value) -> int:
+    ok = isinstance(value, int) and not isinstance(value, bool)
+    return min(max(value, 0), _MAX_INT) if ok else 0
+
+
+def _when(value, parse=parse_datetime):
+    try:
+        out = parse(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    if out is not None and hasattr(out, "tzinfo") and timezone.is_naive(out):
+        out = timezone.make_aware(out)
+    return out
+
+
+def _union(a, b) -> list:
+    out = list(a) if isinstance(a, list) else []
+    for item in b if isinstance(b, list) else []:
+        if isinstance(item, (str, int)) and item not in out:
+            out.append(item)
+    return out
+
+
+@transaction.atomic
+def restore_backup(user, data) -> dict:
+    """Merge a backup into `user`. All or nothing: a damaged file changes nothing."""
+    if not isinstance(data, dict) or data.get("format") != FORMAT:
+        raise BackupError("This is not a FixItLab backup file.")
+    if data.get("version") != VERSION:
+        raise BackupError("This backup was made by a newer version of FixItLab. Update the app first.")
+
+    skipped = 0
+    scenarios = {s.slug: s for s in Scenario.objects.all().only("id", "slug")}
+    tutorials = {t.slug: t for t in Tutorial.objects.all().only("id", "slug")}
+    technologies = {t.slug: t for t in Technology.objects.all().only("id", "slug")}
+    counts = dict.fromkeys(("scenarios", "tutorials", "achievements", "bookmarks", "notes"), 0)
+
+    for row in _rows(data, "scenarios"):
+        scenario = scenarios.get(str(row.get("slug")))
+        if scenario is None:
+            skipped += 1
+            continue
+        p, _ = UserScenarioProgress.objects.get_or_create(user=user, scenario=scenario)
+        score = _int(row.get("best_score"))
+        if score > p.best_score:
+            p.best_score, p.hints_used_best = score, _int(row.get("hints_used_best"))
+        times = [t for t in (p.best_time, _int(row.get("best_time"))) if t]
+        p.best_time = min(times) if times else None
+        p.attempts = max(p.attempts, _int(row.get("attempts")))
+        p.completed = p.completed or row.get("completed") is True
+        p.completed_at = p.completed_at or _when(row.get("completed_at"))
+        p.save()
+        counts["scenarios"] += 1
+
+    for row in _rows(data, "tutorials"):
+        tutorial = tutorials.get(str(row.get("slug")))
+        if tutorial is None:
+            skipped += 1
+            continue
+        p, _ = TutorialProgress.objects.get_or_create(user=user, tutorial=tutorial)
+        p.completed_sections = _union(p.completed_sections, row.get("completed_sections"))
+        p.last_section_order = max(p.last_section_order, _int(row.get("last_section_order")))
+        p.completed = p.completed or row.get("completed") is True
+        p.save()
+        counts["tutorials"] += 1
+
+    for row in _rows(data, "learning_paths"):
+        technology = technologies.get(str(row.get("technology")))
+        if technology is None:
+            skipped += 1
+            continue
+        p, _ = LearningPathProgress.objects.get_or_create(user=user, technology=technology)
+        p.completed_slugs = _union(p.completed_slugs, row.get("completed_slugs"))
+        p.save()
+
+    known = {key for key, _ in UserAchievement.ACHIEVEMENT_CHOICES}
+    for row in _rows(data, "achievements"):
+        if str(row.get("key")) not in known:
+            skipped += 1
+            continue
+        obj, created = UserAchievement.objects.get_or_create(user=user, achievement=row["key"])
+        if created:
+            earned = _when(row.get("earned_at"))
+            if earned:
+                UserAchievement.objects.filter(pk=obj.pk).update(earned_at=earned)
+            counts["achievements"] += 1
+
+    bookmarks = data.get("bookmarks", [])
+    if not isinstance(bookmarks, list):
+        raise BackupError("The backup file is damaged (bookmarks).")
+    for slug in bookmarks:
+        scenario = scenarios.get(str(slug))
+        if scenario is None:
+            skipped += 1
+            continue
+        counts["bookmarks"] += Bookmark.objects.get_or_create(user=user, scenario=scenario)[1]
+
+    for row in _rows(data, "notes"):
+        try:
+            note_id = uuid.UUID(str(row.get("id")))
+        except ValueError:
+            skipped += 1
+            continue
+        if UserNote.objects.filter(id=note_id).exists():
+            continue
+        title, body = str(row.get("title") or ""), str(row.get("body") or "")
+        if (len(body.encode("utf-8", "replace")) > MAX_NOTE_BODY_BYTES
+                or UserNote.objects.filter(user=user, deleted_at__isnull=True).count() >= MAX_LIVE_NOTES):
+            skipped += 1
+            continue
+        UserNote.objects.create(id=note_id, user=user, title=title[:MAX_NOTE_TITLE], body=body,
+                                scenario_slug=str(row.get("scenario_slug") or "")[:200])
+        counts["notes"] += 1
+
+    preferences = data.get("preferences", {})
+    if not isinstance(preferences, dict):
+        raise BackupError("The backup file is damaged (preferences).")
+    for key, value in preferences.items():
+        if (len(key) > 64 or value is None or len(str(value)) > MAX_PREF_VALUE_BYTES
+                or UserPreference.objects.filter(user=user).count() >= MAX_PREF_KEYS):
+            skipped += 1
+            continue
+        UserPreference.objects.get_or_create(user=user, key=key, defaults={"value": value})
+
+    saved = data.get("profile") or {}
+    if not isinstance(saved, dict):
+        raise BackupError("The backup file is damaged (profile).")
+    profile, _ = Profile.objects.get_or_create(user=user)
+    profile.xp = max(profile.xp, _int(saved.get("xp")))
+    profile.longest_streak = max(profile.longest_streak, _int(saved.get("longest_streak")))
+    last = _when(saved.get("last_activity_date"), parse_date)
+    if last and (profile.last_activity_date is None or last > profile.last_activity_date):
+        profile.last_activity_date, profile.daily_streak = last, _int(saved.get("daily_streak"))
+    profile.save(update_fields=["xp", "longest_streak", "daily_streak", "last_activity_date"])
+
+    return {**counts, "skipped": skipped}

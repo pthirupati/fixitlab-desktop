@@ -48,6 +48,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -226,7 +227,7 @@ def language_runtime_available(language: str) -> bool:
         # python: the running interpreter. sql: stdlib sqlite3, same interpreter.
         return True
     if lang == "javascript":
-        if shutil.which("node") is not None:
+        if _node_binary() is not None:
             return True
         # Production grades JS inside the Docker sandbox (node:20-alpine) even when
         # the app host has no node binary installed.
@@ -302,9 +303,14 @@ def _posix_preexec(limit_address_space: bool = True, limit_processes: bool = Tru
         pass
 
 
+def _node_binary() -> str | None:
+    """A `node` on PATH, else the desktop shell's own binary acting as Node."""
+    return shutil.which("node") or os.environ.get("FIXITLAB_NODE") or None
+
+
 def _scrubbed_env() -> dict[str, str]:
     """A minimal environment with nothing inherited that could grant access."""
-    return {
+    env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "HOME": tempfile.gettempdir(),
         "LANG": "C.UTF-8",
@@ -314,6 +320,11 @@ def _scrubbed_env() -> dict[str, str]:
         # No network proxies, no cloud creds, no DB urls.
         "NODE_OPTIONS": "--max-old-space-size=256",
     }
+    if os.environ.get("FIXITLAB_NODE"):
+        env["ELECTRON_RUN_AS_NODE"] = "1"  # ignored by a real node
+    if os.name == "nt":  # Windows processes cannot start without these
+        env.update({k: os.environ[k] for k in ("SYSTEMROOT", "TEMP", "TMP") if k in os.environ})
+    return env
 
 
 def _run_program(
@@ -341,25 +352,81 @@ def _run_program(
             text=True,
             preexec_fn=preexec,
             start_new_session=(os.name == "posix"),
+            encoding="utf-8",
+            errors="replace",  # learner code may print arbitrary bytes
         )
     except (OSError, ValueError) as exc:
         return None, "", f"failed to start runtime: {exc}", False
 
-    timed_out = False
     try:
-        stdout, stderr = proc.communicate(input=stdin_data, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        _kill_process_tree(proc)
-        try:
-            stdout, stderr = proc.communicate(timeout=3)
-        except Exception:
-            stdout, stderr = "", ""
+        stdout, stderr, timed_out = _communicate_bounded(proc, stdin_data, timeout)
     except Exception as exc:  # pragma: no cover - defensive
         _kill_process_tree(proc)
         return None, "", f"runtime error: {exc}", False
 
-    return proc.returncode, stdout or "", stderr or "", timed_out
+    return proc.returncode, stdout, stderr, timed_out
+
+
+# Kept per stream. The verdict is printed last, so the end matters as much as the start.
+_KEEP_HEAD_CHARS = 1_000_000
+_KEEP_TAIL_CHARS = 4_000_000
+
+
+def _communicate_bounded(proc: "subprocess.Popen", stdin_data: str, timeout: int) -> tuple[str, str, bool]:
+    """Like ``communicate`` but without buffering everything a runaway print loop writes.
+
+    Returns (stdout, stderr, timed_out). Each stream keeps its first and last part only.
+    """
+    def drain(pipe, head: list, tail: deque) -> None:
+        head_len = tail_len = 0
+        try:
+            while True:
+                chunk = pipe.read(65536)
+                if not chunk:
+                    return
+                if head_len < _KEEP_HEAD_CHARS:
+                    head.append(chunk)
+                    head_len += len(chunk)
+                    continue
+                tail.append(chunk)
+                tail_len += len(chunk)
+                while tail_len - len(tail[0]) >= _KEEP_TAIL_CHARS:
+                    tail_len -= len(tail.popleft())
+        except (OSError, ValueError):
+            return  # pipe closed under us after a kill
+
+    def feed() -> None:
+        try:
+            if stdin_data:
+                proc.stdin.write(stdin_data)
+            proc.stdin.close()
+        except (OSError, ValueError):
+            pass  # the program exited without reading its input
+
+    kept = [([], deque()), ([], deque())]
+    readers = [threading.Thread(target=drain, args=(pipe, *kept[i]), daemon=True)
+               for i, pipe in enumerate((proc.stdout, proc.stderr))]
+    for t in [*readers, threading.Thread(target=feed, daemon=True)]:
+        t.start()
+    deadline = time.monotonic() + timeout
+    for t in readers:
+        t.join(max(0.0, deadline - time.monotonic()))
+    timed_out = any(t.is_alive() for t in readers)
+    if not timed_out:
+        try:
+            proc.wait(max(0.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            timed_out = True
+    if timed_out:
+        _kill_process_tree(proc)
+        for t in readers:
+            t.join(3)
+        try:
+            proc.wait(3)
+        except subprocess.TimeoutExpired:  # pragma: no cover - unkillable
+            pass
+    out, err = ("".join(head) + "".join(tail) for head, tail in kept)
+    return out, err, timed_out
 
 
 def _kill_process_tree(proc: "subprocess.Popen") -> None:
@@ -1222,7 +1289,8 @@ def grade_submission(
             harness = _build_js_harness(user_code, tests, api_client=api_client, result_prefix=result_prefix)
             script_name = "_runner.js"
             seal_lang = "javascript"
-            argv_head = [shutil.which("node") or "node"]
+            # As an argument as well as NODE_OPTIONS: the packaged app's own binary ignores NODE_OPTIONS.
+            argv_head = [_node_binary() or "node", "--max-old-space-size=256"]
         launcher, payload_files = _seal_harness(seal_lang, harness)
         script = os.path.join(workdir, script_name)
         with open(script, "w", encoding="utf-8") as fh:

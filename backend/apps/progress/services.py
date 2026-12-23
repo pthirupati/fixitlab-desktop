@@ -7,8 +7,13 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-def record_attempt(user, scenario, score, completed=False, time_seconds=None, hints_used=0):
-    """Record a lab attempt and update best records.
+def record_attempt(user, scenario, score, completed=False, time_seconds=None, hints_used=0,
+                   started_attempts=None):
+    """Record the result of a lab attempt and update best records.
+
+    Pass ``started_attempts`` (the number of labs started) when the start was
+    already counted by ``record_attempt_started``; the counter is then raised to
+    that number instead of being incremented a second time.
 
     The whole read-modify-write runs inside ``transaction.atomic`` with the row
     held under ``select_for_update``. Every field here is a read-modify-write on
@@ -39,7 +44,10 @@ def record_attempt(user, scenario, score, completed=False, time_seconds=None, hi
             user=user, scenario=scenario
         )
 
-        progress.attempts += 1
+        if started_attempts is None:
+            progress.attempts += 1
+        else:
+            progress.attempts = max(progress.attempts, started_attempts)
         progress.last_attempt_at = timezone.now()
 
         if score > progress.best_score:
@@ -214,6 +222,31 @@ def check_achievements(user, scenario, score, time_seconds, hints_used):
     return awarded
 
 
+def completions_by_day(user, since) -> dict:
+    """``{date: number of different scenarios solved that day}`` since ``since``.
+
+    A progress row only remembers the first solve, so solving a lab again on a
+    later day is read from the completion events; otherwise it would break a streak.
+    """
+    from apps.account_data.models import LabCompletionEvent
+
+    solved = set()
+    for slug, when in UserScenarioProgress.objects.filter(
+        user=user, completed=True, completed_at__gte=since
+    ).values_list("scenario__slug", "completed_at"):
+        solved.add((timezone.localtime(when).date(), slug))
+    for slug, when in LabCompletionEvent.objects.filter(
+        user=user, completed_at__gte=since,
+        scenario_slug__in=UserScenarioProgress.objects.filter(user=user, completed=True)
+        .values("scenario__slug"),
+    ).values_list("scenario_slug", "completed_at"):
+        solved.add((timezone.localtime(when).date(), slug))
+    days: dict = {}
+    for day, _slug in solved:
+        days[day] = days.get(day, 0) + 1
+    return days
+
+
 def compute_current_streak(user) -> int:
     """Return the user's current consecutive-day solving streak (today-anchored).
 
@@ -222,19 +255,7 @@ def compute_current_streak(user) -> int:
     today *or* yesterday, the streak is 0 (a gap broke it). Pure read — no
     side effects — so it's safe to call from any endpoint.
     """
-    from django.db.models.functions import TruncDate
-
-    recent_dates = (
-        UserScenarioProgress.objects.filter(
-            user=user,
-            completed=True,
-            completed_at__gte=timezone.now() - timezone.timedelta(days=400),
-        )
-        .annotate(date=TruncDate("completed_at"))
-        .values_list("date", flat=True)
-        .distinct()
-    )
-    dates = set(d for d in recent_dates if d is not None)
+    dates = set(completions_by_day(user, timezone.now() - timezone.timedelta(days=400)))
     if not dates:
         return 0
 

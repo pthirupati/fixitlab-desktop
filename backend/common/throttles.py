@@ -1,6 +1,7 @@
 """
 Custom DRF throttles for resource-intensive operations.
 """
+from django.conf import settings
 from rest_framework.throttling import UserRateThrottle, AnonRateThrottle, SimpleRateThrottle
 
 
@@ -304,3 +305,11 @@ class InterviewTTSRateThrottle(_FallbackRateUserThrottle):
 
     scope = "interview_tts"
     DEFAULT_RATE = "900/hour"
+
+
+# One person on their own machine is never rate-limited, including by the
+# throttles above that hard-code a rate (settings cannot override those).
+if getattr(settings, "DESKTOP_MODE", False):
+    for _cls in list(globals().values()):
+        if isinstance(_cls, type) and issubclass(_cls, SimpleRateThrottle) and _cls.__module__ == __name__:
+            _cls.rate = "100000/minute"

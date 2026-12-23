@@ -18,8 +18,10 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 import tempfile
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Callable, Optional, Union
 
 Expect = Union[str, "re.Pattern[str]", Callable[[str], bool], None]
@@ -65,6 +67,29 @@ class CaseResult:
     detail: str = ""
 
 
+@lru_cache(maxsize=1)
+def host_bash() -> tuple[str, int]:
+    """(path, major version) of the newest usable bash on this host; ("", 0) when there is none.
+
+    macOS ships bash 3.2 as /bin/bash (no `declare -A`, no `${v,,}`), and an app started from Finder does not have a
+    Homebrew directory on PATH, so the usual install locations are tried as well.
+    """
+    best = ("", 0)
+    for path in (shutil.which("bash"), "/opt/homebrew/bin/bash", "/usr/local/bin/bash"):
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            done = subprocess.run([path, "-c", "echo ${BASH_VERSINFO[0]}"], capture_output=True, text=True, timeout=5)
+            major = int(done.stdout.strip())
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+        if major > best[1]:
+            best = (path, major)
+        if major >= 4:
+            break
+    return best
+
+
 def _b64(s: Union[str, bytes]) -> str:
     raw = s.encode("utf-8", "surrogateescape") if isinstance(s, str) else s
     return base64.b64encode(raw).decode("ascii")
@@ -108,7 +133,7 @@ def build_harness(script_text: str, cases: list[ScriptCase]) -> str:
         out.append(
             f"( cd {cwd_dir} && printf '%s' {shlex.quote(stdin_b64)} | base64 -d > .stdin && "
             f"{ 'env ' + env_prefix + ' ' if env_prefix else ''}"
-            f"TMPDIR={t} bash \"$ROOT/learner.sh\" {args} < .stdin > .stdout 2> .stderr; echo $? > .rc ) &"
+            f"TMPDIR={t} \"$BASH\" \"$ROOT/learner.sh\" {args} < .stdin > .stdout 2> .stderr; echo $? > .rc ) &"
         )
         out.append("pid=$!")
         out.append(f"( sleep {PER_CASE_SECONDS}; kill -9 $pid 2>/dev/null; pkill -9 -P $pid 2>/dev/null ) >/dev/null 2>&1 &")
@@ -246,12 +271,21 @@ def runtime_available() -> tuple[bool, str]:
     from apps.labs import code_exec
     if not code_exec._inprocess_grading_allowed():  # noqa: SLF001
         return False, "script execution is disabled on this server; your script was not run"
-    return (shutil.which("bash") is not None), "bash is not installed on the grading host"
+    return bool(host_bash()[0]), "bash is not installed on the grading host"
 
 
-def run_cases(script_text: str, cases: list[ScriptCase], *, timeout: Optional[int] = None) -> list[CaseResult]:
+def run_cases(script_text: str, cases: list[ScriptCase], *, timeout: Optional[int] = None,
+              min_bash: int = 3) -> list[CaseResult]:
     """Run every case; returns one CaseResult each.  `ran=False` results are never passes."""
     ok, why = runtime_available()
+    old_bash = ""
+    if ok and min_bash > 3:
+        from apps.labs import sandbox_runner
+        if not sandbox_runner.docker_sandbox_enabled() and host_bash()[1] < min_bash:
+            # Grading is by behaviour, so a portable script (tr, awk, sort) can still pass: run it, and say why
+            # newer syntax fails here.
+            old_bash = (f" (this computer only has bash {host_bash()[1]}, so bash {min_bash} features are not available: "
+                        "use tr/awk/sort, or install a newer bash, on macOS `brew install bash`)")
     if not ok:
         return [CaseResult(c.id, c.task, False, False, why) for c in cases]
     if not (script_text or "").strip():
@@ -264,7 +298,7 @@ def run_cases(script_text: str, cases: list[ScriptCase], *, timeout: Optional[in
         path = os.path.join(workdir, RUNNER_NAME)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(harness)
-        bash = shutil.which("bash") or "bash"
+        bash = host_bash()[0] or "bash"
         try:
             rc, stdout, stderr, timed_out = code_exec._execute(  # noqa: SLF001
                 RUNTIME, harness, RUNNER_NAME, [bash, RUNNER_NAME], workdir, total, limit_address_space=False, limit_processes=False)
@@ -279,6 +313,10 @@ def run_cases(script_text: str, cases: list[ScriptCase], *, timeout: Optional[in
         for i, c in enumerate(cases):
             rec = recs.get(i)
             results.append(evaluate(c, rec) if rec else CaseResult(c.id, c.task, True, False, "no result recorded"))
+        if old_bash:
+            for r in results:
+                if not r.ok:
+                    r.detail += old_bash
         return results
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
@@ -302,7 +340,7 @@ def run_once(script_text: str, args: list[str], files: dict[str, str], stdin: st
     try:
         with open(os.path.join(workdir, RUNNER_NAME), "w", encoding="utf-8") as fh:
             fh.write(harness)
-        bash = shutil.which("bash") or "bash"
+        bash = host_bash()[0] or "bash"
         try:
             _rc, stdout, _e, timed_out = code_exec._execute(  # noqa: SLF001
                 RUNTIME, harness, RUNNER_NAME, [bash, RUNNER_NAME], workdir, timeout, limit_address_space=False,

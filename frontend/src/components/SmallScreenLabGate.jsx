@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react'
 import { Monitor, Smartphone, X } from 'lucide-react'
 import { useIsMobile } from '../hooks/useMediaQuery'
+import { IS_DESKTOP } from '../desktop/env'
 
 // Audit Z6-9. Mobile responsiveness is implemented — `useIsMobile()` is threaded
 // through eleven sites in LabRunner — but nothing warned before starting. So a phone
@@ -23,7 +24,8 @@ export function useSmallScreenLabGate() {
   // Returns true when the caller should proceed immediately. When it returns false
   // the interstitial has been raised and will run `action` if the user continues.
   const guard = useCallback((action) => {
-    if (!isMobile) return true
+    // The desktop app has no phone users, lab quota or mobile browser: a narrow window is not a reason to warn.
+    if (IS_DESKTOP || !isMobile) return true
     try {
       if (sessionStorage.getItem(CONSENT_KEY) === '1') return true
     } catch {

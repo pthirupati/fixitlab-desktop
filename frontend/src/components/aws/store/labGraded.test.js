@@ -93,4 +93,14 @@ describe('graded AWS lab: the server world replaces the local seed', () => {
     expect(useAwsStore.getState().flash.some((f) => f.type === 'error')).toBe(true)
     expect(getState).toHaveBeenCalled()
   })
+
+  it('modifying a DB instance sends only modify_rds (the generic transition is refused by graded labs)', async () => {
+    useAwsStore.getState().armLabSync('sid-4')
+    useAwsStore.getState()._applyServerState(server({ genericResources: { rds: { databases: [{ id: 'db-1', name: 'orders-db', status: 'available' }] } } }), { force: true })
+    getState.mockResolvedValue(server())
+    callAction.mockResolvedValue({ ok: true, data: {} })
+    useAwsStore.getState().modifyDb('db-1', { storage: 30 })
+    await new Promise((r) => setTimeout(r, 400))
+    expect(callAction.mock.calls.map((c) => c[1])).toEqual(['modify_rds'])
+  })
 })

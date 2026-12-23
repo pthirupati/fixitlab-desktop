@@ -29,6 +29,7 @@ class ScriptLabSpec:
     cases: Callable                  # rng -> list[ScriptCase]
     solution: str
     samples: Callable                # rng -> {relative path: content} visible practice files
+    min_bash: int = 3                # major version the reference solution needs
 
 
 def _fixture_words(rng: random.Random, n: int) -> list:
@@ -926,7 +927,7 @@ def _make_setup(slug: str, spec: ScriptLabSpec):
 def _register_all() -> None:
     for slug, c in SPECS.items():
         spec = ScriptLabSpec(script=c["file"], starter=c["starter"], readme=c["readme"], cases=c["cases"], solution=c["solution"],
-                             samples=c["samples"])
+                             samples=c["samples"], min_bash=c.get("min_bash", 3))
         register(Lab(
             slug=slug, tech="shell-script", title=c["title"], difficulty=c["difficulty"], minutes=c["minutes"], xp=c["xp"],
             priority="Medium", summary=c["summary"], ticket=c["ticket"], symptom=c["symptom"], objectives=c["objectives"], hints=c["hints"],
@@ -957,7 +958,7 @@ def run_script_lab(state, lab: Lab) -> tuple:
         res = [CaseResult("missing", "t1", True, False, f"{LAB_DIR}/{spec.script} no longer exists")]
         return res
     cases = spec.cases(random.Random(seed))
-    results = run_cases(text, cases)
+    results = run_cases(text, cases, min_bash=spec.min_bash)
     if len(_CACHE) > 64:
         _CACHE.clear()
     _CACHE[key] = (time.time(), results)

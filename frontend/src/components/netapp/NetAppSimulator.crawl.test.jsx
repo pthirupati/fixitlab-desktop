@@ -6,7 +6,6 @@
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, cleanup, act, fireEvent } from '@testing-library/react'
-import { writeFileSync } from 'node:fs'
 import fixtures from './__fixtures__/states.json'
 
 const calls = []
@@ -87,7 +86,6 @@ describe('NetApp console: every page renders and every button is wired', () => {
         // return to a clean state for the next page
       }
       console.log(slug, 'pages', visited.size, 'buttons clicked', clicked, 'api calls', calls.length, 'distinct', [...new Set(calls.map((c) => c[0]))].length)
-      writeFileSync(`/private/tmp/claude-502/-Users-tponguluri-fixitlab/7abd2d01-40ee-4ac6-b941-4db6210638d4/scratchpad/crawl_calls_${slug}.json`, JSON.stringify(calls))
       expect(clicked).toBeGreaterThan(30)
       const real = errors.filter((e) => !/act\(|not wrapped in act|Warning: Each child|validateDOMNesting|Not implemented/i.test(e))
       expect({ problems, errors: real.slice(0, 8) }).toEqual({ problems: [], errors: [] })

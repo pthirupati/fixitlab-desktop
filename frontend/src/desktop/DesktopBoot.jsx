@@ -36,7 +36,7 @@ export default function DesktopBoot({ children }) {
 
   if (phase === 'loading') {
     return (
-      <div className="min-h-screen bg-[#080a16] text-white flex flex-col items-center justify-center gap-3">
+      <div className="min-h-screen bg-surface-950 text-white flex flex-col items-center justify-center gap-3">
         <Spinner className="text-accent-cyan" />
         <p className="text-sm text-surface-400 m-0">Starting FixItLab…</p>
       </div>
@@ -44,7 +44,7 @@ export default function DesktopBoot({ children }) {
   }
   if (phase === 'failed') {
     return (
-      <div className="min-h-screen bg-[#080a16] text-white flex flex-col items-center justify-center gap-3 p-6 text-center">
+      <div className="min-h-screen bg-surface-950 text-white flex flex-col items-center justify-center gap-3 p-6 text-center">
         <h1 className="text-xl font-bold m-0">FixItLab could not start</h1>
         <p className="text-sm text-surface-400 max-w-md m-0">
           The local engine did not respond. Close and reopen the app. If it keeps happening, the log is in the data folder under <code>logs/fixitlab.log</code>.

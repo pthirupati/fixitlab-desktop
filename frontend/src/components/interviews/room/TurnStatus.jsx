@@ -1,4 +1,4 @@
-import { Mic, Volume2, Pencil, Hand, RotateCcw, SkipForward, MessageCircleQuestion } from 'lucide-react'
+import { Mic, Volume2, Pencil, Hand, RotateCcw, SkipForward, MessageCircleQuestion, Check } from 'lucide-react'
 import { useStoreValue } from '../../../hooks/interview/interimStore'
 import { InterimLine } from './LiveCaptions'
 import './room.css'
@@ -21,7 +21,7 @@ function Countdown({ store }) {
 export default function TurnStatus({
   phase, personaName = 'The interviewer', countdownStore, interimStore, mode = 'hands_free',
   held = false, silencePrompt = 'none', askMode = false, pttActive = false,
-  onHold, onRelease, onRepeat, onRephrase, onMoveOn,
+  onHold, onRelease, onRepeat, onRephrase, onMoveOn, onDone,
 }) {
   const first = (personaName || 'The interviewer').split(' ')[0]
   let pillClass = 'is-wait'
@@ -35,6 +35,9 @@ export default function TurnStatus({
   } else if (phase === 'interviewer_thinking') {
     pillClass = 'is-them'; icon = <Pencil size={12} className="rm-pen" />
     text = `${first} is writing notes…`
+  } else if (phase === 'transcribing') {
+    pillClass = 'is-them'; icon = <Pencil size={12} className="rm-pen" />
+    text = 'Got it. Turning your answer into text…'
   } else if (phase === 'candidate_thinking') {
     pillClass = 'is-wait'; icon = <Hand size={12} />
     text = 'Take your time. I will wait until you tell me you are ready.'
@@ -62,6 +65,14 @@ export default function TurnStatus({
           <InterimLine store={interimStore} max={60} className="text-[11px] italic text-surface-400 truncate max-w-[40ch]" />
         )}
         <span className="flex-1" />
+        {listening && mode === 'hands_free' && onDone && (
+          <button
+            type="button" onClick={onDone}
+            className="text-[11px] px-2 py-1 rounded-md border border-emerald-500/40 text-emerald-200 hover:border-emerald-400 inline-flex items-center gap-1"
+          >
+            <Check size={12} /> Done answering
+          </button>
+        )}
         {listening && !held && mode === 'hands_free' && (
           <button
             type="button" onClick={onHold}

@@ -929,6 +929,8 @@ def make_handler(shell) -> Callable:
             return None
         if cmd in ("passwd", "chage", "faillock", "timedatectl", "umask") and not lx(shell.state).get("active"):
             return None  # outside graded labs the older lenient implementations keep their behaviour
+        if cmd == "set" and parts[1:] and not parts[1].startswith(("-", "+")) and not lx(shell.state).get("active"):
+            return None  # `set <path>` is a network OS configuration command, not the shell builtin
         try:
             return fn(shell, parts[1:])
         except RecursionError:

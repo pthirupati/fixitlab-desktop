@@ -8,7 +8,8 @@
  *       /api/interviews/tts/synthesize/ and plays the returned audio.
  * STT:  Browser SpeechRecognition by default. When uses_server_stt is set
  *       (faster-whisper / IndicWhisper / vosk), listen() can POST recorded
- *       blobs to /api/interviews/stt/transcribe/.
+ *       blobs to /api/interviews/stt/transcribe/. The desktop app always takes
+ *       this path: the engine transcribes on this computer.
  *
  * Both paths are transparent to callers — the same speak() / listen() API
  * works regardless of which backend is active.
@@ -18,10 +19,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createChunkPlayer } from './interview/chunkQueue'
 import { createSegmentCutter, createSegmentQueue, mergeSegments } from './interview/segmentedStt'
 import { createInterimStore } from './interview/interimStore'
+import { toWav16k } from './interview/wav'
 import {
-  computeSilenceWindow, createPauseTracker,
+  computeSilenceWindow, createPauseTracker, PACE_MODES,
 } from './interview/silencePolicy'
 import { interviewsApi } from '../api/interviews'
+import { IS_DESKTOP } from '../desktop/env'
 
 // ---------------------------------------------------------------------------
 // Browser voice picker (used for browser TTS fallback)
@@ -225,12 +228,18 @@ function persistVoiceURI(uri) {
   } catch { /* storage unavailable — non-fatal */ }
 }
 
+// The desktop app's Chromium has the speech API but no speech service behind it,
+// so it always fails; the desktop records and transcribes locally instead.
+function getSpeechRecognition() {
+  return IS_DESKTOP ? undefined : window.SpeechRecognition || window.webkitSpeechRecognition
+}
+
 /** Offline capability probe for preflight (no paid APIs). */
 export function detectSpeechCapabilities() {
   if (typeof window === 'undefined') {
     return { stt: false, tts: false, any: false }
   }
-  const stt = !!(window.SpeechRecognition || window.webkitSpeechRecognition)
+  const stt = !!getSpeechRecognition()
   const tts = !!window.speechSynthesis
   return { stt, tts, any: stt || tts }
 }
@@ -699,7 +708,23 @@ class AudioRecorder {
 // Server STT (Vosk — active only when the backend reports uses_server_stt)
 // ---------------------------------------------------------------------------
 
-async function serverTranscribe(blob, mimeType, prompt = '', language = 'en') {
+// Without live captions the only end-of-answer signal is quiet, so wait longer than the
+// caption-based window before deciding the candidate has finished.
+const QUIET_ONLY_MS = 2600
+
+export async function serverTranscribe(recorded, recordedType, prompt = '', language = 'en', format = null) {
+  let blob = recorded
+  let mimeType = recordedType
+  if (format === 'wav') {
+    try {
+      blob = await toWav16k(recorded)
+      mimeType = 'audio/wav'
+    } catch {
+      const err = new Error('That recording could not be read. Retry, or type your answer.')
+      err.code = 'stt_unavailable'
+      throw err
+    }
+  }
   const form = new FormData()
   form.append('audio_blob', blob, `recording.${mimeType.split('/')[1]}`)
   form.append('mime_type', mimeType)
@@ -1123,7 +1148,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
 
         // Show browser interim results while recording (best effort)
         let browserRecognizer = null
-        const SR = window.SpeechRecognition || window.webkitSpeechRecognition
+        const SR = getSpeechRecognition()
         if (SR && onInterim) {
           browserRecognizer = new SR()
           browserRecognizer.lang = locale
@@ -1158,13 +1183,14 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
             recording.mimeType,
             techPrompt,
             (locale || 'en').split('-')[0],
+            configRef.current.stt_audio_format,
           )
           return result
         }
       }
 
       // --- Browser SpeechRecognition fallback ---
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition
+      const SR = getSpeechRecognition()
       if (!SR) return { transcript: '', filtered_text: '', confidence: 0, provider: 'none' }
 
       return new Promise((resolve) => {
@@ -1310,7 +1336,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
       text, mode: (getMode && getMode()) || 'normal', paceFactor: paceTracker.factor(), cfg: policyCfg,
     })
 
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition
+    const SR = getSpeechRecognition()
     const useServer = !!(configRef.current.uses_server_stt && mediaStream)
 
     // Server STT does not need SpeechRecognition. Only unsupported when neither
@@ -1349,6 +1375,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
         const segQueue = createSegmentQueue({
           transcribe: (blob, mime, ctx) => serverTranscribe(
             blob, mime, `${(techPrompt || '').slice(0, 300)} ${ctx}`.trim(), lang2,
+            configRef.current.stt_audio_format,
           ),
         })
         let cutPromise = Promise.resolve()
@@ -1472,6 +1499,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
                 recording.mimeType,
                 techPrompt,
                 (locale || 'en').split('-')[0],
+                configRef.current.stt_audio_format,
               )
               const text = (result?.transcript || result?.filtered_text || '').trim()
               resolve({
@@ -1524,7 +1552,8 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
           if (isHeld && isHeld()) { silenceTimer = setTimeout(armSilence, 300); return }
           // With captions the window follows the text; energy-only uses the 'unknown' window.
           // A very short utterance still ends the turn: the window just also covers minSpeechMs.
-          const total = Math.max(windowFor(interimText), minSpeechMs - (speechStartedAt ? Date.now() - speechStartedAt : 0))
+          const quietOnly = interimText ? 0 : QUIET_ONLY_MS * (PACE_MODES[(getMode && getMode()) || 'normal'] ?? 1)
+          const total = Math.max(windowFor(interimText), quietOnly, minSpeechMs - (speechStartedAt ? Date.now() - speechStartedAt : 0))
           const startedAt = Date.now()
           silenceTimer = setTimeout(() => { settle('silence') }, total)
           if (onSilenceCountdown) {

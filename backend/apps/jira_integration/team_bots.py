@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 
 from django.conf import settings
 
@@ -355,6 +356,14 @@ def schedule_team_replies(ticket, user_text: str, session=None) -> dict:
     except Exception as exc:  # pragma: no cover
         logger.warning("Failed to enqueue durable pending team reply: %s", exc)
 
+    if getattr(settings, "DESKTOP_MODE", False):
+        # Eager Celery ignores countdown, so time it here; the pending row covers a restart.
+        timer = threading.Timer(delay, _deliver_later, args=[dict(
+            issue_key=ticket.issue_key, session_id=session_id, author=author, message=message,
+            actions=[a[1] for a in actions], scenario_slug=scenario_slug)])
+        timer.daemon = True
+        timer.start()
+        return {"scheduled": True, "teams": teams, "delay_seconds": delay, "pending_author": author}
     try:
         from celery_app.tasks import deliver_jira_team_reply
 
@@ -391,6 +400,17 @@ def schedule_team_replies(ticket, user_text: str, session=None) -> dict:
         "delay_seconds": delay,
         "pending_author": author,
     }
+
+
+def _deliver_later(kwargs: dict) -> None:
+    from django.db import close_old_connections
+
+    from celery_app.tasks import deliver_jira_team_reply
+
+    try:
+        deliver_jira_team_reply.apply(kwargs=kwargs)
+    finally:
+        close_old_connections()
 
 
 def deliver_team_reply_now(

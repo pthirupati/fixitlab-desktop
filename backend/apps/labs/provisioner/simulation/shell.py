@@ -352,6 +352,11 @@ class SimulationStreamHolder:
 
     def close(self) -> None:
         self._closed = True
+        try:
+            # Wake a reader blocked in recv(); without this each closed terminal held a worker thread until timeout.
+            self._out_q.put_nowait(b"")
+        except queue.Full:
+            pass
 
     def setblocking(self, flag: bool) -> None:
         pass

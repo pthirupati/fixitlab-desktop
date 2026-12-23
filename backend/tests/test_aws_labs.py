@@ -301,6 +301,19 @@ class AwsLabTests(SimpleTestCase):
         self.assertNotEqual(inst["hostId"], cmp_.ORIG_HOST)
         self.assertTrue(self.done(sid, STATUS)["recover"])
 
+    def test_status_start_and_stop_are_idempotent_for_the_console_bridge(self):
+        # One click sends both `instance_action` and `bridge_power`: the second must not fail or restart the transition.
+        sid = self.start(STATUS)
+        for op, interim in (("stop", "stopping"), ("start", "pending")):
+            for _ in range(2):
+                self.act(sid, "instance_action", {"op": op, "instance_ids": [cmp_.ORD]})
+                self.assertEqual(m.instance(self.state(sid), cmp_.ORD)["state"], interim)
+            self.settle(sid)
+        host = m.instance(self.state(sid), cmp_.ORD)["hostId"]
+        self.act(sid, "instance_action", {"op": "start", "instance_ids": [cmp_.ORD]})  # already running: no-op
+        inst = m.instance(self.state(sid), cmp_.ORD)
+        self.assertEqual((inst["state"], inst["hostId"]), ("running", host))
+
     def test_status_alarm_states_follow_the_metric(self):
         sid = self.start(STATUS)
         alarm = lambda: next(a for a in ae.get_state(sid)["state"]["cwAlarms"] if a["name"] == cmp_.ALARM)  # noqa: E731

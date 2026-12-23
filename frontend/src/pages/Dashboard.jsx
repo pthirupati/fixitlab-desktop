@@ -13,7 +13,8 @@ import {
 } from 'lucide-react'
 import JiraTicketLink from '../components/JiraTicketLink'
 import { SkeletonStats, SkeletonCard } from '../components/Skeleton'
-import { ACHIEVEMENT_META } from '../utils/constants'
+import { ACHIEVEMENT_META, greetingName } from '../utils/constants'
+import { IS_DESKTOP } from '../desktop/env'
 import ActivityHeatmap from '../components/ActivityHeatmap'
 import OnboardingTour from '../components/OnboardingTour'
 import { FixitPanel, FixitStatCard } from '../components/design'
@@ -48,7 +49,7 @@ function OnboardingChecklist({ progress, jiraTickets, interviewEntitlement }) {
       done: hasStartedLab,
     },
     {
-      label: 'Try a free scenario',
+      label: 'Solve a scenario',
       desc: 'Run your first hands-on lab challenge',
       to: '/scenarios',
       done: hasCompletedScenario,
@@ -110,7 +111,7 @@ function OnboardingChecklist({ progress, jiraTickets, interviewEntitlement }) {
             to={step.to}
             className={`flex items-start gap-3 p-3.5 rounded-xl border transition-all group ${
               step.done
-                ? 'bg-accent-green/5 border-accent-green/20 opacity-75'
+                ? 'bg-accent-green/5 border-accent-green/20'
                 : 'bg-surface-800/40 border-surface-700/40 hover:border-accent-cyan/30 hover:bg-surface-800/70'
             }`}
           >
@@ -303,7 +304,8 @@ export default function Dashboard() {
 
   return (
     <div className="flex flex-col gap-[22px] w-full relative">
-      <OnboardingTour />
+      {/* Desktop already runs a setup wizard and a profile step; no third overlay on first run. */}
+      {!IS_DESKTOP && <OnboardingTour />}
 
       {loadError && (
         <div className="text-center py-8" data-testid="dashboard-load-error">
@@ -359,10 +361,8 @@ export default function Dashboard() {
                 <span className="text-[11px] font-bold text-accent-green uppercase tracking-[0.16em]">Your dashboard</span>
               </div>
               <h1 className="font-display text-2xl sm:text-[30px] font-extrabold text-white tracking-tight leading-tight">
-                Welcome back,{' '}
-                <span className="text-gradient-brand">
-                  {user?.first_name || user?.username}
-                </span>
+                {greetingName(user) ? <>Welcome back,{' '}
+                <span className="text-gradient-brand">{greetingName(user)}</span></> : 'Welcome back'}
               </h1>
               <p className="text-surface-400 text-sm mt-1.5">Track your progress, manage labs, and keep levelling up.</p>
             </div>
@@ -704,7 +704,6 @@ export default function Dashboard() {
               ))}
             </div>
           )}
-          <p className="text-[11px] text-surface-500 mt-3">Personal tickets only — you cannot see other learners&apos; incidents.</p>
         </FixitPanel>
       )}
 
@@ -789,7 +788,7 @@ export default function Dashboard() {
           </FixitPanel>
           <FixitPanel className="relative overflow-hidden">
             <div className="absolute inset-0 bg-gradient-to-br from-accent-purple/[0.04] via-transparent to-accent-blue/[0.03] pointer-events-none" />
-            <h2 className="text-lg font-bold text-white mb-4 flex items-center gap-2 relative"><BookOpen size={18} className="text-accent-purple" /> Account</h2>
+            <h2 className="text-lg font-bold text-white mb-4 flex items-center gap-2 relative"><BookOpen size={18} className="text-accent-purple" /> Local profile</h2>
             <div className="space-y-3 text-sm relative">
               {[
                 { label: 'Username', value: user?.username, color: 'text-white font-semibold' },

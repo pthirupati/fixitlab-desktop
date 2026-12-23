@@ -146,6 +146,14 @@ class RuntimeTests(DesktopBase):
 
         self.assertIsInstance(get_provisioner("docker"), SimulationProvisioner)
 
+    @override_settings(DESKTOP_MODE=True)
+    def test_factory_never_uses_a_cloud_provider_on_desktop(self):
+        from apps.labs.provisioner import get_provisioner
+        from apps.labs.provisioner.simulation_provisioner import SimulationProvisioner
+
+        for provider in ("aws_ec2", "digitalocean"):
+            self.assertIsInstance(get_provisioner(provider), SimulationProvisioner)
+
     @unittest.skipIf(sys.platform == "win32", "docker SDK needs AF_UNIX; server-mode only")
     @override_settings(DESKTOP_MODE=False)
     def test_factory_unchanged_on_server(self):

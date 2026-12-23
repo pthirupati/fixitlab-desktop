@@ -1195,8 +1195,14 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             inst = _find_instance(state, ident)
             if not inst:
                 return {"ok": False, "error": f"The instance ID '{ident}' does not exist"}
-            if op == "start" and inst.get("state") not in ("stopped", "running"):
+            if op == "start" and inst.get("state") not in ("stopped", "pending", "running"):
                 return {"ok": False, "error": f"IncorrectInstanceState: instance {inst.get('id')} is not in a state from which it can be started"}
+            # Like EC2, start/stop are idempotent: repeating one while it is under way (or already done) changes
+            # nothing. The console sends both `instance_action` and `bridge_power` for one click.
+            if (op == "start" and inst.get("state") in ("pending", "running")) or (
+                    op == "stop" and inst.get("state") in ("stopping", "stopped")):
+                touched.append(inst.get("id"))
+                continue
             inst["state"] = interim
             inst["statusChecks"] = "initializing" if op in ("start", "reboot") else "-"
             inst["_transition"] = {"state": final, "at": _now() + delay, "op": op}

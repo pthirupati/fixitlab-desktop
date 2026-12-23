@@ -39,6 +39,8 @@ export function reportClientError(error, { componentStack = '', kind = 'react_er
 
     const message = String(error?.message || error || 'unknown error').slice(0, 500)
     if (!message) return
+    // Browser noise, not a crash: it fires whenever a resize handler changes layout.
+    if (message.startsWith('ResizeObserver loop')) return
     if (isDuplicate(`${kind}:${message}`)) return
     sent += 1
 

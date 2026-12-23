@@ -17,5 +17,7 @@ urlpatterns = [
     path("connectivity/", views.ConnectivityView.as_view(), name="desktop-connectivity"),
     path("updates/download-app/", views.AppDownloadView.as_view(), name="desktop-app-download"),
     path("updates/open-installer/", views.OpenInstallerView.as_view(), name="desktop-open-installer"),
+    path("diagnostics/", views.DiagnosticsView.as_view(), name="desktop-diagnostics"),
+    path("backup/", views.BackupView.as_view(), name="desktop-backup"),
     path("catalog/", views.CatalogRefreshView.as_view(), name="desktop-catalog"),
 ]

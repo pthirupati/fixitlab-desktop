@@ -103,8 +103,8 @@ def _fallback_scenario_slug(round_obj: InterviewRound) -> str | None:
     if any(k in tech for k in ("k8s", "kube", "kubernetes")):
         return "k8s-crashloop-bad-command"
     if any(k in tech for k in ("docker", "container")):
-        return "sim-rhel-nginx-down"
-    return "sim-rhel-ssh-stop"
+        return "broken-nginx"
+    return "lx-sshd-hardening-dropin"
 
 
 def _practical_scenario_slug(round_obj: InterviewRound) -> str | None:

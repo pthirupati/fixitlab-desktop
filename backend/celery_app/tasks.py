@@ -885,6 +885,9 @@ def reset_jira_ticket_after_lab_close(session_id: str) -> dict:
         return {"skipped": "no_session"}
     if session.status in ("RUNNING", "PROVISIONING"):
         return {"skipped": "lab_active"}
+    if session.validation_passed and not session.completion_finalized:
+        # The learner was told to close this ticket to record the solve.
+        return {"skipped": "awaiting_close"}
 
     ticket = UserScenarioJiraTicket.objects.filter(
         user=session.user,

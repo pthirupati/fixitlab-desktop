@@ -42,3 +42,9 @@ export function formatDuration(seconds) {
   const s = seconds % 60
   return `${m}:${String(s).padStart(2, '0')}`
 }
+
+/** First name to greet with; empty while the local profile still has its placeholder name. */
+export function greetingName(user) {
+  if (user?.first_name === 'FixItLab' && user?.last_name === 'Learner') return ''
+  return user?.first_name || ''
+}

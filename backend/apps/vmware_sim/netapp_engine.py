@@ -1403,7 +1403,10 @@ def _ontap_storage_cli(state: dict, session_id: str, obj: str, args: list[str], 
         return _ontap_error(f'"{op}" is not a recognized storage failover command. {_ONTAP_HINT}')
 
     if obj == "system" and verb == "node" and sub in ("halt", "reboot"):
-        return _ontap_run(session_id, "halt_node" if sub == "halt" else "reboot_node", {"node": opts.get("node", "")})
+        # The clustershell has no separate boot verb, so rebooting a halted node is what powers it back on.
+        down = any(n["name"] == opts.get("node") and n["state"] == "down" for n in state.get("nodes", []))
+        action = "halt_node" if sub == "halt" else ("boot_node" if down else "reboot_node")
+        return _ontap_run(session_id, action, {"node": opts.get("node", "")})
 
     if obj == "system" and verb == "health" and sub == "status":
         dash = _dashboard(state)

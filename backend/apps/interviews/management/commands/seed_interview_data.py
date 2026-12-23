@@ -94,7 +94,7 @@ QUESTIONS = [
         "expected_keywords": ["sshd", "systemctl", "port 22", "firewall"],
         "practical_config": {
             "setup": "Use the terminal panel. Run: systemctl status sshd — then fix the service.",
-            "scenario_slug": "sim-rhel-ssh-stop",
+            "scenario_slug": "lx-sshd-hardening-dropin",
             "validate_commands": ["systemctl start sshd", "systemctl restart sshd"],
         },
     },
@@ -455,7 +455,7 @@ HARD_TECHNICAL_QUESTIONS = [
         "expected_keywords": ["nginx -t", "systemctl", "journalctl", "reload"],
         "practical_config": {
             "setup": "Use the lab terminal, or type the command(s) here and I'll check them. Start by validating the config.",
-            "scenario_slug": "sim-rhel-nginx-down",
+            "scenario_slug": "broken-nginx",
             "expected_commands": [
                 r"nginx\s+-t",
                 r"systemctl\s+(restart|start|reload)\s+nginx",
@@ -473,7 +473,7 @@ HARD_TECHNICAL_QUESTIONS = [
         "expected_keywords": ["firewall-cmd", "permanent", "reload", "80/tcp"],
         "practical_config": {
             "setup": "Type the firewalld command(s) you'd run. Remember to make it persist a reload.",
-            "scenario_slug": "sim-rhel-firewall-block",
+            "scenario_slug": "rhel-firewalld-down",
             "expected_commands": [
                 r"firewall-cmd\s+.*--add-port[= ]80/tcp.*--permanent|firewall-cmd\s+.*--permanent.*--add-port[= ]80/tcp",
                 r"firewall-cmd\s+--reload",

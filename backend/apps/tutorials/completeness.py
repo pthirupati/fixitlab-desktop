@@ -182,6 +182,7 @@ _TOPIC_FIRST_LAB_OVERRIDES = {
     # academy-rhel-linux-001 (subscription/repos) was retired with no rhel-linux replacement;
     # first graded RHEL lab instead.
     "rhel-linux": "rhel-firewalld-down",
+    "packer": "academy-ai-infra-010-integration-packer",
 }
 
 
@@ -239,7 +240,6 @@ def default_linked_lab_slug(topic: str) -> str:
         "nginx": "linux",
         "node-js": "nodejs",
         "openshift": "kubernetes",
-        "packer": "terraform",
         "pfsense": "networking",
         "podman": "docker",
         "pulumi": "terraform",

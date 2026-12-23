@@ -192,7 +192,7 @@ class BookmarkDetailView(APIView):
     def _scenario(self, slug):
         from apps.question_bank.models import Scenario
 
-        s = Scenario.objects.filter(slug=slug, is_active=True).first()
+        s = Scenario.objects.filter(Scenario.browsable_q(), slug=slug).first()
         return s
 
     def put(self, request, slug):

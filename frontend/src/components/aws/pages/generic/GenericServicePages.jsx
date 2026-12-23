@@ -244,7 +244,7 @@ export function GenericServiceHome() {
     <div>
       <Breadcrumb items={[{ label: 'AWS', onClick: () => navigate(`${BASE}/console/home`) }, { label: cfg.title }]} />
       <div className="aws-page" style={{ paddingTop: 0 }}>
-        <PageHeader title={`${cfg.title} Dashboard`} action={<Button variant="primary" icon={Plus} onClick={() => navigate(`${BASE}/${service}/${cfg.primary}`)}>{cfg.resources[cfg.primary]?.createLabel || 'Create resource'}</Button>} />
+        <PageHeader title={cfg.title.endsWith('Dashboard') ? cfg.title : `${cfg.title} Dashboard`} action={<Button variant="primary" icon={Plus} onClick={() => navigate(`${BASE}/${service}/${cfg.primary}`)}>{cfg.resources[cfg.primary]?.createLabel || 'Create resource'}</Button>} />
         <div className="aws-card" style={{ marginBottom: 16 }}>
           <SectionLabel>{cfg.title} resources · {region}</SectionLabel>
           <div className="aws-summary-grid" style={{ marginTop: 8 }}>

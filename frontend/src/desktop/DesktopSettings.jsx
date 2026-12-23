@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
+import BackupSection from './BackupSection'
 import { desktopApi, waitForJob, errMsg } from './api'
 import { ChoiceCard, Pill, ProgressBar, Spinner } from './ui'
 import OllamaPanel from './OllamaPanel'
@@ -32,6 +34,7 @@ export default function DesktopSettings() {
   const [catalog, setCatalog] = useState(null)
   const [dl, setDl] = useState(null) // app installer download: {state, percent, message, error}
   const conn = useConnectivity()
+  const [params, setParams] = useSearchParams()
   const alive = useRef(true)
 
   const load = useCallback(async () => {
@@ -47,6 +50,14 @@ export default function DesktopSettings() {
     setChecking(true)
     try { setUpd(await desktopApi.checkUpdates()) } catch (e) { toast.error(errMsg(e)) } finally { setChecking(false) }
   }
+
+  // Help > Check for Updates in the application menu opens this page with ?check=1.
+  const wantsCheck = params.get('check') === '1'
+  useEffect(() => {
+    if (!wantsCheck) return
+    setParams({}, { replace: true })
+    check()
+  }, [wantsCheck]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const downloadApp = async () => {
     setDl({ state: 'running', percent: 0, message: 'Starting…' })
@@ -115,7 +126,7 @@ export default function DesktopSettings() {
               <div>
                 <p className="m-0 text-sm font-semibold text-white">App version {app.current}</p>
                 <p className="m-0 text-xs text-surface-400">
-                  {app.update_available ? `Version ${app.latest} is available${app.required ? ' (required)' : ''}` : app.latest ? `Latest available: ${app.latest}. You are up to date.` : conn.online === false ? 'Latest version unknown while offline' : 'You have the latest version'}
+                  {app.update_available ? `Version ${app.latest} is available${app.required ? ' (required)' : ''}` : app.latest ? 'You are up to date.' : conn.online === false ? 'Latest version unknown while offline' : 'You have the latest version'}
                 </p>
               </div>
               {app.update_available && app.download_url && dl?.state !== 'done' && (
@@ -181,16 +192,18 @@ export default function DesktopSettings() {
         <OllamaPanel recommendedModel={cfg.ollama_model || 'qwen2.5:1.5b'} onReady={(m) => { if (m !== cfg.ollama_model) saveCfg({ ollama_model: m, interview_llm: 'ollama' }) }} />
       </Section>
 
+      <BackupSection />
+
       <Section title="About &amp; privacy">
         <dl className="text-sm text-surface-300 grid grid-cols-[auto,1fr] gap-x-4 gap-y-1.5 m-0">
           <dt className="text-surface-500">Version</dt><dd className="m-0">{status.version}</dd>
           <dt className="text-surface-500">Data folder</dt><dd className="m-0 break-all">{status.data_dir}</dd>
         </dl>
         <p className="text-xs text-surface-500 mt-3 mb-0">
-          Your progress, notes and interview transcripts never leave this computer. The only network request the app makes by itself is the update check.
+          Your progress, notes and interview transcripts stay on this computer. <Link to="/privacy" className="text-accent-cyan">What uses the network</Link>.
         </p>
         <p className="text-xs text-surface-500 mt-2 mb-0">
-          FixItLab Desktop is provided as is, for personal learning. Lab environments are simulated or run in local containers, so nothing you do in a lab affects real systems.
+          FixItLab Desktop is provided as is, for personal learning. Code you write in coding labs runs on this computer. <Link to="/terms" className="text-accent-cyan">Terms of use</Link>.
         </p>
         <button className="btn-secondary text-sm mt-4" onClick={async () => { await desktopApi.saveSetup({ setup_complete: false }); window.location.assign('/') }}>Run setup again</button>
       </Section>

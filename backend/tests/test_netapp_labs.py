@@ -304,7 +304,8 @@ class NetappLabTests(SimpleTestCase):
         return lab
 
     def test_registry_matches_fix_table(self):
-        self.assertEqual(set(LABS), set(FIXES))
+        from tests.test_storage_boot_labs import NA  # boot/HA labs keep their fail-then-pass recipes there
+        self.assertEqual(set(LABS), set(FIXES) | set(NA))
 
     def test_every_lab_fails_at_start_and_passes_after_its_own_fix(self):
         for slug, fix in FIXES.items():

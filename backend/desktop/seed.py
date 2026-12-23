@@ -13,11 +13,13 @@ import gzip
 import logging
 import os
 import shutil
+import time
 import sys
 from pathlib import Path
 
 from django.conf import settings
 from django.core.management import call_command
+from django.db import OperationalError
 
 from . import config_store
 from .jobs import Job
@@ -76,15 +78,30 @@ def catalog_needs_refresh() -> bool:
     return bool(shipped) and shipped != config_store.load()["catalog_version"]
 
 
+def _run_seeder(step: str, attempts: int = 5, **kwargs) -> None:
+    """Seeders are idempotent; if the user's work holds the database, wait and retry."""
+    for attempt in range(1, attempts + 1):
+        try:
+            call_command(step, verbosity=0, **kwargs)
+            return
+        except OperationalError as exc:
+            if "locked" not in str(exc) or attempt == attempts:
+                raise
+            logger.warning("%s: database busy, retrying (%d/%d)", step, attempt, attempts)
+            time.sleep(attempt * 3)
+
+
 def refresh_catalog(job: Job, scenarios_dir: str | None = None) -> None:
     """Re-run the seeders (idempotent upserts) with progress."""
     sdir = scenarios_dir or str(getattr(settings, "SCENARIOS_DIR", resource_dir() / "scenarios"))
     n = len(SEED_STEPS)
     for i, step in enumerate(SEED_STEPS):
         job.update(i * 100 / n, f"Updating content ({i + 1}/{n}): {step.replace('seed_', '').replace('_', ' ')}…")
-        if step == "seed_scenarios":
-            call_command(step, dir=sdir, verbosity=0)
-        else:
-            call_command(step, verbosity=0)
+        _run_seeder(step, **({"dir": sdir} if step == "seed_scenarios" else {}))
+    # Installed content packs are newer than the bundled content: put them back on top.
+    for pack_id, version in (config_store.load().get("packs") or {}).items():
+        pack_dir = Path(settings.SCENARIO_PACKS_DIR) / pack_id / str(version)
+        if pack_dir.is_dir():
+            _run_seeder("seed_scenarios", dir=str(pack_dir))
     config_store.save({"catalog_version": bundled_catalog_version()})
     job.finish("Content is up to date")

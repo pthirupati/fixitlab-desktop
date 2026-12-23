@@ -44,19 +44,23 @@ def _default_data_dir() -> Path:
 DATA_DIR = _default_data_dir()
 for _sub in ("", "media", "logs", "scenario_packs", "cache"):
     (DATA_DIR / _sub).mkdir(parents=True, exist_ok=True)
+try:
+    DATA_DIR.chmod(0o700)  # progress, logs and the secret key are nobody else's business
+except OSError:
+    pass  # Windows, or a folder on a filesystem without permissions
 
 
 def _load_or_create_secret() -> str:
     """Stable secret key generated once per install and kept in the data dir."""
     f = DATA_DIR / "secret.key"
     if f.exists():
-        return f.read_text().strip()
+        key = f.read_text().strip()
+        if key:  # a crash during first run can leave it empty: make a new one
+            return key
     key = secrets.token_urlsafe(64)
-    f.write_text(key)
-    try:
-        f.chmod(0o600)
-    except OSError:
-        pass  # Windows
+    # Private from the moment it is created, not only after a later chmod.
+    with os.fdopen(os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
+        fh.write(key)
     return key
 
 
@@ -88,9 +92,15 @@ _defaults = {
     "EMAIL_HOST_USER": "",
     "EMAIL_HOST_PASSWORD": "",
     "FRONTEND_URL": f"http://127.0.0.1:{_PORT}",
-    "CORS_ALLOWED_ORIGINS": f"http://127.0.0.1:{_PORT},http://localhost:{_PORT},http://localhost:5173",
-    "CSRF_TRUSTED_ORIGINS": f"http://127.0.0.1:{_PORT},http://localhost:{_PORT},http://localhost:5173",
+    "CORS_ALLOWED_ORIGINS": f"http://127.0.0.1:{_PORT},http://localhost:{_PORT}",
+    "CSRF_TRUSTED_ORIGINS": f"http://127.0.0.1:{_PORT},http://localhost:{_PORT}",
 }
+# A packaged app inherits whatever the user's shell exports (another project's
+# DJANGO_DEBUG=true, VAULT_ENABLED, ...). None of it may change this app's posture.
+if getattr(sys, "frozen", False):
+    for _k in ("DJANGO_DEBUG", "DJANGO_SECRET_KEY", "JWT_HS256_SECRET", "JWT_ALGORITHM", "VAULT_ENABLED",
+               "FIXITLAB_ALLOW_INSECURE_TEST_URLS"):
+        os.environ.pop(_k, None)
 for _k, _v in _defaults.items():
     os.environ.setdefault(_k, _v)
 
@@ -98,7 +108,9 @@ from .settings import *  # noqa: E402,F401,F403
 from .settings import INSTALLED_APPS, MIDDLEWARE, REST_FRAMEWORK  # noqa: E402
 
 DESKTOP_MODE = True
-FIXITLAB_APP_VERSION = os.environ.get("FIXITLAB_APP_VERSION", "0.1.3")
+# Fixed, never from the environment: a rebound DNS name must not be accepted.
+ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+FIXITLAB_APP_VERSION = os.environ.get("FIXITLAB_APP_VERSION", "0.1.4")
 
 # Desktop-only app (local session, system probe, wizard settings, scheduler) and
 # its URLconf (= the full server routes + /api/desktop/).
@@ -115,6 +127,8 @@ DATABASES = {
         "NAME": str(DATA_DIR / "fixitlab.sqlite3"),
         "OPTIONS": {
             "timeout": 30,
+            # Take the write lock up front, so a busy database waits instead of failing.
+            "transaction_mode": "IMMEDIATE",
             "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;",
         },
         "CONN_MAX_AGE": 0,
@@ -124,7 +138,14 @@ DATABASES = {
 # --------------------------------------------------
 # Cache + channels: in-process (single-process desktop server)
 # --------------------------------------------------
-CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+# Simulator consoles keep their state in the cache; on disk so it survives a restart.
+CACHES = {"default": {
+    "BACKEND": "desktop.file_cache.LockedFileCache",
+    "LOCATION": str(DATA_DIR / "cache" / "django"),
+    "VERSION": 1,
+    "KEY_PREFIX": FIXITLAB_APP_VERSION,  # never unpickle another version's objects
+    "OPTIONS": {"MAX_ENTRIES": 5000},
+}}
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 
 # --------------------------------------------------
@@ -167,8 +188,16 @@ CSRF_COOKIE_SECURE = False
 USE_X_FORWARDED_HOST = False
 ADMIN_REQUIRE_MFA = False  # single local user, no remote admin surface
 
+# Links the backend writes (Jira tickets) must open in this app, not a server.
+SITE_URL = f"http://127.0.0.1:{_PORT}"
+
 # Single local user: IP allow-listing / audit middleware add nothing on loopback.
 MIDDLEWARE = [m for m in MIDDLEWARE if "AdminIPRestrictionMiddleware" not in m]
+# First in line: refuse other websites and other programs before anything else runs.
+MIDDLEWARE = ["desktop.guard.LocalGuardMiddleware", *MIDDLEWARE]
+# Set only by a developer running the Vite dev server against a source checkout.
+DESKTOP_DEV_ORIGINS = () if getattr(sys, "frozen", False) else tuple(
+    o for o in [os.environ.get("FIXITLAB_DEV_ORIGIN", "")] if o)
 
 # Looser throttles: one user on their own machine must never be rate-limited by
 # the local server (labs poll aggressively). Scopes stay registered so
@@ -209,3 +238,8 @@ LOGGING = {
 LAB_RUNTIME = os.environ.get("FIXITLAB_LAB_RUNTIME", "auto")  # auto | docker | simulation
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "")  # empty = chosen by the setup wizard
+
+# Learners run their own code on their own computer: there is no Docker sandbox
+# to demand, and demanding one made every coding lab impossible to pass. Code
+# still runs in a separate process with a scrubbed environment and time limits.
+SANDBOX_DOCKER = False

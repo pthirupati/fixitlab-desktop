@@ -1048,6 +1048,8 @@ def _merge_lab_hosts(state: dict, session_id: str) -> None:
             if instance in existing:
                 return
             targets.append({
+                "job": job,
+                "instance": instance,
                 "labels": {"job": job, "instance": instance, "host": name},
                 "health": health,
                 "lastScrape": _now_iso(),

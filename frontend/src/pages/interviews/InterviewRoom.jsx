@@ -28,6 +28,8 @@ import HeardPanel from '../../components/interviews/room/HeardPanel'
 import VoiceProblemBanner from '../../components/interviews/room/VoiceProblemBanner'
 import RoomSettingsPanel from '../../components/interviews/room/RoomSettingsPanel'
 import MicLevelMeter from '../../components/interviews/room/MicLevelMeter'
+import MicTest from '../../components/interviews/room/MicTest'
+import { IS_DESKTOP } from '../../desktop/env'
 import { CandidateCaption, InterimLine } from '../../components/interviews/room/LiveCaptions'
 import { createStore } from '../../hooks/interview/interimStore'
 import { createBargeInDetector, decideAfterBargeIn } from '../../hooks/interview/bargeIn'
@@ -294,12 +296,25 @@ export default function InterviewRoom() {
   // headless Chrome therefore keep voice instead of being forced into Type mode.
   const serverStt = !!voiceConfig?.uses_server_stt
   const serverTts = !!voiceConfig?.uses_server_tts
+  // The on-device engine understands English only.
+  const sttLanguageOk = !voiceConfig?.stt_languages || voiceConfig.stt_languages.includes(interviewLanguage)
+  // Some computers have the speech API but not a single installed voice (often Linux):
+  // nothing can be read aloud there, so show the question and open the mic.
+  const [voicesMissing, setVoicesMissing] = useState(false)
+  const noTtsRef = useRef(false)
+  useEffect(() => {
+    if (browserVoices.length || !window.speechSynthesis) { setVoicesMissing(false); return undefined }
+    const t = setTimeout(() => setVoicesMissing(!window.speechSynthesis.getVoices().length), 4000)
+    return () => clearTimeout(t)
+  }, [browserVoices.length])
   const typedByCapsRef = useRef(false)
   useEffect(() => {
     const caps = detectSpeechCapabilities()
-    const sttOk = caps.stt || serverStt
+    const sttOk = (caps.stt || serverStt) && sttLanguageOk
+    const ttsOk = serverTts || (caps.tts && !voicesMissing)
+    noTtsRef.current = !ttsOk
     setSpeechSupported(sttOk)
-    setTtsSupported(caps.tts || serverTts)
+    setTtsSupported(ttsOk)
     if (!sttOk) {
       typedByCapsRef.current = true
       setTypingAnswer(true)
@@ -308,7 +323,7 @@ export default function InterviewRoom() {
       typedByCapsRef.current = false
       setTypingAnswer(false)
     }
-  }, [serverStt, serverTts])
+  }, [serverStt, serverTts, sttLanguageOk, voicesMissing])
 
   useEffect(() => {
     if (!isMediaDevicesSupported()) return
@@ -1304,6 +1319,8 @@ export default function InterviewRoom() {
     const result = await listenLive(streamRef.current, {
       locale: interviewLocale(round?.language || interviewLanguage),
       minSpeechMs: 600,
+      // Recorded answers get three minutes (the upload limit allows five).
+      ...(voiceConfig?.uses_server_stt ? { maxDuration: 180000 } : {}),
       autoSubmit: turnModeRef.current !== 'push_to_talk',
       getMode: () => (relaxedRef.current ? 'relaxed' : 'normal'),
       isHeld: () => heldRef.current,
@@ -1364,6 +1381,8 @@ export default function InterviewRoom() {
       const asQuestion = openedAsQuestion || looksLikeQuestion(text)
       await submitAnswer(text, { asQuestion, bargeIn: wasBarge })
     } else if (result?.reason === 'silence' || result?.reason === 'manual') {
+      // The mic reopens by itself; say why, so the candidate repeats the answer.
+      if (result.had_speech) toast('I did not catch that. Please say it again.', { icon: '🎤' })
       setAnswer('')
     } else {
       // Recognizer ended with nothing captured (e.g. the candidate clicked Done
@@ -1506,7 +1525,7 @@ export default function InterviewRoom() {
     setAiCaption(text)
     // Interviewer muted — skip TTS entirely, but keep the loop human: show the
     // caption, give the candidate a beat to read it, then open the mic.
-    if (interviewerMutedRef.current) {
+    if (interviewerMutedRef.current || noTtsRef.current) {
       await new Promise(r => setTimeout(r, Math.min(4000, 900 + text.length * 28)))
       if (autoListen && !observerMode && !isListeningRef.current && !bargedInRef.current) {
         openTurn()
@@ -1991,7 +2010,7 @@ export default function InterviewRoom() {
 
   const phase = derivePhase({
     processing, thinking: isThinking, speaking: isSpeaking, listening: isListening,
-    candidateSpeaking, held,
+    transcribing: isTranscribing, candidateSpeaking, held,
   })
   const planSecondsLeft = timeBudgetRemainingSeconds(turnMeta.timeBudget)
 
@@ -2295,17 +2314,22 @@ export default function InterviewRoom() {
         )}
         {!speechSupported && (
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100" role="status">
-            <strong>Voice input unavailable</strong> — Firefox, Safari, and some mobile browsers do not support
-            live speech recognition. Type mode is enabled automatically; you can still read the interviewer captions.
+            <strong>Voice input unavailable</strong>{' '}
+            {!sttLanguageOk
+              ? '— voice answers on this computer are English only. Choose English, or type your answers.'
+              : IS_DESKTOP
+                ? '— the speech recognition engine is missing or has not loaded. Type mode is on; reinstalling the app restores voice.'
+                : '— Firefox, Safari, and some mobile browsers do not support live speech recognition. Type mode is enabled automatically; you can still read the interviewer captions.'}
           </div>
         )}
         {speechSupported && !ttsSupported && (
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100" role="status">
-            <strong>Interviewer audio unavailable</strong> — your browser cannot play synthesized speech.
+            <strong>Interviewer audio unavailable</strong> — {IS_DESKTOP ? 'no speech voices are installed on this computer.' : 'your browser cannot play synthesized speech.'}
             Questions appear as on-screen captions; answer with the mic or Type mode.
           </div>
         )}
         <ul className="text-xs text-surface-400 space-y-2 list-disc pl-4">
+          <li>This is a spoken interview: listen to the question, then answer out loud. A short pause ends your answer. Typing is there as a fallback.</li>
           <li>Quiet room, headphones recommended</li>
           <li>Microphone and camera must stay on</li>
           <li>5-minute grace if either is disabled — then session ends</li>
@@ -2316,7 +2340,7 @@ export default function InterviewRoom() {
           {round.is_sample && (
             <li>This is a short preview round</li>
           )}
-          <li>Transcripts are stored for feedback; video is not recorded on our servers</li>
+          <li>Transcripts are stored for feedback; video is not recorded</li>
           <li>We may ask for fullscreen; tab switches and paste-into-answer are noted on your report (not blocked)</li>
         </ul>
         <label className="flex items-start gap-2 text-xs text-surface-400 cursor-pointer">
@@ -2367,6 +2391,7 @@ export default function InterviewRoom() {
               Microphone level — speak to test
             </p>
             <MicLevelMeter stream={mediaStream} active={micOn} />
+            {serverStt && sttLanguageOk && <MicTest stream={mediaStream} format={voiceConfig?.stt_audio_format} />}
           </div>
         )}
         {(audioDevices.length > 1 || videoDevices.length > 1) && (
@@ -2413,7 +2438,7 @@ export default function InterviewRoom() {
             <p>{mediaError}</p>
             {(mediaError.includes('blocked') || mediaError.includes('Allow')) && (
               <p className="text-amber-300/80">
-                Chrome/Edge: click the <strong>lock icon</strong> in the address bar → Site settings → Camera/Microphone → Allow → reload.
+                Open your computer&apos;s <strong>privacy settings</strong> → Camera and Microphone → allow FixItLab, then restart the app.
                 Safari: Settings → Safari → Camera &amp; Microphone → Allow.
               </p>
             )}
@@ -2788,6 +2813,7 @@ export default function InterviewRoom() {
             onRepeat={() => askQuestion('Could you repeat the question, please?')}
             onRephrase={() => askQuestion('Could you ask that another way? I am not sure how to approach it.')}
             onMoveOn={nextQuestion}
+            onDone={stopListening}
           />
 
           {practicalMode && activePracticalConfig?.kind === 'command' && (
@@ -2864,7 +2890,7 @@ export default function InterviewRoom() {
             </button>
             <button
               type="button"
-              onClick={voiceAnswer}
+              onClick={() => { setTypingAnswer(false); voiceAnswer() }}
               className={`px-3 py-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors shrink-0 ${
                 isListening
                   ? 'bg-emerald-500/30 text-emerald-200 ring-1 ring-emerald-400 animate-pulse'

@@ -1,6 +1,6 @@
 # FixItLab Desktop
 
-Hands-on DevOps, Linux and cloud troubleshooting labs, 8,000+ scenarios, tutorials and
+Hands-on DevOps, Linux and cloud troubleshooting labs, 2,200+ graded scenarios, tutorials and
 AI mock interviews that run **entirely on the user's computer**. Free, no account, offline-first.
 
 This is the desktop edition of the FixItLab platform. The server code is the same; a settings
@@ -20,7 +20,9 @@ desktop-app/   Electron shell (security-hardened) that starts the engine and sho
 backend/       Django engine (+ backend/desktop/: setup, updates, Ollama, seeding, SPA serving)
 frontend/      React UI; `npm run build:desktop` builds the desktop variant (src/desktop/ has the new screens)
 scenarios/     Scenario content, bundled into the app and updatable through packs
-site/          Landing page and update manifest, deployed to Vercel
+site/          Website and update manifest, deployed to Vercel (built output is committed)
+site-src/      React source of the home, about, FAQ and contact pages: `node site-src/build.mjs` (needs frontend/node_modules);
+               other pages: `python3 tools/build_site_pages.py`
 tools/         build_catalog_db.py and release/ (make_pack; keygen and sign_manifest are optional)
 packaging/     PyInstaller spec for the engine
 ```
@@ -37,14 +39,16 @@ make test
 ## Build installers
 
 Releases are built by CI (`.github/workflows/release.yml`): push a tag like `v0.1.0` and macOS arm64,
-macOS x64 and Windows x64 installers are attached to a GitHub Release (with SHA256SUMS).
+macOS x64, Windows x64 and Linux x64 installers are attached to a GitHub Release (with SHA256SUMS).
 Locally: `make app-mac` on a Mac, `make app-win` on Windows.
 
 Installers are **unsigned** (no paid certificates). First launch needs one confirmation:
+Requirements: macOS 13 or newer (0.1.3 and earlier ran on macOS 11), Windows 10/11 64-bit, or 64-bit Linux. 4 GB RAM, 8 GB recommended.
+
 macOS: right-click the app, Open (or System Settings, Privacy & Security, Open Anyway).
 Windows: SmartScreen, More info, Run anyway.
 If macOS says FixItLab "is damaged", run `xattr -cr /Applications/FixItLab.app` once and open it again (the app is ad-hoc signed; this only clears the download quarantine flag). Because an unsigned Mac app cannot replace itself,
-the in-app "Update app" button opens the download page; **scenario packs update in place**.
+the in-app "Update app" button downloads and opens the new installer; **scenario packs update in place**.
 
 ## Website and downloads (Vercel)
 

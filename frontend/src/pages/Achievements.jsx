@@ -10,6 +10,7 @@ import toast from 'react-hot-toast'
 import { interviewsApi } from '../api/interviews'
 import { ACHIEVEMENT_META } from '../utils/constants'
 import { PageHeader, FixitPanel } from '../components/design'
+import { IS_DESKTOP } from '../desktop/env'
 
 const techIcons = { Linux: Server, Docker: Monitor, Networking: Globe, 'Web Servers': Globe, Databases: Database, AWS: Cpu, Kubernetes: Cpu, Security: Shield }
 
@@ -63,7 +64,7 @@ export default function Achievements() {
       a.download = `FixitLab_Certificate_${techName}_${certData.username}.html`
       a.click()
       URL.revokeObjectURL(url)
-      toast.success(`${techName} certificate downloaded! A copy has also been sent to your email.`)
+      toast.success(`${techName} certificate downloaded!${IS_DESKTOP ? ' It is saved on this computer.' : ' A copy has also been sent to your email.'}`)
     } catch (err) {
       const msg = err?.response?.data?.error || 'Failed to generate certificate'
       if (msg.includes('Complete all scenarios')) {
@@ -118,7 +119,8 @@ export default function Achievements() {
           <FileText size={18} className="text-accent-cyan" /> Technology Certificates
         </h2>
         <p className="text-sm text-surface-400 mb-4">
-          Complete 100% of scenarios in a technology to earn your certificate. Certificates are sent to your email and can be verified online.
+          Complete 100% of scenarios in a technology to earn your certificate.{' '}
+          {IS_DESKTOP ? 'Certificates are saved on this computer.' : 'Certificates are sent to your email and can be verified online.'}
         </p>
 
         {eligibleTechs.length === 0 ? (
@@ -229,7 +231,7 @@ export default function Achievements() {
                   {cert.rounds_cleared} rounds · Score {Math.round(cert.overall_score)} · {new Date(cert.issued_at).toLocaleDateString()}
                 </p>
                 <div className="flex gap-2 mt-3">
-                  {cert.linkedin_share_text && (
+                  {!IS_DESKTOP && cert.linkedin_share_text && (
                     <a
                       href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(`${window.location.origin}${cert.verify_url}`)}`}
                       target="_blank"

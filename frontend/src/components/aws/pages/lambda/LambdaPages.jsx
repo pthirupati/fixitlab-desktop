@@ -14,6 +14,9 @@ const RESOURCE = 'functions'
 const RUNTIMES = ['Python 3.12', 'Python 3.11', 'Node.js 20.x', 'Node.js 18.x', 'Java 21', 'Go 1.x', 'Ruby 3.3', '.NET 8']
 const ARCHS = ['x86_64', 'arm64']
 
+// The simulation does not measure memory: show a dash rather than '0 MB' or '- MB'.
+const memoryText = (v) => (Number(v) > 0 ? `${v} MB` : '—')
+
 // Seed a runtime-appropriate handler stub for the Code editor.
 function seedCode(runtime) {
   const r = String(runtime || '')
@@ -287,7 +290,7 @@ export function LambdaDetail() {
                     <div className="aws-kv"><span className="k">Status code</span><span className="v"><Badge state={result.statusCode === 200 ? 'available' : 'failed'}>{result.statusCode}</Badge></span></div>
                     <div className="aws-kv"><span className="k">Duration</span><span className="v">{result.durationMs} ms</span></div>
                     <div className="aws-kv"><span className="k">Billed duration</span><span className="v">{result.billedMs} ms</span></div>
-                    <div className="aws-kv"><span className="k">Memory used</span><span className="v">{result.memoryUsed} MB</span></div>
+                    <div className="aws-kv"><span className="k">Memory used</span><span className="v">{memoryText(result.memoryUsed)}</span></div>
                   </div>
                   <pre className="aws-mono" data-testid="aws-lambda-result" style={{ background: 'var(--aws-page-bg)', padding: 12, borderRadius: 4, overflowX: 'auto', marginTop: 10, whiteSpace: 'pre-wrap' }}>{JSON.stringify(result.body, null, 2)}</pre>
                 </div>
@@ -300,7 +303,7 @@ export function LambdaDetail() {
                     { key: 'statusCode', label: 'Status', render: (r) => <Badge state={r.statusCode === 200 ? 'available' : 'failed'}>{r.statusCode}</Badge> },
                     { key: 'durationMs', label: 'Duration', render: (r) => `${r.durationMs} ms` },
                     { key: 'billedMs', label: 'Billed', render: (r) => `${r.billedMs} ms` },
-                    { key: 'memoryUsed', label: 'Memory', render: (r) => `${r.memoryUsed} MB` },
+                    { key: 'memoryUsed', label: 'Memory', render: (r) => memoryText(r.memoryUsed) },
                   ]}
                   rows={fn.invocationHistory || []}
                   getRowKey={(r) => r.at}

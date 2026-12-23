@@ -305,6 +305,10 @@ class Command(BaseCommand):
                         # shipped is_active: false so it cannot be started or award
                         # XP until it has real content (audit §G1).
                         "is_active": data.get("is_active", True),
+                        # A retired lab (its grader tests the wrong thing) ships as an unscored practice lab.
+                        # `practice: false` in the YAML hides one completely.
+                        "is_practice": not data.get("is_active", True)
+                        and bool(data.get("practice", data.get("retired_reason"))),
                         "is_free": data.get("is_free", False),
                         "infrastructure_type": infra,
                         "docker_privileged": data.get("docker_privileged", False),

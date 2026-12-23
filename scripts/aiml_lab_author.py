@@ -11,7 +11,7 @@ Idempotent: re-running rewrites the same files.
 from __future__ import annotations
 
 import argparse
-import re
+import ast
 import stat
 import sys
 from pathlib import Path
@@ -61,6 +61,14 @@ def description(spec: dict) -> str:
 def hints(spec: dict) -> list[dict]:
     labels = ("ORIENT", "APPROACH", "WHICH TOOL", "NARROW DOWN", "NEAR-SOLUTION")
     return [{"order": i + 1, "cost": cost, "content": f"{labels[i]} — {text}"} for i, (cost, text) in enumerate(spec["hints"])]
+
+
+def solution_summary(spec: dict) -> str:
+    """What the fix is, naming the learner functions it lives in (the quality gate wants a lab-specific solution)."""
+    tree = ast.parse(A.compose_file(spec, "ref").split(A.WORLD_MARK)[0])
+    nodes = [n for top in tree.body for n in (top.body if isinstance(top, ast.ClassDef) else [top])]
+    names = [n.name for n in nodes if isinstance(n, ast.FunctionDef) and not n.name.startswith("__")]
+    return f"{spec['explanation']} Fix is in: {', '.join(dict.fromkeys(names))}."
 
 
 def scenario(spec: dict) -> dict:
@@ -122,7 +130,7 @@ def scenario(spec: dict) -> dict:
         }],
         "solution_explanation": spec["explanation"] + "\n\nOne correct solution (others pass too; the grader tests behaviour):\n\n"
                                 + A.compose_file(spec, "ref").split(A.WORLD_MARK)[0].rstrip() + "\n",
-        "solution": {"summary": "Fix the code or prompt so every visible and hidden test passes.",
+        "solution": {"summary": solution_summary(spec),
                      "files_changed": ["solution.py"], "commands_run": [], "reference_docs": TUTORIAL[tech]},
     }
 

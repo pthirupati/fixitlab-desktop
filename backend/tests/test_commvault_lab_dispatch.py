@@ -14,6 +14,7 @@ from apps.labs.provisioner.simulation_provisioner import SimulationProvisioner
 from apps.vmware_sim import commvault_engine as cv
 from tests import AuthMixin, ScenarioMixin
 from tests.test_commvault_labs import FIXES, _Lab
+from tests.test_commvault_ops_labs import FIXES as OPS_FIXES
 from tests.test_commvault_vmware_fabric import VMWARE_FIXES
 
 STUB_CHECK = "#!/usr/bin/env bash\nexit 0\n"
@@ -97,9 +98,9 @@ class CommvaultSeedTests(TestCase):
 
         active = set(Scenario.objects.filter(technology__slug="commvault", is_active=True)
                      .values_list("slug", flat=True))
-        self.assertEqual(active, set(FIXES) | set(VMWARE_FIXES) | {"cv-vm-backup-missing-client"})
+        self.assertEqual(active, set(FIXES) | set(VMWARE_FIXES) | set(OPS_FIXES) | {"cv-vm-backup-missing-client"})
         retired = Scenario.objects.filter(technology__slug="commvault", is_active=False)
         self.assertEqual(retired.count(), 149)
         self.assertTrue(all(s.slug.startswith("academy-commvault-") for s in retired))
         # Progress rows reference scenarios by FK; retiring must not delete any.
-        self.assertEqual(Scenario.objects.filter(technology__slug="commvault").count(), 160)
+        self.assertEqual(Scenario.objects.filter(technology__slug="commvault").count(), 178)

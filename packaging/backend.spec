@@ -5,7 +5,9 @@
 #   frontend/dist-desktop/        npm run build:desktop
 #   build/catalog/                tools/build_catalog_db.py   (catalog.sqlite3.gz + catalog.version)
 import os
-from PyInstaller.utils.hooks import collect_all, collect_submodules, collect_data_files
+import pathlib
+import sys
+from PyInstaller.utils.hooks import collect_all, collect_submodules, collect_data_files, copy_metadata
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 BACKEND = os.path.join(ROOT, "backend")
@@ -61,8 +63,30 @@ datas += [
     (os.path.join(CATALOG, "catalog.version"), "."),
 ]
 
+# On-device speech recognition for mock interviews: engine, voice-activity model and the
+# Whisper model (fetched and checksum-verified here, never committed).
+sys.path.insert(0, SPECPATH)
+from fetch_stt_model import fetch as fetch_stt_model  # noqa: E402
+
+STT_MODEL = os.path.join(ROOT, "build", "stt-model")
+fetch_stt_model(pathlib.Path(STT_MODEL))
+datas += [(STT_MODEL, "stt-model")]
+for pkg in ("faster_whisper", "ctranslate2", "onnxruntime", "tokenizers"):
+    d, b, h = collect_all(pkg, filter_submodules=lambda name: not name.startswith(
+        ("ctranslate2.converters", "onnxruntime.transformers", "onnxruntime.quantization", "onnxruntime.tools")))
+    datas += d; binaries += b; hiddenimports += h
+# The distribution metadata huggingface_hub and friends read at import time.
+for dist in ("huggingface_hub", "tokenizers", "tqdm"):
+    datas += copy_metadata(dist)
+
 # Not needed at runtime on a laptop (optional, guarded imports) -> keeps the install small.
-excludes = ["spacy", "thinc", "sklearn", "scipy", "numpy", "pandas", "matplotlib", "googleapiclient",
+# Learners' programs may import any standard-library module.
+hiddenimports += [m for m in sys.stdlib_module_names
+                  if not m.startswith("_") and m not in ("antigravity", "this", "idlelib", "test", "tkinter", "turtle", "turtledemo")]
+# "av" (PyAV) stays out on purpose: its wheels carry GPL codecs (x264, x265) and the app
+# receives plain WAV (see apps/interviews/services/local_whisper.py).
+excludes = ["spacy", "thinc", "sklearn", "scipy", "pandas", "matplotlib", "googleapiclient",
+            "av", "hf_xet", "sympy", "torch", "transformers",
             "google", "psycopg2", "uvloop", "gunicorn", "tkinter", "IPython", "pytest", "setuptools._vendor"]
 
 a = Analysis([os.path.join(BACKEND, "desktop_entry.py")], pathex=[BACKEND], binaries=binaries, datas=datas,

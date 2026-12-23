@@ -41,12 +41,12 @@ export function getMediaErrorMessage(err) {
   const name = err?.name || ''
   if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
     return (
-      'Camera or microphone access is blocked. Open your browser site settings ' +
-      '(click the lock icon next to the address bar), set Camera and Microphone to "Allow", then click Enable again.'
+      'Camera or microphone access is blocked. Open your computer\'s privacy settings, ' +
+      'allow Camera and Microphone for FixItLab, then click Enable again.'
     )
   }
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-    return 'No camera or microphone was found. Connect a device or use a different browser.'
+    return 'No camera or microphone was found. Connect a device and try again.'
   }
   if (name === 'NotReadableError' || name === 'TrackStartError') {
     return 'Camera or mic is busy (another app may be using it). Close Zoom, Teams, or Meet and try again.'

@@ -25,12 +25,25 @@ export default function InterviewReport() {
   const [transcript, setTranscript] = useState(null)
   const report = location.state?.report || round?.report
 
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+
   useEffect(() => {
-    interviewsApi.getRound(roundId).then(setRound).catch(() => {})
+    setFailed(false)
+    interviewsApi.getRound(roundId).then(setRound).catch(() => setFailed(true))
     interviewsApi.getRoundTranscript(roundId).then(setTranscript).catch(() => {})
-  }, [roundId])
+  }, [roundId, attempt])
 
   const r = report || round?.report
+  if (!r && failed) {
+    return (
+      <div className="p-8 space-y-3">
+        <p className="text-surface-400">This report could not be loaded.</p>
+        <button type="button" className="text-accent-cyan underline mr-4" onClick={() => setAttempt((n) => n + 1)}>Retry</button>
+        <a href="/interviews" className="text-accent-cyan underline">Back to interviews</a>
+      </div>
+    )
+  }
   if (!r && !round) return <p className="text-surface-500 p-8">Loading report…</p>
   if (!r) return <p className="text-surface-500 p-8">No report yet.</p>
 

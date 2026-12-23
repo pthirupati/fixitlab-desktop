@@ -6,6 +6,7 @@ database; there is no connection to Atlassian.
 from __future__ import annotations
 
 import logging
+import threading
 import uuid
 from contextlib import contextmanager
 from typing import Optional
@@ -149,6 +150,17 @@ def reset_ticket_to_open(ticket: UserScenarioJiraTicket) -> None:
     ticket.save(update_fields=["jira_status", "last_session", "updated_at"])
 
 
+def _run_reset_later(session_id: str) -> None:
+    from django.db import close_old_connections
+
+    from celery_app.tasks import reset_jira_ticket_after_lab_close
+
+    try:
+        reset_jira_ticket_after_lab_close.apply(args=[session_id])
+    finally:
+        close_old_connections()
+
+
 def schedule_jira_reset_after_lab_close(session) -> None:
     """Schedule comment/history clear + open status 2 minutes after lab close."""
     if not session or not session.jira_issue_key:
@@ -156,6 +168,11 @@ def schedule_jira_reset_after_lab_close(session) -> None:
     try:
         from celery_app.tasks import reset_jira_ticket_after_lab_close
 
+        if getattr(settings, "DESKTOP_MODE", False):
+            timer = threading.Timer(120, _run_reset_later, args=[str(session.id)])
+            timer.daemon = True
+            timer.start()
+            return
         reset_jira_ticket_after_lab_close.apply_async(
             args=[str(session.id)],
             countdown=120,
@@ -425,6 +442,22 @@ def transition_ticket(ticket, user, new_status: str, session=None) -> UserScenar
     if is_jira_closed(new_status):
         from .completion import finalize_lab_completion_if_ready
         target_session = session or ticket.last_session
+        if target_session is None:
+            # The link is cleared when a ticket is reset (v0.1.3 did so as soon
+            # as the lab ended), but a solve still waiting for this close counts.
+            from apps.labs.models import LabSession
+
+            target_session = (
+                LabSession.objects.filter(
+                    user_id=ticket.user_id,
+                    scenario_id=ticket.scenario_id,
+                    jira_issue_key=ticket.issue_key,
+                    validation_passed=True,
+                    completion_finalized=False,
+                )
+                .order_by("-started_at")
+                .first()
+            )
         if target_session:
             finalize_lab_completion_if_ready(target_session)
 

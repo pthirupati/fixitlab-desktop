@@ -803,6 +803,22 @@ def _ensure_assessment_section(sections: list) -> list:
     ]
 
 
+def _repoint_retired_lab_links() -> int:
+    """Point tutorials at a lab that can be started, or at none."""
+    from apps.question_bank.models import Scenario
+    from apps.question_bank.retired_scenario_map import replacement_for
+
+    startable = set(Scenario.objects.filter(is_active=True).values_list("slug", flat=True))
+    changed = 0
+    for slug in set(Tutorial.objects.exclude(scenario_slug="").values_list("scenario_slug", flat=True)):
+        if slug in startable:
+            continue
+        new = replacement_for(slug) or ""
+        changed += Tutorial.objects.filter(scenario_slug=slug).update(
+            scenario_slug=new if new in startable else "")
+    return changed
+
+
 class Command(BaseCommand):
     help = "Seed the public Tutorials section with original written content (idempotent)."
 
@@ -813,7 +829,6 @@ class Command(BaseCommand):
             help="Delete all existing tutorials before seeding.",
         )
 
-    @transaction.atomic
     def handle(self, *args, **options):
         if options["flush"]:
             deleted, _ = Tutorial.objects.all().delete()
@@ -890,47 +905,49 @@ class Command(BaseCommand):
             Tutorial.objects.filter(slug__in=SHALLOW_E3_SLUGS).delete()
             self.stdout.write(self.style.WARNING(f"  - removed {stale} superseded shallow tutorials"))
         for spec in specs:
-            sections = _ensure_assessment_section(spec.pop("sections", []))
-            if not spec.get("scenario_slug"):
-                spec["scenario_slug"] = default_linked_lab_slug(spec.get("topic", ""))
-            elif spec["scenario_slug"]:
-                # An explicitly authored link that was later retired is repointed
-                # (or cleared) so completion never waits on an unstartable lab.
-                from apps.question_bank.retired_scenario_map import replacement_for
+            # One short transaction each: the app stays usable while content updates.
+            with transaction.atomic():
+                sections = _ensure_assessment_section(spec.pop("sections", []))
+                if not spec.get("scenario_slug"):
+                    spec["scenario_slug"] = default_linked_lab_slug(spec.get("topic", ""))
+                elif spec["scenario_slug"]:
+                    # An explicitly authored link that was later retired is repointed
+                    # (or cleared) so completion never waits on an unstartable lab.
+                    from apps.question_bank.retired_scenario_map import replacement_for
 
-                spec["scenario_slug"] = replacement_for(spec["scenario_slug"]) or ""
-            obj, was_created = Tutorial.objects.update_or_create(
-                slug=spec["slug"],
-                defaults=spec,
-            )
-            # Replace sections wholesale so editing content here re-syncs cleanly.
-            obj.sections.all().delete()
-            TutorialSection.objects.bulk_create(
-                [
-                    TutorialSection(
-                        tutorial=obj,
-                        order=i,
-                        heading=heading,
-                        body=enrich_body(
-                            spec.get("topic", ""),
-                            spec.get("title", ""),
-                            body,
+                    spec["scenario_slug"] = replacement_for(spec["scenario_slug"]) or ""
+                obj, was_created = Tutorial.objects.update_or_create(
+                    slug=spec["slug"],
+                    defaults=spec,
+                )
+                # Replace sections wholesale so editing content here re-syncs cleanly.
+                obj.sections.all().delete()
+                TutorialSection.objects.bulk_create(
+                    [
+                        TutorialSection(
+                            tutorial=obj,
+                            order=i,
                             heading=heading,
-                            is_first=(i == 0),
-                        ),
-                        code=code,
-                        code_language=code_language or "bash",
-                        code_caption=code_caption,
-                    )
-                    for i, (heading, body, code, code_language, code_caption) in enumerate(sections)
-                ]
-            )
-            # Restore sections key for idempotent re-runs within one process.
-            spec["sections"] = sections
-            if was_created:
-                created += 1
-            else:
-                updated += 1
+                            body=enrich_body(
+                                spec.get("topic", ""),
+                                spec.get("title", ""),
+                                body,
+                                heading=heading,
+                                is_first=(i == 0),
+                            ),
+                            code=code,
+                            code_language=code_language or "bash",
+                            code_caption=code_caption,
+                        )
+                        for i, (heading, body, code, code_language, code_caption) in enumerate(sections)
+                    ]
+                )
+                # Restore sections key for idempotent re-runs within one process.
+                spec["sections"] = sections
+                if was_created:
+                    created += 1
+                else:
+                    updated += 1
 
         total_sections = TutorialSection.objects.count()
         self.stdout.write(
@@ -945,3 +962,7 @@ class Command(BaseCommand):
             sync_catalog(stdout=self.stdout, style=self.style)
         except Exception as exc:
             self.stderr.write(f"  ! technology catalog sync failed: {exc}")
+        # The catalog sync re-links tutorials by module number and can pick retired labs.
+        repointed = _repoint_retired_lab_links()
+        if repointed:
+            self.stdout.write(f"  + repointed {repointed} link(s) from retired labs")

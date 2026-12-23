@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { desktopApi, errMsg, openExternal } from './api'
 import { ChoiceCard, Pill, Spinner, Stat } from './ui'
 import OllamaPanel from './OllamaPanel'
@@ -47,15 +47,25 @@ export default function SetupWizard({ onDone }) {
     }
   }
 
+  // Each step replaces the content, so move focus to its heading for keyboard and screen reader users.
+  const panel = useRef(null)
+  const shownStep = useRef(0)
+  useEffect(() => {
+    if (shownStep.current === step) return
+    shownStep.current = step
+    const heading = panel.current?.querySelector('h1, h2')
+    if (heading) { heading.tabIndex = -1; heading.focus() }
+  }, [step])
+
   const next = () => setStep((s) => Math.min(STEPS.length - 1, s + 1))
   const back = () => setStep((s) => Math.max(0, s - 1))
   const rec = probe?.recommended
   const dockerUp = !!probe?.docker?.running
 
   return (
-    <div className="min-h-screen bg-[#080a16] text-white flex items-center justify-center p-4">
-      <div className="w-full max-w-2xl">
-        <div className="flex justify-center mb-6"><FixitLogo size="lg" /></div>
+    <div className="min-h-screen bg-surface-950 text-white flex items-center justify-center p-4">
+      <main className="w-full max-w-2xl" aria-label="First-time setup">
+        <div className="flex justify-center mb-6"><FixitLogo size="lg" to={null} /></div>
         <ol className="flex items-center justify-center gap-2 mb-5" aria-label="Setup progress">
           {STEPS.map((s, i) => (
             <li key={s} aria-current={i === step ? 'step' : undefined}
@@ -63,7 +73,7 @@ export default function SetupWizard({ onDone }) {
           ))}
         </ol>
 
-        <div className="glass-card rounded-2xl p-6 sm:p-8">
+        <div ref={panel} className="glass-card rounded-2xl p-6 sm:p-8">
           {step === 0 && (
             <section>
               <h1 className="text-2xl font-bold m-0">Welcome to FixItLab</h1>
@@ -172,7 +182,7 @@ export default function SetupWizard({ onDone }) {
               : <button className="btn-primary text-sm" onClick={finish} disabled={saving}>{saving ? 'Saving…' : 'Start learning'}</button>}
           </div>
         </div>
-      </div>
+      </main>
     </div>
   )
 }

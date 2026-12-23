@@ -44,7 +44,8 @@ MIN_PROJECTS_PER_TECH = 5
 # subject like AWS, React, or MySQL. They are intentionally excluded from the
 # guided-Projects zero-to-hero guarantee until/unless that content type is
 # authored for them.
-NON_SUBJECT_SLUGS = {"shared", "commvault", "netapp", "dellemc", "datacenter", "soc", "azure", "gcp", "openstack"}
+# rhel-linux is listed in the desktop edition so its labs are browsable; its projects live under linux.
+NON_SUBJECT_SLUGS = {"rhel-linux", "shared", "commvault", "netapp", "dellemc", "datacenter", "soc", "azure", "gcp", "openstack"}
 
 # Cross-technology capstones that must exist (slug -> primary technology slug).
 EXPECTED_CAPSTONES = {

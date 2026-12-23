@@ -7,13 +7,13 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import config_store, jobs, ollama, updater
+from . import backup, config_store, diagnostics, jobs, ollama, updater
 from .local_user import ensure_local_user
 from .runtime import resolve_lab_runtime
 from .system_probe import probe
 
 _LOOPBACK = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
-APP_VERSION = getattr(settings, "FIXITLAB_APP_VERSION", "0.1.3")
+APP_VERSION = getattr(settings, "FIXITLAB_APP_VERSION", "0.1.4")
 
 
 def _is_loopback(request) -> bool:
@@ -191,6 +191,28 @@ class CatalogRefreshView(_LoopbackOnly):
         from . import seed
 
         return _job_response(jobs.start("catalog-refresh", seed.refresh_catalog))
+
+
+class DiagnosticsView(_LoopbackOnly):
+    """GET: versions and recent redacted log errors for a support email."""
+
+    def get(self, request):
+        return Response(diagnostics.collect(APP_VERSION))
+
+
+class BackupView(_LoopbackOnly):
+    """GET: the learner's progress as a file. POST that file's JSON to merge it back."""
+
+    def get(self, request):
+        return Response(backup.export_backup(ensure_local_user(), APP_VERSION))
+
+    def post(self, request):
+        try:
+            if int(request.META.get("CONTENT_LENGTH") or 0) > backup.MAX_BYTES:
+                raise backup.BackupError("The backup file is too large.")
+            return Response(backup.restore_backup(ensure_local_user(), request.data))
+        except backup.BackupError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class DesktopSessionView(_LoopbackOnly):

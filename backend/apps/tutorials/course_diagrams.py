@@ -31,8 +31,15 @@ def _mermaid_id(text: str, fallback: str = "n") -> str:
 
 def _mermaid_label(text: str, limit: int = 28) -> str:
     """Sanitize free text into a safe mermaid node label."""
-    clean = re.sub(r"[\"'\[\]\{\}\(\)<>|]", "", (text or "")).strip()
+    clean = re.sub(r"[\"'\[\]\{\}\(\)<>|;#]", "", (text or "")).strip()
     clean = re.sub(r"\s+", " ", clean)
+    return (clean[:limit] or "step").strip()
+
+
+def _sequence_message(text: str, limit: int = 40) -> str:
+    """A sequence-diagram message keeps quotes and brackets (it is a real command),
+    but ``;`` and ``#`` end a mermaid statement and break the whole diagram."""
+    clean = re.sub(r"\s+", " ", (text or "").replace(";", ",").replace("#", "")).strip()
     return (clean[:limit] or "step").strip()
 
 
@@ -257,7 +264,8 @@ def course_architecture_diagram(
     for cid, clabel in comps:
         node_id = cid
         # Last node rendered as a datastore-ish shape for a bit of variety.
-        lines.append(f"    {node_id}[{clabel}]")
+        # Quoted: an unquoted label such as ``BMC (iDRAC/iLO)`` does not parse.
+        lines.append(f'    {node_id}["{clabel.replace(chr(34), "")}"]')
         if prev is not None:
             lines.append(f"    {prev} --> {node_id}")
         prev = node_id
@@ -363,7 +371,7 @@ def command_sequence_diagram(
         lines.append(f"  participant {_mermaid_id(sysname)} as {sysname}")
     for actor, cmd in steps:
         aid = _mermaid_id(actor)
-        label = _mermaid_label(cmd, 40)
+        label = _sequence_message(cmd)
         lines.append(f"  Op->>{aid}: {label}")
         lines.append(f"  {aid}-->>Op: result / exit code")
     lines.append("```")

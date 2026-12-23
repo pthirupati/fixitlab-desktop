@@ -52,7 +52,7 @@ def _compose_with_learner(spec, learner_src):
 
 class CatalogShapeTests(SimpleTestCase):
     def test_counts_and_prefixes(self):
-        self.assertEqual(len(ML_LABS), 10)
+        self.assertEqual(len(ML_LABS), 21)
         self.assertEqual(len(PE_LABS), 7)
         self.assertTrue(all(s.startswith("ml-") for s in ML_LABS))
         self.assertTrue(all(s.startswith("pe-") for s in PE_LABS))

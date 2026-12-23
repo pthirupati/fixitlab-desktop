@@ -9,8 +9,8 @@ afterEach(cleanup)
 
 describe('removed web-only routes never 404', () => {
   it.each([
-    '/', '/login', '/register', '/pricing', '/payment', '/subscriptions', '/team', '/admin', '/admin/users',
-    '/blog/some-post', '/about', '/faq', '/privacy', '/terms', '/community', '/leaderboard',
+    '/login', '/register', '/pricing', '/payment', '/subscriptions', '/team', '/admin', '/admin/users',
+    '/blog/some-post', '/contact', '/community', '/leaderboard',
     '/mock-interviews', '/interviews/invite/abc', '/interviews/compare', '/interviews/templates',
     '/interviews/analytics', '/interviews/async/9', '/auth/callback/github', '/verify-certificate',
   ])('%s is redirected', (p) => {
@@ -18,10 +18,10 @@ describe('removed web-only routes never 404', () => {
   })
 
   it.each([
-    '/dashboard', '/technologies', '/technologies/linux', '/scenarios', '/scenarios/x', '/lab/1', '/tutorials',
+    '/', '/dashboard', '/technologies', '/technologies/linux', '/scenarios', '/scenarios/x', '/lab/1', '/tutorials',
     '/projects', '/certifications', '/interviews', '/interviews/setup', '/interviews/campaign/3',
     '/interviews/room/4', '/interviews/round/4/report', '/achievements', '/bookmarks', '/lab-history',
-    '/profile', '/desktop',
+    '/profile', '/desktop', '/about', '/support', '/faq', '/terms', '/privacy',
   ])('%s is kept', (p) => {
     expect(isDesktopHiddenPath(p)).toBe(false)
   })
@@ -37,11 +37,21 @@ describe('desktop navigation', () => {
     const nav = screen.getAllByRole('navigation', { name: 'Main navigation' })[0]
     const labels = [...nav.querySelectorAll('a')].map((a) => a.textContent.trim())
     expect(labels).toEqual([
-      'Dashboard', 'Technologies', 'Scenarios', 'Tutorials', 'Projects', 'Certifications',
+      'Home', 'Dashboard', 'Technologies', 'Scenarios', 'Tutorials', 'Projects', 'Playgrounds', 'Simulators', 'Certifications',
       'Interviews', 'Achievements', 'Bookmarks', 'History', 'Profile', 'Settings & Updates',
     ])
     for (const banned of ['Pricing', 'Subscriptions', 'My Team', 'Leaderboard', 'Community', 'Admin Panel', 'Help & Support']) {
       expect(screen.queryByText(banned)).toBeNull()
     }
+  })
+
+  it('marks only the current section as active', () => {
+    render(
+      <MemoryRouter initialEntries={['/scenarios']}>
+        <Routes><Route element={<MainLayout />}><Route path="/scenarios" element={<p>page</p>} /></Route></Routes>
+      </MemoryRouter>,
+    )
+    const nav = screen.getAllByRole('navigation', { name: 'Main navigation' })[0]
+    expect([...nav.querySelectorAll('[aria-current="page"]')].map((a) => a.textContent.trim())).toEqual(['Scenarios'])
   })
 })

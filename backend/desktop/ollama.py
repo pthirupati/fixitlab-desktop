@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import platform
 import shutil
 import subprocess
@@ -194,6 +195,11 @@ def _check_url(url: str) -> None:
         raise ValueError(f"Download host not allowed: {host}")
 
 
+def _ps_quote(value) -> str:
+    """Inside a single-quoted PowerShell string only ' is special (think C:\\Users\\O'Brien)."""
+    return re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(value))
+
+
 class _SafeRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         _check_url(newurl)
@@ -256,7 +262,7 @@ def install_ollama(job: Job, url: str | None = None) -> None:
             job.update(92, "Installing…")
             sig = subprocess.run(
                 ["powershell", "-NoProfile", "-Command",
-                 f"(Get-AuthenticodeSignature -LiteralPath '{exe}').Status"],
+                 f"(Get-AuthenticodeSignature -LiteralPath '{_ps_quote(exe)}').Status"],
                 capture_output=True, text=True, timeout=120)  # noqa: S603,S607
             if sig.stdout.strip() != "Valid" and not os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS"):
                 raise RuntimeError("Installer signature is not valid; not running it")

@@ -928,6 +928,8 @@ export default function VMwareSimulator() {
       try {
         const lab = await labApi.getSessionStatus(sessionId)
         if (cancelled) return
+        // This full-screen console replaces the lab runner and its practice banner.
+        if (lab.scenario?.is_practice) toast('Practice lab: not auto-scored', { id: 'practice-lab', duration: Infinity, position: 'bottom-left' })
         if (['TERMINATED', 'EXPIRED', 'FAILED', 'COMPLETED'].includes(lab.status)) {
           toast(lab.status === 'EXPIRED' ? 'Lab time expired' : 'Lab session ended', { icon: '⏰', duration: 4000 })
           navigate('/scenarios')
@@ -937,7 +939,7 @@ export default function VMwareSimulator() {
     }
     poll()
     const iv = setInterval(poll, 15000)
-    return () => { cancelled = true; clearInterval(iv) }
+    return () => { cancelled = true; clearInterval(iv); toast.dismiss?.('practice-lab') }
   }, [sessionId, navigate])
 
   useEffect(() => {

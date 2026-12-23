@@ -31,6 +31,10 @@ function loadStore() {
 }
 
 export async function rehydrateAwsSimForUser() {
+  // Nothing to re-read if the store was never created: it hydrates itself from
+  // the current user's key when it is first imported. Loading it here put the
+  // whole AWS console chunk into every app launch.
+  if (!storePromise) return undefined
   try {
     const mod = await loadStore()
     return await mod.rehydrateAwsSimForUser()
@@ -54,6 +58,7 @@ export async function resetAwsSimOnLogout() {
 // object would defeat the whole point, so the wait moved here and the store is
 // only touched once it has been loaded.
 export async function waitAwsPersistHydrated(timeoutMs = 2500) {
+  if (!storePromise) return
   try {
     const { useAwsStore } = await loadStore()
     const persist = useAwsStore?.persist

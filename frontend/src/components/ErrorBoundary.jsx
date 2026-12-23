@@ -2,6 +2,7 @@ import { Component } from 'react'
 import { AlertTriangle, RefreshCw, Home } from '../ui/eagerIcons'
 import { isChunkLoadError } from '../utils/lazyWithRetry'
 import { reportClientError } from '../utils/reportClientError'
+import SupportHint from '../desktop/SupportHint'
 
 export default class ErrorBoundary extends Component {
   constructor(props) {
@@ -89,6 +90,7 @@ export default class ErrorBoundary extends Component {
                 <Home size={16} /> Home
               </button>
             </div>
+            <SupportHint context="app error" />
           </div>
         </div>
       )

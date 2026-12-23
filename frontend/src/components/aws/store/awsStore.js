@@ -2032,7 +2032,9 @@ export const useAwsStore = create(
       },
 
       // Generic action (reboot/modify/...) driven by cfg.lifecycle.actions.
-      transitionGenericResource: (service, resource, id, action, extraPatch) => {
+      // `mirror: false` for callers that send their own engine action (rebootDb, modifyDb): a second generic
+      // 'transition_generic_resource' call is refused by graded labs and would show a false error.
+      transitionGenericResource: (service, resource, id, action, extraPatch, { mirror = true } = {}) => {
         const cfg = genericCfg(service, resource)
         const spec = cfg?.lifecycle?.actions?.[action]
         if (!spec) return fail(resourceNotFound(`${action}`, `Action '${action}' is not supported for ${service}/${resource}.`))
@@ -2043,9 +2045,7 @@ export const useAwsStore = create(
           pendingTransition: { op: 'action', final: spec.final, patch: extraPatch || {} },
         })))
         get()._ensureTick()
-        get()._syncAction('transition_generic_resource', {
-          service, resource, id, action, patch: extraPatch || {},
-        })
+        if (mirror) get()._syncAction('transition_generic_resource', { service, resource, id, action, patch: extraPatch || {} })
         return ok()
       },
 
@@ -2053,14 +2053,14 @@ export const useAwsStore = create(
       rebootDb: (id) => {
         const dbs = get().genericResources?.rds?.databases || []
         const db = dbs.find((d) => d.id === id) || dbs[0]
-        const res = get().transitionGenericResource('rds', 'databases', id, 'reboot')
+        const res = get().transitionGenericResource('rds', 'databases', id, 'reboot', undefined, { mirror: false })
         if (db) get()._syncAction('reboot_rds', { id: db.id, name: db.name })
         return res
       },
       modifyDb: (id, patch) => {
         const dbs = get().genericResources?.rds?.databases || []
         const db = dbs.find((d) => d.id === id) || dbs[0]
-        const res = get().transitionGenericResource('rds', 'databases', id, 'modify', patch)
+        const res = get().transitionGenericResource('rds', 'databases', id, 'modify', patch, { mirror: false })
         if (db) get()._syncAction('modify_rds', { id: db.id, name: db.name, patch: patch || {} })
         return res
       },

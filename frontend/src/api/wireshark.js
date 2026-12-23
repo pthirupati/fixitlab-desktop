@@ -1,66 +1,45 @@
 import api from './client'
 
-// Mirrors api/vmware.js + api/monitoring.js: session-scoped calls that fall back
-// transparently to a per-user demo sandbox so the Wireshark simulator ALWAYS
-// loads (expired session, non-wireshark lab, or a reloaded standalone URL). The
-// backend mounts wireshark under /api/vmware/wireshark/ (the vmware_sim app owns
-// the engines).
-async function getStateWithFallback(sessionId, scenario) {
+// Session-scoped calls (mounted under /api/vmware/wireshark/). There is no demo sandbox for this
+// console, so a refused or expired session comes back as a readable result, not a second 404.
+const SESSION_GONE = 'This lab session is no longer running. Start the lab again.'
+
+async function getState(sessionId, scenario) {
   const params = scenario ? { scenario } : undefined
-  if (!sessionId) {
-    const { data } = await api.get('/vmware/wireshark/demo/', { params, silentError: true })
-    return data
-  }
-  try {
-    const { data } = await api.get(`/vmware/wireshark/sessions/${sessionId}/`, { params, silentError: true })
-    return data
-  } catch (err) {
-    const status = err?.response?.status
-    if (status === 404 || status === 400 || status === 403) {
-      const { data } = await api.get('/vmware/wireshark/demo/', { params, silentError: true })
-      return data
-    }
-    throw err
-  }
+  const { data } = await api.get(`/vmware/wireshark/sessions/${sessionId}/`, { params, silentError: true })
+  return data
 }
 
-async function actionWithFallback(sessionId, action, payload) {
-  if (!sessionId) {
-    const { data } = await api.post('/vmware/wireshark/demo/action/', { action, payload }, { silentError: true })
-    return data
-  }
+async function sessionAction(sessionId, action, payload) {
   try {
     const { data } = await api.post(`/vmware/wireshark/sessions/${sessionId}/action/`, { action, payload }, { silentError: true })
     return data
   } catch (err) {
-    // An engine refusal (invalid filter, bad finding) is a 400 whose body is {ok:false,error}: hand it to the caller.
-    if (err?.response?.data?.ok === false) return err.response.data
-    const status = err?.response?.status
-    if (status === 404 || status === 400 || status === 403) {
-      const { data } = await api.post('/vmware/wireshark/demo/action/', { action, payload }, { silentError: true })
-      return data
-    }
-    throw err
+    const { status, data } = err?.response || {}
+    if (status !== 400 && status !== 403 && status !== 404) throw err
+    // An engine refusal (bad filter, missing sudo, out-of-order finding) carries its own message.
+    const refused = data?.error && data.error !== 'Lab session not running' && data.error !== 'Session not found'
+    return { ...data, ok: false, error: refused ? data.error : SESSION_GONE }
   }
 }
 
 export const wiresharkApi = {
-  getState: (sessionId, scenario = '') => getStateWithFallback(sessionId, scenario),
-  action: (sessionId, action, payload = {}) => actionWithFallback(sessionId, action, payload),
-  setCaptureFilter: (sessionId, filter) => actionWithFallback(sessionId, 'set_capture_filter', { filter }),
-  setDisplayFilter: (sessionId, filter) => actionWithFallback(sessionId, 'set_display_filter', { filter }),
-  followStream: (sessionId, payload) => actionWithFallback(sessionId, 'follow_tcp_stream', payload),
-  selectPacket: (sessionId, packetNo) => actionWithFallback(sessionId, 'select_packet', { packet_no: packetNo }),
-  markPacket: (sessionId, packetNo) => actionWithFallback(sessionId, 'mark_packet', { packet_no: packetNo }),
-  clearFilters: (sessionId) => actionWithFallback(sessionId, 'clear_filters', {}),
-  refreshAnalysis: (sessionId) => actionWithFallback(sessionId, 'refresh_analysis', {}),
+  getState: (sessionId, scenario = '') => getState(sessionId, scenario),
+  action: (sessionId, action, payload = {}) => sessionAction(sessionId, action, payload),
+  setCaptureFilter: (sessionId, filter) => sessionAction(sessionId, 'set_capture_filter', { filter }),
+  setDisplayFilter: (sessionId, filter) => sessionAction(sessionId, 'set_display_filter', { filter }),
+  followStream: (sessionId, payload) => sessionAction(sessionId, 'follow_tcp_stream', payload),
+  selectPacket: (sessionId, packetNo) => sessionAction(sessionId, 'select_packet', { packet_no: packetNo }),
+  markPacket: (sessionId, packetNo) => sessionAction(sessionId, 'mark_packet', { packet_no: packetNo }),
+  clearFilters: (sessionId) => sessionAction(sessionId, 'clear_filters', {}),
+  refreshAnalysis: (sessionId) => sessionAction(sessionId, 'refresh_analysis', {}),
   // Statistics windows and the Findings panel (graded labs record what the learner concluded from the capture)
   statsConversations: (sessionId, type = 'tcp', limitToDisplayFilter = false) =>
-    actionWithFallback(sessionId, 'stats_conversations', { type, limit_to_display_filter: limitToDisplayFilter }),
+    sessionAction(sessionId, 'stats_conversations', { type, limit_to_display_filter: limitToDisplayFilter }),
   statsIoGraph: (sessionId, { filter = '', interval = 1, metric = 'packets' } = {}) =>
-    actionWithFallback(sessionId, 'stats_io_graph', { filter, interval, metric }),
-  recordFinding: (sessionId, id, value) => actionWithFallback(sessionId, 'record_finding', { id, value }),
-  clearFinding: (sessionId, id) => actionWithFallback(sessionId, 'clear_finding', { id }),
+    sessionAction(sessionId, 'stats_io_graph', { filter, interval, metric }),
+  recordFinding: (sessionId, id, value) => sessionAction(sessionId, 'record_finding', { id, value }),
+  clearFinding: (sessionId, id) => sessionAction(sessionId, 'clear_finding', { id }),
   release: (sessionId) => {
     if (!sessionId) return Promise.resolve({ released: true })
     return api.post(`/vmware/wireshark/sessions/${sessionId}/release/`, {}, { silentError: true })
