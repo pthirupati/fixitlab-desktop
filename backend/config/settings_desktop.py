@@ -21,6 +21,10 @@ import secrets
 import sys
 from pathlib import Path
 
+from desktop.certs import ensure_ca_bundle
+
+ensure_ca_bundle()
+
 
 # --------------------------------------------------
 # Per-user data directory (db, media, secrets, scenario packs, logs)
@@ -94,7 +98,7 @@ from .settings import *  # noqa: E402,F401,F403
 from .settings import INSTALLED_APPS, MIDDLEWARE, REST_FRAMEWORK  # noqa: E402
 
 DESKTOP_MODE = True
-FIXITLAB_APP_VERSION = os.environ.get("FIXITLAB_APP_VERSION", "0.1.2")
+FIXITLAB_APP_VERSION = os.environ.get("FIXITLAB_APP_VERSION", "0.1.3")
 
 # Desktop-only app (local session, system probe, wizard settings, scheduler) and
 # its URLconf (= the full server routes + /api/desktop/).
