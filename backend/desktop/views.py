@@ -13,7 +13,7 @@ from .runtime import resolve_lab_runtime
 from .system_probe import probe
 
 _LOOPBACK = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
-APP_VERSION = getattr(settings, "FIXITLAB_APP_VERSION", "0.1.1")
+APP_VERSION = getattr(settings, "FIXITLAB_APP_VERSION", "0.1.2")
 
 
 def _is_loopback(request) -> bool:
@@ -153,6 +153,30 @@ class UpdateInstallPackView(_LoopbackOnly):
         if not pack_id:
             return Response({"error": "Pack id required"}, status=status.HTTP_400_BAD_REQUEST)
         return _job_response(jobs.start("pack-install", updater.install_pack, pack_id))
+
+
+class ConnectivityView(_LoopbackOnly):
+    """GET: is the update service reachable right now? (not just 'a network exists')."""
+
+    def get(self, request):
+        return Response(updater.connectivity())
+
+
+class AppDownloadView(_LoopbackOnly):
+    """POST: download + SHA-256-verify the installer for the newer app version."""
+
+    def post(self, request):
+        return _job_response(jobs.start("app-download", updater.download_app))
+
+
+class OpenInstallerView(_LoopbackOnly):
+    """POST: open the verified installer with the operating system."""
+
+    def post(self, request):
+        try:
+            return Response({"opened": updater.open_installer()})
+        except updater.UpdateError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class CatalogRefreshView(_LoopbackOnly):

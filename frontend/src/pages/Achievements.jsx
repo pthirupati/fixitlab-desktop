@@ -24,7 +24,7 @@ export default function Achievements() {
   useEffect(() => {
     // allSettled so a failed fetch is distinguishable from a real empty result:
     // the old .catch(() => []) rendered "0 of 0 achievements unlocked" and
-    // "No technology subscriptions yet", which is exactly what a brand-new user
+    // "No certificates available yet", which is exactly what a brand-new user
     // sees. An earned certificate silently vanishing is the worse failure here.
     let active = true
     Promise.allSettled([
@@ -124,8 +124,8 @@ export default function Achievements() {
         {eligibleTechs.length === 0 ? (
           <div className="glass-card p-8 text-center">
             <Lock size={32} className="mx-auto mb-3 text-surface-600" />
-            <p className="text-surface-400 mb-1">No technology subscriptions yet</p>
-            <p className="text-xs text-surface-500">Subscribe to a technology and complete all scenarios to earn certificates.</p>
+            <p className="text-surface-400 mb-1">No certificates available yet</p>
+            <p className="text-xs text-surface-500">Complete all scenarios in a technology to earn its certificate.</p>
           </div>
         ) : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">

@@ -43,6 +43,9 @@ _ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _VER_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._+-]{0,31}$")
 
 
+MAX_INSTALLER_BYTES = 800 * 1024 * 1024
+
+
 class UpdateError(Exception):
     pass
 
@@ -349,3 +352,144 @@ def install_pack(job: Job, pack_id: str, *, manifest: dict | None = None, seed: 
     if previous and previous != version:
         shutil.rmtree(packs_root / pack_id / previous, ignore_errors=True)
     job.finish(f"{pack.get('title', pack_id)} {version} installed")
+
+
+# --------------------------------------------------------------------------- #
+# Connectivity: "online" means the UPDATE SERVICE answered, not merely that a network exists
+# --------------------------------------------------------------------------- #
+def connectivity(url: str | None = None, timeout: float = 3.0) -> dict:
+    import socket
+
+    url = url or manifest_url()
+    out = {"internet": False, "update_service": False, "latency_ms": None, "error": "", "checked_at": time.time()}
+    for host in ("1.1.1.1", "8.8.8.8"):  # TCP connect only, nothing is sent
+        try:
+            socket.create_connection((host, 443), timeout=timeout).close()
+            out["internet"] = True
+            break
+        except OSError:
+            continue
+    if not url:
+        out["error"] = "No update server is configured"
+        return out
+    try:
+        _require_https(url)
+        started = time.time()
+        req = urllib.request.Request(url, headers={"User-Agent": "FixItLab-Desktop", "Range": "bytes=0-0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 https enforced above
+            resp.read(1)
+        out["update_service"] = True
+        out["internet"] = True
+        out["latency_ms"] = int((time.time() - started) * 1000)
+    except urllib.error.HTTPError as exc:
+        out["internet"] = True
+        out["error"] = f"The update service answered {exc.code}"
+    except (urllib.error.URLError, OSError, TimeoutError, UpdateError) as exc:
+        out["error"] = "Cannot reach the update service" if out["internet"] else "No internet connection"
+        logger.debug("connectivity check failed: %s", exc)
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# App update: download the installer, verify its SHA-256, then hand it to the OS
+# --------------------------------------------------------------------------- #
+_INSTALLER_NAME = re.compile(r"^[A-Za-z0-9._-]{3,120}\.(dmg|exe|AppImage|zip)$")
+
+
+def downloads_dir() -> Path:
+    d = Path(settings.DATA_DIR) / "downloads"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _expected_sha256(app: dict, url: str, key: str) -> str:
+    """Prefer a checksum listed in the manifest; otherwise read SHA256SUMS.txt next to the installer."""
+    listed = (app.get("sha256") or {}) if isinstance(app.get("sha256"), dict) else {}
+    if re.fullmatch(r"[0-9a-fA-F]{64}", str(listed.get(key, ""))):
+        return str(listed[key]).lower()
+    base, _, name = url.rpartition("/")
+    try:
+        req = urllib.request.Request(base + "/SHA256SUMS.txt", headers={"User-Agent": "FixItLab-Desktop"})
+        with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310
+            text = resp.read(256 * 1024).decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError, TimeoutError):
+        return ""
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[-1].lstrip("*") == name and re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
+            return parts[0].lower()
+    return ""
+
+
+def download_app(job: Job) -> None:
+    current = getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0")
+    job.update(0, "Checking the update service…")
+    manifest = fetch_manifest()
+    res = evaluate(manifest, current, config_store.load()["packs"])["app"]
+    url = res["download_url"]
+    if not res["update_available"] or not url:
+        raise UpdateError("There is no newer app version to download")
+    _require_https(url)
+    name = url.rsplit("/", 1)[-1]
+    if not _INSTALLER_NAME.match(name):
+        raise UpdateError("Unexpected installer file name")
+    expected = _expected_sha256(manifest.get("app") or {}, url, res["platform"])
+    if not expected:
+        raise UpdateError("The update has no published checksum, so it was not downloaded")
+    dest = downloads_dir() / name
+    part = dest.with_suffix(dest.suffix + ".part")
+    digest = hashlib.sha256()
+    got = 0
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "FixItLab-Desktop"})
+        with urllib.request.urlopen(req, timeout=60) as resp, open(part, "wb") as out:  # noqa: S310
+            total = int(resp.headers.get("Content-Length") or 0)
+            if total > MAX_INSTALLER_BYTES:
+                raise UpdateError("The installer is larger than expected; download refused")
+            while True:
+                chunk = resp.read(1024 * 512)
+                if not chunk:
+                    break
+                got += len(chunk)
+                if got > MAX_INSTALLER_BYTES:
+                    raise UpdateError("The installer is larger than expected; download aborted")
+                digest.update(chunk)
+                out.write(chunk)
+                job.update((got * 100 / total * 0.95) if total else 50, f"Downloading… {got // 1048576} MB" + (f" of {total // 1048576} MB" if total else ""))
+        job.update(96, "Verifying the download…")
+        if digest.hexdigest() != expected:
+            raise UpdateError("The download failed its checksum check and was deleted. Please try again.")
+        os.replace(part, dest)
+    except UpdateError:
+        part.unlink(missing_ok=True)
+        raise
+    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+        part.unlink(missing_ok=True)
+        raise UpdateError(f"The download was interrupted ({exc.__class__.__name__}). Check your connection and retry.") from exc
+    (downloads_dir() / "last.json").write_text(json.dumps({"file": name, "version": res["latest"], "sha256": expected}))
+    for old in downloads_dir().glob("FixItLab-*"):  # keep only the newest installer
+        if old.name != name:
+            old.unlink(missing_ok=True)
+    job.finish(f"Version {res['latest']} downloaded and verified")
+
+
+def open_installer() -> str:
+    """Open the verified installer with the OS (Windows runs it, macOS mounts the .dmg)."""
+    import subprocess
+
+    try:
+        info = json.loads((downloads_dir() / "last.json").read_text())
+    except (OSError, ValueError) as exc:
+        raise UpdateError("No downloaded update found") from exc
+    path = (downloads_dir() / str(info.get("file", ""))).resolve()
+    if downloads_dir().resolve() not in path.parents or not path.is_file() or not _INSTALLER_NAME.match(path.name):
+        raise UpdateError("The downloaded installer is missing")
+    if os.environ.get("FIXITLAB_NO_OPEN") == "1":  # tests
+        return str(path)
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", str(path)])  # noqa: S603 S607 fixed argv, validated path
+    elif sys.platform == "win32":
+        os.startfile(str(path))  # type: ignore[attr-defined]  # noqa: S606
+    else:
+        subprocess.Popen(["xdg-open", str(path)])  # noqa: S603 S607
+    return str(path)

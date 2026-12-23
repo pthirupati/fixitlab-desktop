@@ -30,6 +30,10 @@ def tracks_for_scenario(scenario_id):
 
 def user_has_cert_scenario_access(user, scenario) -> bool:
     """True when the scenario is cert-mapped and the user may run it via a track."""
+    from apps.billing.subscription_utils import is_desktop_mode
+
+    if is_desktop_mode():
+        return True
     track_ids = list(
         TrackScenario.objects.filter(scenario_id=scenario.id)
         .values_list("objective__track_id", flat=True)
@@ -65,7 +69,9 @@ def user_has_cert_track_access(user, track) -> bool:
     """True when the user may start the timed mock exam for this track."""
     if not track or not track.is_active:
         return False
-    if track.is_free:
+    from apps.billing.subscription_utils import is_desktop_mode
+
+    if is_desktop_mode() or track.is_free:
         return True
     if not user or not user.is_authenticated:
         return False

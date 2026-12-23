@@ -6,7 +6,7 @@ import { tutorialApi } from '../api/tutorials'
 import {
   ChevronLeft, Target, CheckCircle2, Lock, ChevronRight,
   Wrench, Play, Skull, FolderKanban, Clock, Layers, ChevronDown, ChevronUp,
-  BookOpen, AlertCircle, Circle, Award, PlayCircle, Sparkles, MessageSquare,
+  BookOpen, AlertCircle, Circle, Award, PlayCircle, MessageSquare,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import TechIcon from '../components/marketing/TechIcon'
@@ -86,22 +86,13 @@ const TECH_TUTORIAL_TOPICS = {
 
 const DIFF_RANK = { easy: 0, medium: 1, hard: 2 }
 
-/** Free labs first, then difficulty, then title — easy to spot no-cost scenarios. */
-function sortFreeFirst(scenarios) {
+/** Difficulty, then title. */
+function sortScenarios(scenarios) {
   return [...(scenarios || [])].sort((a, b) => {
-    if (a.is_free !== b.is_free) return Number(b.is_free) - Number(a.is_free)
     const dr = (DIFF_RANK[a.difficulty] ?? 9) - (DIFF_RANK[b.difficulty] ?? 9)
     if (dr !== 0) return dr
     return (a.title || '').localeCompare(b.title || '')
   })
-}
-
-function FreeLabBadge({ className = '' }) {
-  return (
-    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-accent-green/15 text-accent-green border border-accent-green/30 shrink-0 ${className}`}>
-      <Sparkles size={10} /> Free
-    </span>
-  )
 }
 
 function ScenarioListRow({ scenario, className = '' }) {
@@ -113,18 +104,14 @@ function ScenarioListRow({ scenario, className = '' }) {
     <Link
       to={`/scenarios/${scenario.slug}`}
       className={`flex items-center gap-3.5 py-3 px-3 -mx-3 rounded-[11px] transition-colors group ${
-        scenario.is_free
-          ? 'bg-accent-green/[0.06] border border-accent-green/20 hover:bg-accent-green/[0.1] hover:border-accent-green/35'
-          : 'hover:bg-white/[0.03]'
+        'hover:bg-white/[0.03]'
       } ${className}`}
     >
       <span
         className="w-[30px] h-[30px] rounded-lg flex items-center justify-center shrink-0"
         style={{
-          background: scenario.is_free
-            ? 'rgba(86,224,176,.18)'
-            : isCompleted ? 'rgba(86,224,176,.12)' : inProgress ? 'rgba(254,177,85,.12)' : 'rgba(255,255,255,.04)',
-          color: scenario.is_free ? '#56e0b0' : isCompleted ? '#56e0b0' : inProgress ? '#feb155' : 'rgba(255,255,255,.4)',
+          background: isCompleted ? 'rgba(86,224,176,.12)' : inProgress ? 'rgba(254,177,85,.12)' : 'rgba(255,255,255,.04)',
+          color: isCompleted ? '#56e0b0' : inProgress ? '#feb155' : 'rgba(255,255,255,.4)',
         }}
       >
         {isCompleted ? <CheckCircle2 size={14} /> : <TypeIcon size={14} />}
@@ -132,7 +119,6 @@ function ScenarioListRow({ scenario, className = '' }) {
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
           <p className="text-[13.5px] font-semibold text-white m-0 group-hover:text-accent-cyan transition-colors truncate">{scenario.title}</p>
-          {scenario.is_free && <FreeLabBadge />}
         </div>
         <p className="text-[11.5px] text-white/40 mt-0.5">{diff.label} · {scenario.max_score || 100} XP</p>
         {scenario.learn?.length > 0 && (
@@ -141,8 +127,8 @@ function ScenarioListRow({ scenario, className = '' }) {
           </p>
         )}
       </div>
-      <span className="text-[11px] font-semibold shrink-0" style={{ color: isCompleted ? '#56e0b0' : inProgress ? '#feb155' : scenario.is_free ? '#56e0b0' : 'rgba(255,255,255,.35)' }}>
-        {isCompleted ? 'Done' : inProgress ? 'In progress' : scenario.is_free ? 'Start free' : 'Start'}
+      <span className="text-[11px] font-semibold shrink-0" style={{ color: isCompleted ? '#56e0b0' : inProgress ? '#feb155' : 'rgba(255,255,255,.35)' }}>
+        {isCompleted ? 'Done' : inProgress ? 'In progress' : 'Start'}
       </span>
     </Link>
   )
@@ -233,7 +219,7 @@ function ProjectCard({ project, onStart }) {
 
 function groupScenariosByCategory(scenarios) {
   const groups = {}
-  for (const s of sortFreeFirst(scenarios)) {
+  for (const s of sortScenarios(scenarios)) {
     const cat = s.category || 'General'
     if (!groups[cat]) groups[cat] = []
     groups[cat].push(s)
@@ -362,7 +348,7 @@ export default function TechnologyDetail() {
 
   const modules = useMemo(() => {
     if (!techDetail?.scenarios?.length) return []
-    return groupScenariosByCategory(sortFreeFirst(techDetail.scenarios)).map(({ name, items }) => {
+    return groupScenariosByCategory(sortScenarios(techDetail.scenarios)).map(({ name, items }) => {
       const done = items.filter(s => s.user_progress?.completed).length
       const total = items.length
       const pct = total ? Math.round((done / total) * 100) : 0
@@ -415,7 +401,7 @@ export default function TechnologyDetail() {
   }, [techDetail])
 
   const nextScenario = useMemo(() => {
-    const scenarioList = sortFreeFirst(techDetail?.scenarios || [])
+    const scenarioList = sortScenarios(techDetail?.scenarios || [])
     if (curatedSteps.length) {
       const step = curatedSteps.find(s => !s.scenario.user_progress?.completed)
       if (step) return step.scenario
@@ -454,14 +440,13 @@ export default function TechnologyDetail() {
 
   const tech = techDetail.technology
   const projects = techDetail.projects || []
-  const scenarios = sortFreeFirst(techDetail.scenarios || [])
+  const scenarios = sortScenarios(techDetail.scenarios || [])
   const filteredScenarios = awsTrack && tech.slug === 'aws'
     ? scenarios.filter((s) => {
         const tagSlugs = (s.tags || []).map((t) => (typeof t === 'string' ? t : t.slug))
         return tagSlugs.includes(`aws-track:${awsTrack}`)
       })
     : scenarios
-  const freeScenarios = filteredScenarios.filter(s => s.is_free)
   const certTracks = techDetail.cert_tracks || []
   const hasProjects = projects.length > 0
   const hasScenarios = filteredScenarios.length > 0
@@ -601,7 +586,6 @@ export default function TechnologyDetail() {
                       <p className="text-[13px] font-semibold text-white m-0 truncate">{step.title}</p>
                       <p className="text-[11px] text-white/40 mt-0.5 capitalize">{step.scenario.category || 'Lab'}</p>
                     </div>
-                    {step.scenario.is_free && <FreeLabBadge />}
                     <span className="text-[11px] font-semibold text-accent-cyan shrink-0">
                       {done ? 'Review' : inProgress ? 'Continue' : 'Start'}
                     </span>
@@ -745,41 +729,11 @@ export default function TechnologyDetail() {
               </div>
             </ScrollReveal>
           )}
-          {freeScenarios.length > 0 && (
-            <ScrollReveal variant={fadeUp} className="lg:col-span-2">
-              <div className="rounded-[16px] p-4 sm:p-5 border-2 border-accent-green/35 bg-gradient-to-r from-accent-green/[0.12] via-accent-green/[0.06] to-transparent">
-                <div className="flex items-center gap-2 mb-3 flex-wrap">
-                  <Sparkles size={18} className="text-accent-green" />
-                  <h3 className="font-display font-bold text-base text-white m-0">Free labs — start here</h3>
-                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-accent-green/20 text-accent-green border border-accent-green/30">
-                    {freeScenarios.length} free
-                  </span>
-                </div>
-                <p className="text-[13px] text-white/55 m-0 mb-3">
-                  No subscription needed — these scenarios are open for {tech.name}.
-                </p>
-                <div className="grid sm:grid-cols-2 gap-2">
-                  {freeScenarios.slice(0, 6).map(scenario => (
-                    <ScenarioListRow key={scenario.id} scenario={scenario} className="!mx-0" />
-                  ))}
-                </div>
-                {freeScenarios.length > 6 && (
-                  <p className="text-[11px] text-accent-green/80 mt-2 mb-0">
-                    +{freeScenarios.length - 6} more free labs below
-                  </p>
-                )}
-              </div>
-            </ScrollReveal>
-          )}
-
           <FxPanel padding="p-6">
             <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
               <h3 className="font-display font-bold text-base text-white m-0">
-                {freeScenarios.length ? 'All scenarios' : 'Popular scenarios'}
+                Popular scenarios
               </h3>
-              {freeScenarios.length > 0 && (
-                <span className="text-[11px] text-accent-green font-semibold">Free labs listed first</span>
-              )}
             </div>
             {popularScenarios.length > 0 ? (
               <div className="flex flex-col">
@@ -799,7 +753,7 @@ export default function TechnologyDetail() {
               <div className="mt-6 pt-6 border-t border-white/[0.06]">
                 <h4 className="text-sm font-semibold text-white/70 mb-3">All scenarios by difficulty</h4>
                 {['easy', 'medium', 'hard'].map(difficulty => {
-                  const diffScenarios = sortFreeFirst(filteredScenarios.filter(s => s.difficulty === difficulty))
+                  const diffScenarios = sortScenarios(filteredScenarios.filter(s => s.difficulty === difficulty))
                   if (!diffScenarios.length) return null
                   const cfg = difficultyConfig[difficulty]
                   return (
@@ -809,16 +763,11 @@ export default function TechnologyDetail() {
                         <Link
                           key={scenario.id}
                           to={`/scenarios/${scenario.slug}`}
-                          className={`flex items-center gap-2 py-2 text-sm transition-colors ${
-                            scenario.is_free
-                              ? 'text-accent-green hover:text-accent-green/90'
-                              : 'text-white/75 hover:text-accent-cyan'
-                          }`}
+                          className="flex items-center gap-2 py-2 text-sm transition-colors text-white/75 hover:text-accent-cyan"
                         >
-                          <ChevronRight size={12} className={scenario.is_free ? 'text-accent-green/60' : 'text-white/25'} />
+                          <ChevronRight size={12} className="text-white/25" />
                           <span className="truncate flex-1">{scenario.title}</span>
-                          {scenario.is_free && <FreeLabBadge />}
-                        </Link>
+                                        </Link>
                       ))}
                     </div>
                   )

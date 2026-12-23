@@ -5,7 +5,7 @@ import { useAuthStore } from '../store/authStore'
 import { useDataStore } from '../store/dataStore'
 import {
   Search, CheckCircle2, Clock, Wrench, Play, Skull,
-  BookmarkPlus, Bookmark, Filter, X, Hash, Trophy, Lock,
+  BookmarkPlus, Bookmark, Filter, X, Hash, Trophy,
   ChevronRight, Zap, Target, AlertTriangle, Flame,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -187,11 +187,6 @@ function ScenarioCard({ scenario, index, isAuthenticated, onBookmark }) {
           </span>
         )}
 
-        {/* Lock indicator */}
-        {scenario.is_accessible === false && (
-          <Lock size={13} className="text-surface-600" title="Subscription required" />
-        )}
-
         {/* Bookmark */}
         {isAuthenticated && (
           <button
@@ -286,8 +281,6 @@ export default function Scenarios() {
     category:    searchParams.get('category')    || '',
     tag:         searchParams.get('tag')         || '',
     search:      searchParams.get('search')      || '',
-    // Backend `?free=1` (scenarios.js already forwards it). UI was the missing half of §X7b.
-    free:        searchParams.get('free')        || '',
     completed:   searchParams.get('completed')   || '',
     gradeable:   searchParams.get('gradeable')   || '',
   }
@@ -324,7 +317,7 @@ export default function Scenarios() {
 
   const clearFilters = () => setSearchParams({})
   const hasFilters = Object.values(filters).some(Boolean)
-  const activeFilterCount = [filters.technology, filters.difficulty, filters.type, filters.category, filters.tag, filters.free, filters.completed, filters.gradeable].filter(Boolean).length
+  const activeFilterCount = [filters.technology, filters.difficulty, filters.type, filters.category, filters.tag, filters.completed, filters.gradeable].filter(Boolean).length
 
   // The active technology filter may be stored as an id (chips) or a slug
   // (links from a technology page). Match on either so the chip highlights.
@@ -542,30 +535,8 @@ export default function Scenarios() {
           </div>
 
           <div>
-            <p className="text-[11px] font-semibold text-surface-500 uppercase tracking-widest mb-3">Access</p>
+            <p className="text-[11px] font-semibold text-surface-500 uppercase tracking-widest mb-3">Status</p>
             <div className="flex gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setFilter('free', filters.free === '1' ? '' : '1')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-                  filters.free === '1'
-                    ? 'bg-accent-green/10 text-accent-green border-accent-green/20'
-                    : 'bg-surface-800 text-surface-400 hover:text-white border-surface-700'
-                }`}
-              >
-                Free only
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilter('free', filters.free === '0' ? '' : '0')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-                  filters.free === '0'
-                    ? 'bg-accent-cyan/10 text-accent-cyan border-accent-cyan/20'
-                    : 'bg-surface-800 text-surface-400 hover:text-white border-surface-700'
-                }`}
-              >
-                Paid only
-              </button>
               <button
                 type="button"
                 onClick={() => setFilter('gradeable', filters.gradeable === '1' ? '' : '1')}

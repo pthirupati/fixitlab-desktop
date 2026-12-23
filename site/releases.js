@@ -15,7 +15,7 @@
         var s = document.createElement('small'); s.textContent = (r.published_at || '').slice(0, 10) + (r.prerelease ? ' · pre-release' : ''); d.appendChild(s)
         if (r.body) { var p = document.createElement('p'); p.style.color = 'var(--mute)'; p.textContent = r.body.slice(0, 400); d.appendChild(p) }
         var ul = document.createElement('ul')
-        ;(r.assets || []).filter(function (a) { return /\.(dmg|exe)$/i.test(a.name) }).forEach(function (a) {
+        ;(r.assets || []).filter(function (a) { return /\.(dmg|exe|AppImage)$/i.test(a.name) }).forEach(function (a) {
           var li = document.createElement('li'), l = document.createElement('a'), m = document.createElement('span')
           l.href = a.browser_download_url; l.rel = 'noopener'; l.textContent = a.name
           m.textContent = mb(a.size) + (a.download_count ? ' · ' + a.download_count.toLocaleString() + ' downloads' : '')

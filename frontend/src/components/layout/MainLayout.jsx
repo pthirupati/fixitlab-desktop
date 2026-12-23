@@ -8,6 +8,7 @@ import { useState, useEffect, useRef } from 'react'
 import api from '../../api/client'
 import { FixitLogo } from '../design'
 import { useModalA11y } from '../ConfirmModal'
+import ConnectionBadge from '../../desktop/ConnectionBadge'
 
 const navItems = [
   { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
@@ -280,6 +281,7 @@ export default function MainLayout() {
                 >
                   ?
                 </button>
+                <ConnectionBadge />
                 <button
                   type="button"
                   onClick={toggleTheme}

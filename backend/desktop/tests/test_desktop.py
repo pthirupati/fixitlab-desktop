@@ -152,7 +152,8 @@ class RuntimeTests(DesktopBase):
         from apps.labs.provisioner import get_provisioner
         from apps.labs.provisioner.docker_provisioner import DockerProvisioner
 
-        self.assertIsInstance(get_provisioner("docker"), DockerProvisioner)
+        with mock.patch("docker.DockerClient"):  # no daemon needed to check routing
+            self.assertIsInstance(get_provisioner("docker"), DockerProvisioner)
 
 
 class SchedulerTests(DesktopBase):

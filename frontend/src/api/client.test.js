@@ -148,11 +148,11 @@ describe('per-call timeout budgets', () => {
 })
 
 describe('centralized 403 handling', () => {
-  it('toasts a subscription message on a plain GET 403', async () => {
+  it('toasts a neutral not-available message on a plain GET 403', async () => {
     stubAdapter([{ status: 403, data: { code: 'SUBSCRIPTION_REQUIRED' } }])
     await expect(api.get('/vmware/sessions/1/')).rejects.toBeTruthy()
     expect(toastCalls).toHaveLength(1)
-    expect(toastCalls[0].msg).toMatch(/subscription/i)
+    expect(toastCalls[0].msg).toMatch(/not available/i)
     expect(toastCalls[0].opts.id).toBe('forbidden')
   })
 

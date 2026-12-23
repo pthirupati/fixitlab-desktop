@@ -53,7 +53,7 @@ export default function ProjectDetail() {
           return
         } catch (e) {
           if (e?.response?.status === 403) {
-            toast.error(e.response?.data?.error || 'Subscribe to open this project workspace.')
+            toast.error(e.response?.data?.error || 'Could not open this project workspace.')
           } else {
             toast.error('Workspace could not start — opening the technology page instead.')
           }
@@ -69,7 +69,7 @@ export default function ProjectDetail() {
       // /api/projects/:id/start/ -> 403 subscription_required).
       const status = e?.response?.status
       if (status === 403) {
-        toast.error(e.response?.data?.error || 'Subscribe to this technology to start the project.')
+        toast.error(e.response?.data?.error || 'Could not start the project.')
       } else if (status === 401) {
         toast.error('Your session has expired. Please log in again.')
       } else {

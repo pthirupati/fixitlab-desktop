@@ -370,9 +370,6 @@ export default function ScenarioDetail() {
               {scenario.technology.name}
             </span>
           )}
-          {scenario.is_free && (
-            <span className="bg-accent-green/10 text-accent-green px-2 py-0.5 rounded text-xs border border-accent-green/20">Free</span>
-          )}
           {simInfo && (
             <span
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs border font-medium"

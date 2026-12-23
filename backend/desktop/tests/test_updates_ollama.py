@@ -154,6 +154,57 @@ class CheckTests(Base):
         self.assertFalse(updater.evaluate(m, "1.0.0", {})["packs"][0]["compatible"])
 
 
+class ConnectivityAndAppDownloadTests(Base):
+    def setUp(self):
+        super().setUp()
+        for f in updater.downloads_dir().glob("*"):
+            f.unlink()
+
+    def test_connectivity_reports_update_service_not_just_network(self):
+        srv = Server({"/manifest.json": (200, {"schema": 1})})
+        self.addCleanup(srv.close)
+        with mock.patch.dict(os.environ, INSECURE):
+            up = updater.connectivity(srv.url + "/manifest.json")
+            down = updater.connectivity("http://127.0.0.1:9/manifest.json", timeout=1)
+        self.assertTrue(up["update_service"])
+        self.assertFalse(down["update_service"])
+        self.assertTrue(down["error"])
+
+    def _serve_installer(self, data, sha=None):
+        name = "FixItLab-9.9.9-test.dmg"
+        sums = f"{sha or hashlib.sha256(data).hexdigest()}  {name}\n".encode()
+        srv = Server({"/" + name: (200, data), "/SHA256SUMS.txt": (200, sums)})
+        self.addCleanup(srv.close)
+        url = srv.url + "/" + name
+        manifest = {"schema": 1, "app": {"version": "9.9.9", "downloads": {updater.platform_key(): url}}, "packs": []}
+        return manifest, url
+
+    def _download(self, manifest, url):
+        job = jobs.Job(id="d", kind="app-download")
+        with mock.patch.dict(os.environ, INSECURE), mock.patch.object(updater, "ALLOWED_DOWNLOAD_PREFIXES", (url.rsplit("/", 1)[0],)), \
+                mock.patch.object(updater, "fetch_manifest", return_value=manifest):
+            updater.download_app(job)
+        return job
+
+    def test_app_installer_is_downloaded_and_verified(self):
+        manifest, url = self._serve_installer(b"installer-bytes" * 1000)
+        job = self._download(manifest, url)
+        self.assertEqual(job.state, "done")
+        self.assertTrue((updater.downloads_dir() / "FixItLab-9.9.9-test.dmg").is_file())
+        with mock.patch.dict(os.environ, {"FIXITLAB_NO_OPEN": "1"}):
+            self.assertTrue(updater.open_installer().endswith("FixItLab-9.9.9-test.dmg"))
+
+    def test_checksum_mismatch_deletes_the_download(self):
+        manifest, url = self._serve_installer(b"evil" * 100, sha="0" * 64)
+        with self.assertRaisesRegex(updater.UpdateError, "checksum"):
+            self._download(manifest, url)
+        self.assertEqual(list(updater.downloads_dir().glob("FixItLab-*")), [])
+
+    def test_open_installer_without_download_is_an_error(self):
+        with self.assertRaises(updater.UpdateError):
+            updater.open_installer()
+
+
 class PackInstallTests(Base):
     def _serve(self, zip_bytes, sha=None, size=None, version="2026.12.2"):
         manifest = sign({"schema": 1, "app": {"version": "1.0.0"}, "packs": [{

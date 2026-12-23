@@ -14,6 +14,10 @@ def user_has_complimentary_access(user) -> bool:
     Complimentary users get unlimited daily labs, just like staff — granting
     free access must lift the daily cap, not only the per-technology paywall.
     """
+    from django.conf import settings
+
+    if getattr(settings, "DESKTOP_MODE", False):
+        return True
     try:
         profile = getattr(user, "profile", None)
         return bool(profile and profile.complimentary_access)
@@ -103,6 +107,8 @@ def can_start_lab(user, labs_started_today):
 
 
 def can_extend_lab(user, duration_minutes):
+    if has_unlimited_access(user):
+        return True
     subscription = get_user_subscription(user)
     return duration_minutes <= subscription.plan.max_lab_duration_minutes
 

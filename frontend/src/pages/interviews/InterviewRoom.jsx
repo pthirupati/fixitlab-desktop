@@ -2291,7 +2291,7 @@ export default function InterviewRoom() {
           </div>
         )}
         {round.is_sample && (
-          <p className="text-xs text-cyan-400 font-medium -mt-4">Free sample — {round.duration_minutes} minutes only</p>
+          <p className="text-xs text-cyan-400 font-medium -mt-4">Sample interview — {round.duration_minutes} minutes</p>
         )}
         {!speechSupported && (
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100" role="status">

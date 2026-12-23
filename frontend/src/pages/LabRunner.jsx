@@ -2643,7 +2643,7 @@ export default function LabRunner() {
                     <div className="text-center py-8 text-surface-500">
                       <TicketIcon size={28} className="mx-auto mb-2 opacity-40" />
                       <p className="text-sm">Opening your ServiceNow ticket…</p>
-                      <p className="text-[11px] mt-1">If this persists, a subscription to this technology may be required.</p>
+                      <p className="text-[11px] mt-1">If this persists, restart the lab from the scenario page.</p>
                     </div>
                   )}
                   <div className="mt-3 bg-accent-cyan/5 border border-accent-cyan/20 rounded-lg p-3">

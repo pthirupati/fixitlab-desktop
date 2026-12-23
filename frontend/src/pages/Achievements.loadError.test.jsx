@@ -62,7 +62,7 @@ describe('Achievements fetch failure vs empty progress', () => {
 
     await waitFor(() => expect(getAchievements).toHaveBeenCalled())
     await waitFor(() =>
-      expect(screen.getByText('No technology subscriptions yet')).toBeTruthy()
+      expect(screen.getByText('No certificates available yet')).toBeTruthy()
     )
     // A real empty account must not be mislabelled as an error either.
     expect(screen.queryByTestId('achievements-load-error')).toBeNull()

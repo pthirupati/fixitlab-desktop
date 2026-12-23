@@ -3,7 +3,7 @@ PY := backend/.venv/bin/python
 TEST_SETTINGS := DJANGO_SETTINGS_MODULE=config.test_settings
 
 .DEFAULT_GOAL := help
-.PHONY: e2e help setup dev test frontend catalog backend-bundle app-mac app-win site-manifest clean
+.PHONY: validate-scenarios e2e help setup dev test frontend catalog backend-bundle app-mac app-win site-manifest clean
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -20,6 +20,9 @@ dev:  ## Run the engine on :8765 (use `cd frontend && npm run dev:desktop` in an
 test:  ## Run the desktop backend test suite
 	cd backend && $(TEST_SETTINGS) ../$(PY) manage.py test desktop
 	cd desktop-app && node --test test/
+
+validate-scenarios:  ## Validate scenario.yaml files and the bundled catalog (non-zero exit on errors)
+	$(PY) tools/validate_scenarios.py
 
 frontend:  ## Build the desktop web bundle
 	cd frontend && npm run build:desktop

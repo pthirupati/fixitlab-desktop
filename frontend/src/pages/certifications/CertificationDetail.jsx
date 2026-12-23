@@ -230,13 +230,6 @@ export default function CertificationDetail() {
               <p className="text-sm text-surface-400">
                 {detail.overall_percent}% of objective labs complete · pass mark {detail.passing_score}% ·
                 {' '}{detail.exam_duration_minutes} min exam
-                {!detail.is_free && (
-                  <span className="block mt-1 text-xs text-surface-500">
-                    {detail.addon_price > 0 && detail.technology_name
-                      ? `From ₹${detail.bundled_price} (${detail.technology_name} + cert addon) · standalone ₹${detail.standalone_price}`
-                      : `Access from ₹${detail.standalone_price || detail.price}`}
-                  </span>
-                )}
               </p>
             </div>
             <div className="shrink-0">

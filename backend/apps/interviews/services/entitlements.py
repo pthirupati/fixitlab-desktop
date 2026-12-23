@@ -65,6 +65,10 @@ def refresh_entitlement_status(ent: InterviewEntitlement) -> None:
 def user_has_interview_access(user) -> bool:
     if not user or not user.is_authenticated:
         return False
+    from apps.billing.subscription_utils import is_desktop_mode
+
+    if is_desktop_mode():
+        return True
     ensure_interview_defaults()
     platform = get_platform_settings()
     if not platform.enabled:
@@ -91,6 +95,10 @@ def user_has_interview_access(user) -> bool:
 
 def consume_interview_credit(user) -> bool:
     """Consume one interview attempt (full campaign), not per round."""
+    from apps.billing.subscription_utils import is_desktop_mode
+
+    if is_desktop_mode():
+        return True
     ensure_interview_defaults()
     ensure_staff_entitlement(user)
     if user.is_staff or user.is_superuser:

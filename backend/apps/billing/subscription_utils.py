@@ -185,9 +185,18 @@ def active_tech_subscriptions_qs(user):
     )
 
 
+def is_desktop_mode() -> bool:
+    """True when running as the FixItLab Desktop app: every feature is open to the local user."""
+    from django.conf import settings
+
+    return bool(getattr(settings, "DESKTOP_MODE", False))
+
+
 def user_has_complimentary_access(user) -> bool:
     if not user or not user.is_authenticated:
         return False
+    if is_desktop_mode():
+        return True
     if user.is_staff or user.is_superuser:
         return True
     try:

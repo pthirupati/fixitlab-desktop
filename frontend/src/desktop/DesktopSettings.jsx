@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
-import { desktopApi, waitForJob, openExternal, errMsg } from './api'
+import { desktopApi, waitForJob, errMsg } from './api'
 import { ChoiceCard, Pill, ProgressBar, Spinner } from './ui'
 import OllamaPanel from './OllamaPanel'
+import ConnectionBadge, { useConnectivity, connectionDetail } from './ConnectionBadge'
 import { RefreshCw, WifiOff } from '../ui/eagerIcons'
 
 function fmtSize(bytes) {
@@ -29,6 +30,8 @@ export default function DesktopSettings() {
   const [installing, setInstalling] = useState('')
   const [job, setJob] = useState(null)
   const [catalog, setCatalog] = useState(null)
+  const [dl, setDl] = useState(null) // app installer download: {state, percent, message, error}
+  const conn = useConnectivity()
   const alive = useRef(true)
 
   const load = useCallback(async () => {
@@ -43,6 +46,19 @@ export default function DesktopSettings() {
   const check = async () => {
     setChecking(true)
     try { setUpd(await desktopApi.checkUpdates()) } catch (e) { toast.error(errMsg(e)) } finally { setChecking(false) }
+  }
+
+  const downloadApp = async () => {
+    setDl({ state: 'running', percent: 0, message: 'Starting…' })
+    try {
+      const j = await desktopApi.downloadApp()
+      const done = await waitForJob(j.id, (x) => alive.current && setDl(x))
+      if (alive.current) setDl(done)
+      toast.success('Update downloaded and verified')
+    } catch (e) { if (alive.current) setDl({ state: 'error', percent: 0, error: errMsg(e) }); toast.error(errMsg(e)) }
+  }
+  const openInstaller = async () => {
+    try { await desktopApi.openInstaller(); toast('Installer opened. Close FixItLab, then follow the installer.', { duration: 8000 }) } catch (e) { toast.error(errMsg(e)) }
   }
 
   const installPack = async (id) => {
@@ -80,11 +96,17 @@ export default function DesktopSettings() {
       <p className="text-sm text-surface-400 mt-0 mb-6">FixItLab Desktop {status.version}. Runs entirely on this computer.</p>
 
       <Section title="Updates" right={
-        <button className="btn-secondary text-sm inline-flex items-center gap-2" onClick={check} disabled={checking}>
-          <RefreshCw size={14} className={checking ? 'animate-spin' : ''} /> {checking ? 'Checking…' : 'Check for updates'}
-        </button>}>
-        {upd?.offline && (
-          <p className="text-sm text-amber-300 flex items-center gap-2 mt-0"><WifiOff size={14} /> You are offline. Updates are checked automatically when you reconnect.</p>
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          <ConnectionBadge conn={conn} to="/desktop" />
+          <button className="btn-secondary text-sm inline-flex items-center gap-2" onClick={async () => { await conn.recheck(); await check() }} disabled={checking}>
+            <RefreshCw size={14} className={checking ? 'animate-spin' : ''} /> {checking ? 'Checking…' : 'Check for updates'}
+          </button>
+        </div>}>
+        <p className={`text-sm mt-0 mb-3 ${conn.online ? 'text-emerald-300' : conn.online === false ? 'text-red-300' : 'text-surface-400'}`} role="status">
+          {connectionDetail(conn)}
+        </p>
+        {(upd?.offline || conn.online === false) && (
+          <p className="text-sm text-amber-300 flex items-center gap-2 mt-0"><WifiOff size={14} /> Updates cannot be checked or downloaded right now. Your labs, scenarios and progress still work. Use “Check for updates” to retry.</p>
         )}
         {upd?.error && <p role="alert" className="text-sm text-amber-300 mt-0">{upd.error}</p>}
         {app && (
@@ -93,14 +115,20 @@ export default function DesktopSettings() {
               <div>
                 <p className="m-0 text-sm font-semibold text-white">App version {app.current}</p>
                 <p className="m-0 text-xs text-surface-400">
-                  {app.update_available ? `Version ${app.latest} is available${app.required ? ' (required)' : ''}` : 'You have the latest version'}
+                  {app.update_available ? `Version ${app.latest} is available${app.required ? ' (required)' : ''}` : app.latest ? `Latest available: ${app.latest}. You are up to date.` : conn.online === false ? 'Latest version unknown while offline' : 'You have the latest version'}
                 </p>
               </div>
-              {app.update_available && app.download_url && (
-                <button className="btn-primary text-sm" onClick={() => openExternal(app.download_url)}>Download {app.latest}</button>)}
+              {app.update_available && app.download_url && dl?.state !== 'done' && (
+                <button className="btn-primary text-sm" disabled={dl?.state === 'running' || !conn.online} onClick={downloadApp}>
+                  {dl?.state === 'running' ? 'Downloading…' : `Download ${app.latest}`}
+                </button>)}
+              {dl?.state === 'done' && <button className="btn-primary text-sm" onClick={openInstaller}>Install {app.latest}</button>}
             </div>
             {app.update_available && app.notes && <p className="text-xs text-surface-300 mt-2 mb-0 whitespace-pre-line">{app.notes}</p>}
-            {app.update_available && <p className="text-xs text-surface-500 mt-2 mb-0">Your progress is kept. Download the new installer and open it over the current app.</p>}
+            {dl?.state === 'running' && <div className="mt-3"><ProgressBar percent={dl.percent ?? 0} label={dl.message} /></div>}
+            {dl?.state === 'error' && <p role="alert" className="text-xs text-red-300 mt-2 mb-0">{dl.error} <button className="underline" onClick={downloadApp}>Retry</button></p>}
+            {dl?.state === 'done' && <p className="text-xs text-emerald-300 mt-2 mb-0">Downloaded and checksum verified. Choose Install, close FixItLab, and follow the installer. Your progress is kept.</p>}
+            {app.update_available && dl?.state !== 'done' && <p className="text-xs text-surface-500 mt-2 mb-0">{conn.online ? 'Your progress is kept. The installer is checked against its published checksum before it opens.' : 'You are offline. Reconnect to download this update.'}</p>}
           </div>
         )}
         {packs.length > 0 && <h3 className="text-sm font-semibold text-white mt-4 mb-2">Scenario &amp; content packs</h3>}

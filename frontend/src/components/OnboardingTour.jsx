@@ -14,7 +14,7 @@ const TOUR_STEPS = [
   {
     icon: Layers,
     title: 'Browse Technologies',
-    description: 'Start by exploring technologies like Linux, Docker, Kubernetes, and Networking. Subscribe to unlock all scenarios.',
+    description: 'Start by exploring technologies like Linux, Docker, Kubernetes, and Networking. Every scenario is open to you.',
     color: 'accent-purple',
     action: '/technologies',
   },

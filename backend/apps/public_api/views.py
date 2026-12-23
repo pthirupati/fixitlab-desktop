@@ -159,6 +159,10 @@ def _get_subscribed_tech_ids(user):
     """Return set of technology IDs the user has active subscriptions for."""
     from apps.billing.subscription_utils import get_subscribed_technology_ids
 
+    from apps.billing.subscription_utils import is_desktop_mode
+
+    if is_desktop_mode():
+        return None  # desktop: every technology is open
     if not user or not user.is_authenticated:
         return set()
     return get_subscribed_technology_ids(user)
@@ -1205,7 +1209,9 @@ class ExtendLabView(APIView):
         else:
             used = 0
 
-        if used >= self.DAILY_QUOTA:
+        from apps.billing.subscription_utils import is_desktop_mode
+
+        if used >= self.DAILY_QUOTA and not is_desktop_mode():
             return Response(
                 {"error": f"Daily extension limit reached ({self.DAILY_QUOTA}/day). Resets at midnight."},
                 status=429,
@@ -1219,7 +1225,7 @@ class ExtendLabView(APIView):
         return Response({
             "session_id": str(session.id),
             "extensions_used": session.extensions_used,
-            "extensions_remaining": self.DAILY_QUOTA - session.extensions_used,
+            "extensions_remaining": max(0, self.DAILY_QUOTA - session.extensions_used),
             "new_expires_at": session.expires_at.isoformat() if session.expires_at else None,
             "time_remaining": session.time_remaining,
         })
@@ -2986,21 +2992,29 @@ class AchievementsCertificateView(APIView):
 
         if not tech_slug:
             # Return list of technologies eligible for certificates
-            subscribed_techs = TechnologySubscription.objects.filter(
-                user=user, is_active=True
-            ).select_related("technology")
+            from apps.billing.subscription_utils import user_has_complimentary_access as _comp
+            from apps.question_bank.models import Technology as _Tech
+
+            if _comp(user):
+                techs = list(_Tech.objects.filter(is_active=True))
+            else:
+                techs = [
+                    s.technology for s in TechnologySubscription.objects.filter(
+                        user=user, is_active=True
+                    ).select_related("technology")
+                ]
 
             eligible = []
-            for sub in subscribed_techs:
-                total = sub.technology.scenarios.filter(is_active=True).count()
+            for tech_obj in techs:
+                total = tech_obj.scenarios.filter(is_active=True).count()
                 completed = UserScenarioProgress.objects.filter(
                     user=user,
-                    scenario__technology=sub.technology,
+                    scenario__technology=tech_obj,
                     completed=True,
                 ).count()
                 eligible.append({
-                    "technology": sub.technology.name,
-                    "slug": sub.technology.slug,
+                    "technology": tech_obj.name,
+                    "slug": tech_obj.slug,
                     "total_scenarios": total,
                     "completed": completed,
                     "can_generate": completed >= total and total > 0,
@@ -3019,7 +3033,9 @@ class AchievementsCertificateView(APIView):
             user=user, technology=tech, is_active=True
         ).exists()
 
-        if not has_sub and not user.is_staff:
+        from apps.billing.subscription_utils import user_has_complimentary_access as _comp
+
+        if not has_sub and not user.is_staff and not _comp(user):
             return Response(
                 {"error": "Active subscription required for this technology"},
                 status=403,

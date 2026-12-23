@@ -247,7 +247,7 @@ api.interceptors.response.use(
       // denial gets a neutral one. Never redirect — the caller decides whether
       // a 403 means "upgrade", "not yours", or "ignore".
       const msg = code === 'SUBSCRIPTION_REQUIRED' || code === 'SUBSCRIPTION_EXPIRED'
-        ? (data?.detail || data?.error || 'This feature requires an active subscription.')
+        ? (data?.detail || data?.error || 'This feature is not available right now.')
         : (data?.detail || data?.error || data?.message || 'You do not have access to this resource.')
       if (!isAdminPoll) {
         toast.error(msg.length > 120 ? msg.slice(0, 120) + '…' : msg, { id: 'forbidden', duration: 5000 })
