@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Terminal, ArrowRight, Menu, X } from 'lucide-react'
+import { ArrowRight, Menu, X } from 'lucide-react'
 import FxPageChrome from './FxPageChrome'
 import { useFxPage } from '../hooks/useFxPage'
 import { Link, SUPPORT_EMAIL } from '../lib'
@@ -16,7 +16,7 @@ function Nav({ navRef }) {
         <div className="fx-marketing-nav-inner">
           <Link to="/" aria-label="FixItLab home" className="flex items-center gap-[11px] shrink-0 no-underline">
             <span className="w-[38px] h-[38px] rounded-[11px] flex items-center justify-center bg-gradient-to-br from-[var(--fx-ac)] to-[var(--fx-ac2)] shadow-[0_6px_20px_rgba(109,120,255,.45)]">
-              <Terminal size={20} className="text-white" strokeWidth={2} />
+              <span aria-hidden="true" className="text-white font-extrabold leading-none" style={{ fontSize: 20 }}>F</span>
             </span>
             <span className="font-display font-extrabold text-xl tracking-tight text-white hidden sm:inline">FixItLab</span>
           </Link>
@@ -55,7 +55,7 @@ function Footer() {
         <div>
           <Link to="/" className="flex items-center gap-[11px] no-underline mb-[18px] w-fit">
             <span className="w-9 h-9 rounded-[10px] flex items-center justify-center bg-gradient-to-br from-[var(--fx-ac)] to-[var(--fx-ac2)]">
-              <Terminal size={19} className="text-white" strokeWidth={2} />
+              <span aria-hidden="true" className="text-white font-extrabold leading-none" style={{ fontSize: 19 }}>F</span>
             </span>
             <span className="font-display font-extrabold text-[19px] text-white">FixItLab</span>
           </Link>

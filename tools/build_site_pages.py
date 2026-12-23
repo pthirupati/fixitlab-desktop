@@ -48,7 +48,7 @@ def page(name: str, meta: dict, body: str) -> str:
     legal = "".join(link(h, t, "fx-marketing-footer-link") for h, t in NAV["legal"])
     mail = NAV["supportEmail"]
     mark = ('<span class="w-[38px] h-[38px] rounded-[11px] flex items-center justify-center bg-gradient-to-br '
-            f'from-[var(--fx-ac)] to-[var(--fx-ac2)] shadow-[0_6px_20px_rgba(109,120,255,.45)]">{icon(TERMINAL, 20, "text-white")}</span>')
+            f'from-[var(--fx-ac)] to-[var(--fx-ac2)] shadow-[0_6px_20px_rgba(109,120,255,.45)]"><span aria-hidden="true" class="text-white font-extrabold leading-none" style="font-size:20px">F</span></span>')
     scripts = "".join(f'<script src="/{s}"></script>\n' for s in ["config.js", "app.js",
                                                                  *meta.get("scripts", "").split(), "site.js"])
     return f"""<!doctype html>
