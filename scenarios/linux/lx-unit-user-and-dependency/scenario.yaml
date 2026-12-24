@@ -12,57 +12,61 @@ is_free: false
 infrastructure_type: docker
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: batchd.service (the nightly batch runner) fails to start on the rebuilt host. The runbook
-  says it needs its Redis queue unit and a dedicated service account. Bring it up without weakening the unit.
+description: 'CONTEXT: batchd.service (the nightly batch runner) fails to start on the rebuilt host. The
+  runbook says it needs its Redis queue unit and a dedicated service account. Bring it up without weakening
+  the unit.
 
 
-  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
-  a real server; there is no other machine to log in to.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that
+  behaves like a real server; there is no other machine to log in to.
 
 
-  SYMPTOM: `systemctl start batchd` reports a dependency problem; after fixing that, a different failure appears.
+  SYMPTOM: `systemctl start batchd` reports a dependency problem; after fixing that, a different failure
+  appears.
 
 
-  OBJECTIVE: Two stacked faults behind one service: a masked required unit, then a service account that does not
-  exist.
+  OBJECTIVE: Two stacked faults behind one service: a masked required unit, then a service account that
+  does not exist.
 
 
-  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
-  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
-  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
-  string.
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit
+  files, permissions, disk accounting, firewall zones, labels ...), and the collateral-damage constraint
+  must still hold. The checklist updates as you work and each task can be checked on its own. Nothing
+  is graded by looking for a marker or a magic string.
 
 
-  LIMITATIONS: The Redis process is a modelled process with no data or network behaviour. Mask is modelled as a
-  unit state, not as a /dev/null symlink on disk.'
+  LIMITATIONS: The Redis process is a modelled process with no data or network behaviour. Mask is modelled
+  as a unit state, not as a /dev/null symlink on disk.'
 objectives:
 - Find out why the required queue unit cannot be started
 - Create the service account the unit runs as, as a proper system account
 - Start batchd and keep the unit's dependency and user intact
 - Enable batchd at boot
-initial_state: '`systemctl start batchd` reports a dependency problem; after fixing that, a different failure appears.'
+initial_state: '`systemctl start batchd` reports a dependency problem; after fixing that, a different
+  failure appears.'
 hints:
 - order: 1
   cost: 0
-  content: Run `systemctl start batchd` and read the error text; then `systemctl cat batchd` to see which unit it
-    Requires= and which User= it runs as.
+  content: Run `systemctl start batchd` and read the error text; then `systemctl cat batchd` to see which
+    unit it Requires= and which User= it runs as.
 - order: 2
   cost: 10
-  content: '`systemctl status redis-batch` shows how it is loaded. A masked unit is linked to /dev/null and refuses
-    every start, including as a dependency.'
+  content: '`systemctl status redis-batch` shows how it is loaded. A masked unit is linked to /dev/null
+    and refuses every start, including as a dependency.'
 - order: 3
   cost: 25
-  content: '`systemctl unmask redis-batch` undoes a mask. Then try starting batchd again: the next failure is a
-    different one, so read its exit status (217/USER) in `systemctl status batchd`.'
+  content: '`systemctl unmask redis-batch` undoes a mask. Then try starting batchd again: the next failure
+    is a different one, so read its exit status (217/USER) in `systemctl status batchd`.'
 - order: 4
   cost: 40
-  content: '217/USER means systemd could not resolve User=. Check with `getent passwd svc-batch` and create the
-    account the way service accounts are made: `useradd -r -s /sbin/nologin ...`.'
+  content: '217/USER means systemd could not resolve User=. Check with `getent passwd svc-batch` and create
+    the account the way service accounts are made: `useradd -r -s /sbin/nologin ...`.'
 - order: 5
   cost: 60
-  content: '`systemctl unmask redis-batch`, `useradd -r -s /sbin/nologin svc-batch`, `systemctl start batchd`, `systemctl
-    enable batchd`. Do not edit batchd.service to User=root or drop the Requires=.'
-summary: 'Two stacked faults behind one service: a masked required unit, then a service account that does not exist.'
+  content: '`systemctl unmask redis-batch`, `useradd -r -s /sbin/nologin svc-batch`, `systemctl start
+    batchd`, `systemctl enable batchd`. Do not edit batchd.service to User=root or drop the Requires=.'
+summary: 'Two stacked faults behind one service: a masked required unit, then a service account that does
+  not exist.'
 estimated_minutes: 20
 xp_reward: 200
 prerequisites:
@@ -99,20 +103,23 @@ environment:
 tasks:
 - id: task_1
   title: 'batchd Will Not Start: Masked Dependency and Missing User'
-  description: 'Two stacked faults behind one service: a masked required unit, then a service account that does
-    not exist.'
-  background: '`systemctl start batchd` reports a dependency problem; after fixing that, a different failure appears.'
+  description: 'Two stacked faults behind one service: a masked required unit, then a service account
+    that does not exist.'
+  background: '`systemctl start batchd` reports a dependency problem; after fixing that, a different failure
+    appears.'
   validation:
     type: custom_script
     script: check.sh
     error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: redis-batch.service was masked and the svc-batch account did not exist. Unmask the dependency, create
-    svc-batch as a nologin system account, start and enable batchd.
+  summary: redis-batch.service was masked and the svc-batch account did not exist. Unmask the dependency,
+    create svc-batch as a nologin system account, start and enable batchd.
   files_changed: []
   commands_run:
-  - redis-batch.service was masked and the svc-batch account did not exist. Unmask the dependency, create svc-batch
-    as a nologin system account, start and enable batchd.
+  - systemctl unmask redis-batch
+  - useradd -r -s /sbin/nologin svc-batch
+  - systemctl start batchd
+  - systemctl enable batchd
   reference_docs: linux-zero-hero
 guided_mode:
   authored: true
@@ -123,33 +130,46 @@ guided_mode:
     command: '# task:t1'
     next_on: task_check
     title: redis-batch.service is no longer masked
-    instruction: redis-batch.service is no longer masked. Work in the terminal, then press Check this task; the
-      check reads the live state of the host.
+    instruction: redis-batch.service is no longer masked. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
     expected_output: redis-batch.service is no longer masked
   - step: 2
     task: t2
     command: '# task:t2'
     next_on: task_check
     title: svc-batch exists as a nologin system account
-    instruction: svc-batch exists as a nologin system account. Work in the terminal, then press Check this task;
-      the check reads the live state of the host.
+    instruction: svc-batch exists as a nologin system account. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
     expected_output: svc-batch exists as a nologin system account
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
     title: batchd.service is active (running)
-    instruction: batchd.service is active (running). Work in the terminal, then press Check this task; the check
-      reads the live state of the host.
+    instruction: batchd.service is active (running). Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
     expected_output: batchd.service is active (running)
   - step: 4
     task: t4
     command: '# task:t4'
     next_on: task_check
     title: batchd and its dependency are running and batchd is enabled at boot
-    instruction: batchd and its dependency are running and batchd is enabled at boot. Work in the terminal, then
-      press Check this task; the check reads the live state of the host.
+    instruction: batchd and its dependency are running and batchd is enabled at boot. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
     expected_output: batchd and its dependency are running and batchd is enabled at boot
 limitations:
 - The Redis process is a modelled process with no data or network behaviour.
 - Mask is modelled as a unit state, not as a /dev/null symlink on disk.
+solution_explanation: 'Reference solution: redis-batch.service was masked and the svc-batch account did
+  not exist. Unmask the dependency, create svc-batch as a nologin system account, start and enable batchd.
+
+
+  Commands:
+
+  1. systemctl unmask redis-batch
+
+  2. useradd -r -s /sbin/nologin svc-batch
+
+  3. systemctl start batchd
+
+  4. systemctl enable batchd'

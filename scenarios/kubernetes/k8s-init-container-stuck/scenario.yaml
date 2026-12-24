@@ -12,33 +12,36 @@ jira_priority: High
 description: 'CONTEXT: The platform team has raised a ticket: orders Pods Stuck in Init:0/1.
 
 
-  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to worker-3,
-  CoreDNS, an NGINX ingress controller, a metrics-server where the lab needs one, and a toolbox pod (curl, wget,
-  nslookup, nc) for testing from inside the cluster. The shop namespace runs postgres and the orders Deployment.
-  kubectl and ssh <node> work in the lab terminal; YAML can be edited in the Manifest editor.
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30): control plane cp-1 and workers worker-1 to
+  worker-3, CoreDNS, an NGINX ingress controller, a metrics-server where the lab needs one, and a toolbox
+  pod (curl, wget, nslookup, nc) for testing from inside the cluster. The shop namespace runs postgres
+  and the orders Deployment. kubectl and ssh <node> work in the lab terminal; YAML can be edited in the
+  Manifest editor.
 
 
-  SYMPTOM: Both orders pods show Init:0/1 for ever; the app container never starts. The database Service postgres
-  is healthy.
+  SYMPTOM: Both orders pods show Init:0/1 for ever; the app container never starts. The database Service
+  postgres is healthy.
 
 
-  OBJECTIVE: Read an init container''s logs, correct the host and port it waits for, and keep the wait in place.
+  OBJECTIVE: Read an init container''s logs, correct the host and port it waits for, and keep the wait
+  in place.
 
 
-  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
-  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
-  task can be checked on its own; nothing is checked by a marker file.
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every
+  constraint (no security control weakened, nothing unrelated changed) must hold. The checklist updates
+  as you work and each task can be checked on its own; nothing is checked by a marker file.
 
 
-  LIMITATIONS: Init containers run in order and the pod stays Init:N/M until each exits 0. A container''s `sh -c`
-  script is interpreted by a small model that understands until/while loops with nslookup, nc -z, wget/curl and
-  test -f, echo, sleep and exit; other commands fail with `not found` instead of running. A training model of Kubernetes
-  v1.30 semantics, not a real cluster: there is no container runtime, so what a container does when it starts is
-  decided from a small contract per image (listening port, health paths, required environment and files, memory
-  working set). Timings are instant, port-forward is not available (`kubectl top` and the HPA read a declared synthetic
-  load and need metrics-server), and priority/preemption is not modelled.'
-initial_state: Both orders pods show Init:0/1 for ever; the app container never starts. The database Service postgres
-  is healthy.
+  LIMITATIONS: Init containers run in order and the pod stays Init:N/M until each exits 0. A container''s
+  `sh -c` script is interpreted by a small model that understands until/while loops with nslookup, nc
+  -z, wget/curl and test -f, echo, sleep and exit; other commands fail with `not found` instead of running.
+  A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so
+  what a container does when it starts is decided from a small contract per image (listening port, health
+  paths, required environment and files, memory working set). Timings are instant, port-forward is not
+  available (`kubectl top` and the HPA read a declared synthetic load and need metrics-server), and priority/preemption
+  is not modelled.'
+initial_state: Both orders pods show Init:0/1 for ever; the app container never starts. The database Service
+  postgres is healthy.
 objectives:
 - Identify what the init container is waiting for
 - Correct the Service name it probes
@@ -47,19 +50,20 @@ objectives:
 hints:
 - order: 1
   cost: 0
-  content: Init:0/1 means the first of one init containers has not finished. The app container is not the problem
-    yet.
+  content: Init:0/1 means the first of one init containers has not finished. The app container is not
+    the problem yet.
 - order: 2
   cost: 10
-  content: kubectl logs -n shop <orders pod> -c wait-for-db shows what it keeps retrying; kubectl describe pod shows
-    its command.
+  content: kubectl logs -n shop <orders pod> -c wait-for-db shows what it keeps retrying; kubectl describe
+    pod shows its command.
 - order: 3
   cost: 25
-  content: It runs nc -z <host> <port> in a loop. kubectl get svc -n shop lists the real Service name and port.
+  content: It runs nc -z <host> <port> in a loop. kubectl get svc -n shop lists the real Service name
+    and port.
 - order: 4
   cost: 40
-  content: 'Fix the command in the Deployment''s pod template (initContainers[0].command): there are two mistakes,
-    one in the name and one in the port. The change rolls new pods.'
+  content: 'Fix the command in the Deployment''s pod template (initContainers[0].command): there are two
+    mistakes, one in the name and one in the port. The change rolls new pods.'
 - order: 5
   cost: 60
   content: kubectl patch deployment orders -n shop --type=json -p to replace /spec/template/spec/initContainers/0/command
@@ -115,21 +119,23 @@ environment:
 tasks:
 - id: task_1
   title: orders Pods Stuck in Init:0/1
-  description: Read an init container's logs, correct the host and port it waits for, and keep the wait in place.
-  background: Both orders pods show Init:0/1 for ever; the app container never starts. The database Service postgres
-    is healthy.
+  description: Read an init container's logs, correct the host and port it waits for, and keep the wait
+    in place.
+  background: Both orders pods show Init:0/1 for ever; the app container never starts. The database Service
+    postgres is healthy.
   validation:
     type: custom_script
     script: check.sh
-    error_message: The init container probes a name that is not a Service or a port the Service does not expose,
-      it was removed or stubbed, the postgres Deployment or orders image/replicas changed, or pods are not Ready.
+    error_message: The init container probes a name that is not a Service or a port the Service does not
+      expose, it was removed or stubbed, the postgres Deployment or orders image/replicas changed, or
+      pods are not Ready.
 solution:
-  summary: kubectl logs <pod> -c wait-for-db; patch initContainers[0].command to wait for nc -z postgres 5432; pods
-    run Ready; curl http://orders.shop:8081/healthz.
+  summary: kubectl logs <pod> -c wait-for-db; patch initContainers[0].command to wait for nc -z postgres
+    5432; pods run Ready; curl http://orders.shop:8081/healthz.
   files_changed: []
   commands_run:
-  - kubectl logs <pod> -c wait-for-db; patch initContainers[0].command to wait for nc -z postgres 5432; pods run
-    Ready; curl http://orders.shop:8081/healthz.
+  - kubectl logs <pod> -c wait-for-db; patch initContainers[0].command to wait for nc -z postgres 5432;
+    pods run Ready; curl http://orders.shop:8081/healthz.
   reference_docs: kubernetes-fundamentals
 guided_mode:
   authored: true
@@ -140,40 +146,50 @@ guided_mode:
     command: '# task:diagnose'
     next_on: task_check
     title: Read what the init container is doing (describe a pod, or kubectl logs <pod> -c…
-    instruction: kubectl logs -n shop <orders pod> -c wait-for-db prints 'waiting for postgres' forever; kubectl
-      describe pod shows Init Containers. Press Check this task when you are done; the check reads the live cluster
-      state.
+    instruction: kubectl logs -n shop <orders pod> -c wait-for-db prints 'waiting for postgres' forever;
+      kubectl describe pod shows Init Containers. Press Check this task when you are done; the check reads
+      the live cluster state.
     expected_output: Read what the init container is doing (describe a pod, or kubectl logs <pod> -c wait-for-db)
   - step: 2
     task: host
     command: '# task:host'
     next_on: task_check
     title: The init container waits for a host that is a real Service in shop
-    instruction: It probes 'postgress' (typo). kubectl get svc -n shop lists the Service name; patch the Deployment's
-      initContainers[0].command. Press Check this task when you are done; the check reads the live cluster state.
+    instruction: It probes 'postgress' (typo). kubectl get svc -n shop lists the Service name; patch the
+      Deployment's initContainers[0].command. Press Check this task when you are done; the check reads
+      the live cluster state.
     expected_output: The init container waits for a host that is a real Service in shop
   - step: 3
     task: port
     command: '# task:port'
     next_on: task_check
     title: The init container probes the port the Service really exposes
-    instruction: 'kubectl get svc postgres -n shop: the Service port is 5432, not 5433. Press Check this task when
-      you are done; the check reads the live cluster state.'
+    instruction: 'kubectl get svc postgres -n shop: the Service port is 5432, not 5433. Press Check this
+      task when you are done; the check reads the live cluster state.'
     expected_output: The init container probes the port the Service really exposes
   - step: 4
     task: running
     command: '# task:running'
     next_on: task_check
     title: Both orders pods complete the init container, run Ready, and the API answers
-    instruction: kubectl get pods -n shop shows Init:0/1 turn into Running after the rollout; kubectl exec -n shop
-      deploy/toolbox -- curl -s http://orders.shop:8081/healthz Press Check this task when you are done; the check
-      reads the live cluster state.
+    instruction: kubectl get pods -n shop shows Init:0/1 turn into Running after the rollout; kubectl
+      exec -n shop deploy/toolbox -- curl -s http://orders.shop:8081/healthz Press Check this task when
+      you are done; the check reads the live cluster state.
     expected_output: Both orders pods complete the init container, run Ready, and the API answers
 limitations:
-- Init containers run in order and the pod stays Init:N/M until each exits 0. A container's `sh -c` script is interpreted
-  by a small model that understands until/while loops with nslookup, nc -z, wget/curl and test -f, echo, sleep and
-  exit; other commands fail with `not found` instead of running.
-- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
-  container does when it starts is decided from a small contract per image (listening port, health paths, required
-  environment and files, memory working set). Timings are instant, port-forward is not available (`kubectl top`
-  and the HPA read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'
+- Init containers run in order and the pod stays Init:N/M until each exits 0. A container's `sh -c` script
+  is interpreted by a small model that understands until/while loops with nslookup, nc -z, wget/curl and
+  test -f, echo, sleep and exit; other commands fail with `not found` instead of running.
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime,
+  so what a container does when it starts is decided from a small contract per image (listening port,
+  health paths, required environment and files, memory working set). Timings are instant, port-forward
+  is not available (`kubectl top` and the HPA read a declared synthetic load and need metrics-server),
+  and priority/preemption is not modelled.'
+solution_explanation: 'Reference solution: kubectl logs <pod> -c wait-for-db; patch initContainers[0].command
+  to wait for nc -z postgres 5432; pods run Ready; curl http://orders.shop:8081/healthz.
+
+
+  Commands:
+
+  1. kubectl logs <pod> -c wait-for-db; patch initContainers[0].command to wait for nc -z postgres 5432;
+  pods run Ready; curl http://orders.shop:8081/healthz.'

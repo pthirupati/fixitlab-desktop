@@ -12,66 +12,70 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: /root/CONTAINER-TICKET.txt: run the orders status page as rootless container `web` under
-  user webapp (a directory account), on host port 8080, serving /srv/app/data, surviving a reboot, with SELinux
-  enforcing.
+description: 'CONTEXT: /root/CONTAINER-TICKET.txt: run the orders status page as rootless container `web`
+  under user webapp (a directory account), on host port 8080, serving /srv/app/data, surviving a reboot,
+  with SELinux enforcing.
 
 
-  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
-  a real server; there is no other machine to log in to.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that
+  behaves like a real server; there is no other machine to log in to.
 
 
-  SYMPTOM: `su - webapp -c ''podman run ...''` warns about a rootless single mapping and fails while pulling: `potentially
-  insufficient UIDs or GIDs available in user namespace`.
+  SYMPTOM: `su - webapp -c ''podman run ...''` warns about a rootless single mapping and fails while pulling:
+  `potentially insufficient UIDs or GIDs available in user namespace`.
 
 
-  OBJECTIVE: Run a status page as a rootless container for a directory-provided user and make it start at boot with
-  a Quadlet unit and lingering.
+  OBJECTIVE: Run a status page as a rootless container for a directory-provided user and make it start
+  at boot with a Quadlet unit and lingering.
 
 
-  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
-  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
-  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
-  string.
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit
+  files, permissions, disk accounting, firewall zones, labels ...), and the collateral-damage constraint
+  must still hold. The checklist updates as you work and each task can be checked on its own. Nothing
+  is graded by looking for a marker or a magic string.
 
 
-  LIMITATIONS: podman is modelled for ps, images, pull, run, stop/start/restart, rm and logs: user namespaces (subuid/subgid),
-  image names, rootless port limit and the volume SELinux label. User-level systemd is not modelled: the Quadlet
-  file is validated (Image, WantedBy=default.target) and linger is a flag file; no unit is generated or started
-  at ''boot''. The registry is a two-image catalog; nothing is pulled over a network and the container''s HTTP behaviour
-  is a stand-in for httpd-24 serving the mounted directory.'
+  LIMITATIONS: podman is modelled for ps, images, pull, run, stop/start/restart, rm and logs: user namespaces
+  (subuid/subgid), image names, rootless port limit and the volume SELinux label. User-level systemd is
+  not modelled: the Quadlet file is validated (Image, WantedBy=default.target) and linger is a flag file;
+  no unit is generated or started at ''boot''. The registry is a two-image catalog; nothing is pulled
+  over a network and the container''s HTTP behaviour is a stand-in for httpd-24 serving the mounted directory.'
 objectives:
 - Give webapp subordinate UID and GID ranges without touching other users' ranges
 - Run the container as webapp with the fully qualified image, published port and volume
 - Make the page answer 200 under SELinux enforcing
 - 'Start it at boot: a Quadlet .container unit in webapp''s home and loginctl enable-linger'
-initial_state: '`su - webapp -c ''podman run ...''` warns about a rootless single mapping and fails while pulling:
-  `potentially insufficient UIDs or GIDs available in user namespace`.'
+initial_state: '`su - webapp -c ''podman run ...''` warns about a rootless single mapping and fails while
+  pulling: `potentially insufficient UIDs or GIDs available in user namespace`.'
 hints:
 - order: 1
   cost: 0
-  content: 'Read the error from `su - webapp -c ''podman pull ...''` (Check /etc/subuid and /etc/subgid): rootless
-    podman needs ranges for webapp in both files (ops already has 100000:65536, do not overlap it).'
+  content: 'Read the error from `su - webapp -c ''podman pull ...''` (Check /etc/subuid and /etc/subgid):
+    rootless podman needs ranges for webapp in both files (ops already has 100000:65536, do not overlap
+    it).'
 - order: 2
   cost: 10
-  content: '`usermod --add-subuids 200000-265535 --add-subgids 200000-265535 webapp`. Then `podman run` as webapp:
-    use the full registry.access.redhat.com/... name (short names need a TTY), and a host port of 1024 or more.'
+  content: '`usermod --add-subuids 200000-265535 --add-subgids 200000-265535 webapp`. Then `podman run`
+    as webapp: use the full registry.access.redhat.com/... name (short names need a TTY), and a host port
+    of 1024 or more.'
 - order: 3
   cost: 25
-  content: Run it with `-d --name web -p 8080:8080 -v /srv/app/data:/var/www/html:Z IMAGE`. The `:Z` suffix relabels
-    the directory container_file_t; without it the page returns 403 and audit.log shows an AVC for container_t.
+  content: Run it with `-d --name web -p 8080:8080 -v /srv/app/data:/var/www/html:Z IMAGE`. The `:Z` suffix
+    relabels the directory container_file_t; without it the page returns 403 and audit.log shows an AVC
+    for container_t.
 - order: 4
   cost: 40
-  content: 'For boot: create /home/webapp/.config/containers/systemd/web.container with [Container] Image=, PublishPort=,
-    Volume= and [Install] WantedBy=default.target (user units use default.target), own it by webapp.'
+  content: 'For boot: create /home/webapp/.config/containers/systemd/web.container with [Container] Image=,
+    PublishPort=, Volume= and [Install] WantedBy=default.target (user units use default.target), own it
+    by webapp.'
 - order: 5
   cost: 60
-  content: usermod --add-subuids 200000-265535 --add-subgids 200000-265535 webapp; su - webapp -c 'podman run -d
-    --name web -p 8080:8080 -v /srv/app/data:/var/www/html:Z registry.access.redhat.com/ubi9/httpd-24'; write the
-    web.container Quadlet file; chown -R webapp:webapp /home/webapp/.config; loginctl enable-linger webapp; curl
-    -s localhost:8080.
-summary: Run a status page as a rootless container for a directory-provided user and make it start at boot with
-  a Quadlet unit and lingering.
+  content: usermod --add-subuids 200000-265535 --add-subgids 200000-265535 webapp; su - webapp -c 'podman
+    run -d --name web -p 8080:8080 -v /srv/app/data:/var/www/html:Z registry.access.redhat.com/ubi9/httpd-24';
+    write the web.container Quadlet file; chown -R webapp:webapp /home/webapp/.config; loginctl enable-linger
+    webapp; curl -s localhost:8080.
+summary: Run a status page as a rootless container for a directory-provided user and make it start at
+  boot with a Quadlet unit and lingering.
 estimated_minutes: 35
 xp_reward: 350
 prerequisites:
@@ -111,10 +115,10 @@ environment:
 tasks:
 - id: task_1
   title: 'Rootless podman: No subuid Range, Short Image Name, Privileged Port and an SELinux Label'
-  description: Run a status page as a rootless container for a directory-provided user and make it start at boot
-    with a Quadlet unit and lingering.
-  background: '`su - webapp -c ''podman run ...''` warns about a rootless single mapping and fails while pulling:
-    `potentially insufficient UIDs or GIDs available in user namespace`.'
+  description: Run a status page as a rootless container for a directory-provided user and make it start
+    at boot with a Quadlet unit and lingering.
+  background: '`su - webapp -c ''podman run ...''` warns about a rootless single mapping and fails while
+    pulling: `potentially insufficient UIDs or GIDs available in user namespace`.'
   validation:
     type: custom_script
     script: check.sh
@@ -125,9 +129,13 @@ solution:
     in ~webapp/.config/containers/systemd, and loginctl enable-linger webapp.
   files_changed: []
   commands_run:
-  - usermod --add-subuids/--add-subgids for webapp, podman run -d --name web -p 8080:8080 -v /srv/app/data:/var/www/html:Z
-    registry.access.redhat.com/ubi9/httpd-24 as webapp, a web.container Quadlet file with WantedBy=default.target
-    in ~webapp/.config/containers/systemd, and loginctl enable-linger webapp.
+  - usermod --add-subuids 200000-265535 --add-subgids 200000-265535 webapp
+  - su - webapp -c 'podman run -d --name web -p 8080:8080 -v /srv/app/data:/var/www/html:Z registry.access.redhat.com/ubi9/httpd-24'
+  - mkdir -p /home/webapp/.config/containers/systemd
+  - printf '[Container]\nImage=registry.access.redhat.com/ubi9/httpd-24\nPublishPort=8080:8080\nVolume=/srv/app/data:/var/www/html:Z\n\n[Install]\nWantedBy=default.target\n'
+    > /home/webapp/.config/containers/systemd/web.container
+  - chown -R webapp:webapp /home/webapp/.config
+  - loginctl enable-linger webapp
   reference_docs: rhel-linux-zero-hero
 guided_mode:
   authored: true
@@ -138,37 +146,57 @@ guided_mode:
     command: '# task:t1'
     next_on: task_check
     title: webapp has subordinate UID and GID ranges of at least 65536
-    instruction: webapp has subordinate UID and GID ranges of at least 65536. Work in the terminal, then press Check
-      this task; the check reads the live state of the host.
+    instruction: webapp has subordinate UID and GID ranges of at least 65536. Work in the terminal, then
+      press Check this task; the check reads the live state of the host.
     expected_output: webapp has subordinate UID and GID ranges of at least 65536
   - step: 2
     task: t2
     command: '# task:t2'
     next_on: task_check
     title: Container web runs as webapp from the right image, port and volume
-    instruction: Container web runs as webapp from the right image, port and volume. Work in the terminal, then
-      press Check this task; the check reads the live state of the host.
+    instruction: Container web runs as webapp from the right image, port and volume. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
     expected_output: Container web runs as webapp from the right image, port and volume
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
     title: http://127.0.0.1:8080 returns the status page with SELinux enforcing
-    instruction: http://127.0.0.1:8080 returns the status page with SELinux enforcing. Work in the terminal, then
-      press Check this task; the check reads the live state of the host.
+    instruction: http://127.0.0.1:8080 returns the status page with SELinux enforcing. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
     expected_output: http://127.0.0.1:8080 returns the status page with SELinux enforcing
   - step: 4
     task: t4
     command: '# task:t4'
     next_on: task_check
     title: A valid Quadlet unit exists and lingering is enabled for webapp
-    instruction: A valid Quadlet unit exists and lingering is enabled for webapp. Work in the terminal, then press
-      Check this task; the check reads the live state of the host.
+    instruction: A valid Quadlet unit exists and lingering is enabled for webapp. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
     expected_output: A valid Quadlet unit exists and lingering is enabled for webapp
 limitations:
 - 'podman is modelled for ps, images, pull, run, stop/start/restart, rm and logs: user namespaces (subuid/subgid),
   image names, rootless port limit and the volume SELinux label.'
-- 'User-level systemd is not modelled: the Quadlet file is validated (Image, WantedBy=default.target) and linger
-  is a flag file; no unit is generated or started at ''boot''.'
-- The registry is a two-image catalog; nothing is pulled over a network and the container's HTTP behaviour is a
-  stand-in for httpd-24 serving the mounted directory.
+- 'User-level systemd is not modelled: the Quadlet file is validated (Image, WantedBy=default.target)
+  and linger is a flag file; no unit is generated or started at ''boot''.'
+- The registry is a two-image catalog; nothing is pulled over a network and the container's HTTP behaviour
+  is a stand-in for httpd-24 serving the mounted directory.
+solution_explanation: 'Reference solution: usermod --add-subuids/--add-subgids for webapp, podman run
+  -d --name web -p 8080:8080 -v /srv/app/data:/var/www/html:Z registry.access.redhat.com/ubi9/httpd-24
+  as webapp, a web.container Quadlet file with WantedBy=default.target in ~webapp/.config/containers/systemd,
+  and loginctl enable-linger webapp.
+
+
+  Commands:
+
+  1. usermod --add-subuids 200000-265535 --add-subgids 200000-265535 webapp
+
+  2. su - webapp -c ''podman run -d --name web -p 8080:8080 -v /srv/app/data:/var/www/html:Z registry.access.redhat.com/ubi9/httpd-24''
+
+  3. mkdir -p /home/webapp/.config/containers/systemd
+
+  4. printf ''[Container]\nImage=registry.access.redhat.com/ubi9/httpd-24\nPublishPort=8080:8080\nVolume=/srv/app/data:/var/www/html:Z\n\n[Install]\nWantedBy=default.target\n''
+  > /home/webapp/.config/containers/systemd/web.container
+
+  5. chown -R webapp:webapp /home/webapp/.config
+
+  6. loginctl enable-linger webapp'

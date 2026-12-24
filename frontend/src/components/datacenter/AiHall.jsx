@@ -2,14 +2,16 @@ import { Component, Suspense, useCallback, useEffect, useRef, useState } from 'r
 import { lazyWithRetry } from '../../utils/lazyWithRetry'
 import { detectWebGL } from './webglSupport'
 import { useGlRecovery } from './glRecovery'
-import { ROOMS } from './aiHallLayout'
+import { AREA_LABEL, FLOOR_H, ROOMS, WALLS, areaAt, levelOf } from './aiHallLayout'
+import { DeviceDetail, Overview } from './aiHallPanels'
+import { Workstation } from './aiHallWorkstation'
+import { createHallAudio } from './hallAudio'
 import './AiHall.css'
 
 const LazyScene = lazyWithRetry(() => import('./AiHallScene'))
 const LOW_KEY = 'fixitlab.dc.aihall.low'
-const HOT_SWAP = ['drive', 'psu', 'fan']
-const KIND_LABEL = { gpu: 'GPUs', cpu: 'CPUs', dimm: 'Memory (DIMMs)', drive: 'NVMe drives', nic: 'Network adapters', psu: 'Power supplies', fan: 'Fans' }
-const STATUS_LABEL = { up: 'Running', off: 'Powered off', 'no-power': 'No power', 'post-failed': 'POST failed' }
+const MUTE_KEY = 'fixitlab.dc.aihall.muted'
+const ON_FLOOR = ['hall', 'hot', 'network', 'noc']
 
 class SceneBoundary extends Component {
   state = { failed: false }
@@ -24,277 +26,64 @@ class SceneBoundary extends Component {
   }
 }
 
-const readLow = () => {
-  try { return window.localStorage?.getItem(LOW_KEY) === '1' } catch { return false }
+const readFlag = (key) => {
+  try { return window.localStorage?.getItem(key) === '1' } catch { return false }
+}
+const writeFlag = (key, on) => {
+  try { window.localStorage?.setItem(key, on ? '1' : '0') } catch { /* private mode */ }
 }
 
-/** Terminal of the workstation; `ssh` moves the session onto a server. */
-function Terminal({ exec, session, setSession }) {
-  const { host, lines, history } = session
-  const [line, setLine] = useState('')
-  const [cursor, setCursor] = useState(-1)
-  const end = useRef(null)
-  const input = useRef(null)
-  const queue = useRef(Promise.resolve())
-  const hostRef = useRef(host)
-  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [lines])
-  useEffect(() => { input.current?.focus() }, [])
-
-  const promptFor = (h) => (h === 'workstation' ? 'tech@workstation:~$' : `root@${h}:~#`)
-  const prompt = promptFor(host)
-
-  // Commands typed while one is still running are queued, and run on the host the previous one left us on.
-  const submit = (e) => {
-    e.preventDefault()
-    const cmd = line.trim()
-    setLine('')
-    setCursor(-1)
-    queue.current = queue.current.then(async () => {
-      if (cmd === 'clear') { setSession((s) => ({ ...s, lines: [] })); return }
-      const from = hostRef.current
-      const res = cmd ? await exec(cmd, from) : { ok: true, output: '', host: from }
-      if (res.ok) hostRef.current = res.host
-      const out = res.ok ? res.output : res.error
-      setSession((s) => ({
-        host: hostRef.current,
-        history: cmd ? [...s.history, cmd].slice(-100) : s.history,
-        lines: [...s.lines, `${promptFor(from)} ${cmd}`, ...(out ? [out] : [])].slice(-300),
-      }))
-    })
-  }
-
-  const onKeyDown = (e) => {
-    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
-    e.preventDefault()
-    const next = e.key === 'ArrowUp' ? Math.min(history.length - 1, cursor + 1) : Math.max(-1, cursor - 1)
-    setCursor(next)
-    setLine(next < 0 ? '' : history[history.length - 1 - next])
-  }
-
-  return (
-    <div className="aih-term" onClick={() => input.current?.focus()}>
-      <pre data-testid="aih-term-output">{lines.join('\n')}</pre>
-      <form onSubmit={submit}>
-        <span>{prompt}</span>
-        <input ref={input} value={line} onChange={(e) => setLine(e.target.value)} onKeyDown={onKeyDown}
-          aria-label="Terminal command" autoComplete="off" autoCapitalize="off" spellCheck={false} />
-      </form>
-      <div ref={end} />
-    </div>
-  )
+const startPose = (room) => {
+  const { x, z, yaw, pitch, level } = ROOMS[room]
+  return { x, z, yaw, pitch, y: level * FLOOR_H }
 }
 
-/** The web page a server's BMC serves. Every request goes over the simulated out-of-band network. */
-function BmcConsole({ hall, exec }) {
-  const [ip, setIp] = useState(hall.servers[0].bmc_ip)
-  const [user, setUser] = useState('')
-  const [password, setPassword] = useState('')
-  const [signedIn, setSignedIn] = useState(false)
-  const [error, setError] = useState('')
-  const [page, setPage] = useState({ title: '', text: '' })
-  const quote = (v) => `'${v.replace(/'/g, '')}'`
-  const ipmi = (command) => exec(`ipmitool -I lanplus -H ${ip} -U ${quote(user)} -P ${quote(password)} ${command}`, 'workstation')
-
-  const show = async (title, command) => {
-    const res = await ipmi(command)
-    const text = res.ok ? res.output : res.error
-    if (text.startsWith('Error:')) { setSignedIn(false); setError(text); return }
-    setPage({ title, text })
-  }
-  const login = async (e) => {
-    e.preventDefault()
-    setError('')
-    const res = await ipmi('chassis status')
-    const text = res.ok ? res.output : res.error
-    if (text.startsWith('Error:')) { setError(text); return }
-    setSignedIn(true)
-    setPage({ title: 'Power status', text })
-  }
-
-  return (
-    <div className="aih-bmc">
-      <label>BMC address
-        <select value={ip} onChange={(e) => { setIp(e.target.value); setSignedIn(false); setError('') }}>
-          {hall.servers.map((s) => <option key={s.id} value={s.bmc_ip}>{s.bmc_ip} ({s.id})</option>)}
-        </select>
-      </label>
-      {!signedIn ? (
-        <form onSubmit={login}>
-          <label>User<input value={user} onChange={(e) => setUser(e.target.value)} autoComplete="off" /></label>
-          <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" /></label>
-          <button type="submit">Sign in to BMC</button>
-          <p className="aih-hint">Training credentials: {hall.bmc_user} / {hall.bmc_password}</p>
-        </form>
-      ) : (
-        <>
-          <div className="aih-row">
-            <button type="button" onClick={() => show('Power status', 'chassis status')}>Status</button>
-            <button type="button" onClick={() => show('Power on', 'chassis power on')}>Power on</button>
-            <button type="button" onClick={() => show('Power off', 'chassis power off')}>Power off</button>
-            <button type="button" onClick={() => show('Power cycle', 'chassis power cycle')}>Power cycle</button>
-            <button type="button" onClick={() => show('Sensors', 'sensor')}>Sensors</button>
-            <button type="button" onClick={() => show('Event log (SEL)', 'sel list')}>Event log</button>
-            <button type="button" onClick={() => show('Event log', 'sel clear')}>Clear log</button>
-            <button type="button" onClick={() => show('Inventory', 'fru')}>Inventory</button>
-          </div>
-          <h4>{page.title}</h4>
-          <pre data-testid="aih-bmc-output">{page.text}</pre>
-        </>
-      )}
-      {error && <p className="aih-error" role="alert">{error}</p>}
-    </div>
-  )
-}
-
-function Workstation({ hall, exec, session, setSession, onClose }) {
-  const [tab, setTab] = useState('term')
+/** Floor plan with the walker on it. */
+function MiniMap({ player }) {
+  const [pose, setPose] = useState(() => ({ ...player.current }))
   useEffect(() => {
-    const onKey = (e) => { if (e.code === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+    const t = setInterval(() => setPose({ ...player.current }), 200)
+    return () => clearInterval(t)
+  }, [player])
+  const level = levelOf(pose.y)
   return (
-    <div className="aih-ws" role="dialog" aria-label="Workstation">
-      <header>
-        <button type="button" aria-pressed={tab === 'term'} onClick={() => setTab('term')}>Terminal</button>
-        <button type="button" aria-pressed={tab === 'bmc'} onClick={() => setTab('bmc')}>BMC web console</button>
-        <span>{hall.workstation_ip} · type help</span>
-        <button type="button" onClick={onClose}>Stand up (Esc)</button>
-      </header>
-      {tab === 'term' ? <Terminal exec={exec} session={session} setSession={setSession} /> : <BmcConsole hall={hall} exec={exec} />}
-    </div>
+    <svg className="aih-map" viewBox="-14.5 -12.5 29 35" aria-label={`Floor ${level + 1} map`} role="img">
+      {WALLS[level].map((w, i) => <rect key={i} x={w.x - w.w / 2} y={w.z - w.d / 2} width={Math.max(w.w, 0.25)} height={Math.max(w.d, 0.25)} />)}
+      <g transform={`translate(${pose.x} ${pose.z}) rotate(${(-pose.yaw * 180) / Math.PI})`}>
+        <path d="M0 -1.3 L0.8 0.8 L-0.8 0.8 Z" className="me" />
+      </g>
+    </svg>
   )
 }
 
-function ServerDetail({ server, selection, select, view, setView, act, busy }) {
-  const part = server.parts.find((p) => p.id === selection.part)
-  const cable = server.cables.find((c) => c.id === selection.cable)
-  const power = (op) => act('aihall_power', { server: server.id, op })
-  return (
-    <section aria-label={`Server ${server.id}`}>
-      <button type="button" className="aih-link" onClick={() => { select(null); setView('walk') }}>&larr; All servers</button>
-      <h3>{server.id} <small>{server.vendor} {server.model}</small></h3>
-      <p>Rack {server.rack} U{server.u} · OS {server.os_ip} · BMC {server.bmc_ip}</p>
-      <p data-testid="aih-status">
-        <b className={`aih-badge ${server.status}`}>{STATUS_LABEL[server.status]}</b> {server.watts} W
-        {server.gpu_temp != null && ` · GPU ${server.gpu_temp} °C`}{server.throttling && ' · throttling'}
-      </p>
-      <div className="aih-row">
-        <button type="button" aria-pressed={view === 'service'} onClick={() => setView('service')}>Pull out on lift</button>
-        <button type="button" aria-pressed={view === 'rear'} onClick={() => setView('rear')}>Look at rear</button>
-        <button type="button" aria-pressed={view === 'walk'} onClick={() => setView('walk')}>Step back</button>
-      </div>
-      <div className="aih-row">
-        {server.power === 'on'
-          ? <button type="button" disabled={busy} onClick={() => power('off')}>Power off</button>
-          : <button type="button" disabled={busy} onClick={() => power('on')}>Power on</button>}
-        <button type="button" disabled={busy} onClick={() => power('cycle')}>Power cycle</button>
-        <button type="button" disabled={busy} onClick={() => act('aihall_lid', { server: server.id, open: !server.lid_open })}>
-          {server.lid_open ? 'Close lid' : 'Open lid'}
-        </button>
-      </div>
-
-      {part && (
-        <div className="aih-selected" data-testid="aih-selected">
-          <b>{part.slot}</b> · {part.label}
-          <br />{part.present ? `Serial ${part.serial} · ${part.health === 'ok' ? 'healthy' : 'FAILED'}` : 'Slot is empty'}
-          <br /><em>{HOT_SWAP.includes(part.kind) ? 'Hot-swappable' : 'Needs: server off, all power cords out, lid open'}</em>
-          <div className="aih-row">
-            {part.present
-              ? <button type="button" disabled={busy} onClick={() => act('aihall_part', { server: server.id, part: part.id, op: 'remove' })}>Remove {part.slot}</button>
-              : <button type="button" disabled={busy} onClick={() => act('aihall_part', { server: server.id, part: part.id, op: 'install' })}>Install new part in {part.slot}</button>}
-          </div>
-        </div>
-      )}
-      {cable && (
-        <div className="aih-selected" data-testid="aih-selected">
-          <b>{cable.port}</b> {cable.type} cable to {cable.to} · {cable.connected ? 'connected' : 'UNPLUGGED'}
-          <div className="aih-row">
-            <button type="button" disabled={busy} onClick={() => act('aihall_cable', { server: server.id, cable: cable.id, connected: !cable.connected })}>
-              {cable.connected ? `Unplug ${cable.port}` : `Plug in ${cable.port}`}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {Object.keys(KIND_LABEL).map((kind) => (
-        <div key={kind} className="aih-group">
-          <span>{KIND_LABEL[kind]}</span>
-          <div>
-            {server.parts.filter((p) => p.kind === kind).map((p) => (
-              <button type="button" key={p.id} aria-pressed={selection.part === p.id}
-                className={!p.present ? 'empty' : p.health !== 'ok' ? 'bad' : ''}
-                title={!p.present ? 'empty slot' : p.health}
-                onClick={() => select({ server: server.id, part: p.id })}>{p.slot}</button>
-            ))}
-          </div>
-        </div>
-      ))}
-      <div className="aih-group">
-        <span>Cables (rear)</span>
-        <div>
-          {server.cables.map((c) => (
-            <button type="button" key={c.id} aria-pressed={selection.cable === c.id} className={c.connected ? '' : 'bad'}
-              title={`${c.type} to ${c.to}`} onClick={() => select({ server: server.id, cable: c.id })}>
-              {c.type === 'power' ? `${c.port} cord` : c.port}
-            </button>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function Overview({ hall, select, setView, act, busy, selection }) {
-  const plant = [
-    ...hall.ups.map((u) => ({ id: u.id, on: u.online })),
-    ...hall.pdus.map((u) => ({ id: u.id, on: u.on })),
-    ...hall.cracs.map((u) => ({ id: u.id, on: u.running })),
-  ]
-  return (
-    <section>
-      <h3>Shift tickets</h3>
-      {hall.issues.length === 0
-        ? <p className="aih-ok" data-testid="aih-healthy">All systems healthy.</p>
-        : (
-          <ul className="aih-issues">
-            {hall.issues.map((i) => <li key={`${i.server}-${i.text}`}>{i.server ? <b>{i.server}: </b> : null}{i.text}</li>)}
-          </ul>
-        )}
-      <h3>GPU servers</h3>
-      {hall.servers.map((s) => (
-        <button type="button" key={s.id} className="aih-server" onClick={() => { select({ server: s.id }); setView('service') }}>
-          <b>{s.id}</b> {s.vendor} · rack {s.rack} U{s.u}
-          <span className={`aih-badge ${s.status}`}>{STATUS_LABEL[s.status]}</span>
-        </button>
-      ))}
-      <h3>Power and cooling <small>inlet {hall.inlet_c} °C</small></h3>
-      {plant.map((u) => (
-        <div key={u.id} className={`aih-unit${selection?.unit === u.id ? ' sel' : ''}`}>
-          <span>{u.id}</span><span className={u.on ? 'aih-ok' : 'aih-error'}>{u.on ? 'on' : 'off'}</span>
-          <button type="button" disabled={busy} onClick={() => act('aihall_plant', { unit: u.id, on: !u.on })}>
-            {u.on ? `Switch off ${u.id}` : `Switch on ${u.id}`}
-          </button>
-        </div>
-      ))}
-    </section>
-  )
-}
-
-/** Walkable AI GPU hall: 3D view, service panel and workstation over the server-side hall model. */
+/** Walkable AI datacenter: 3D building, service panel and workstation over the server-side hall model. */
 export default function AiHall({ hall, onAction, onClose }) {
   const [selection, select] = useState(null)
   const [view, setView] = useState('walk')
-  const [teleport, setTeleport] = useState({ room: 'hall', n: 0 })
+  const [tab, setTab] = useState('shift')
   const [deskOpen, setDeskOpen] = useState(false)
   const [session, setSession] = useState({ host: 'workstation', lines: ['Workstation ready. Type help.'], history: [] })
   const [notice, setNotice] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [low, setLow] = useState(readLow)
+  const [low, setLow] = useState(() => readFlag(LOW_KEY))
+  const [muted, setMuted] = useState(() => readFlag(MUTE_KEY))
   const [fps, setFps] = useState(0)
+  const [area, setArea] = useState('entrance')
+  const [hover, setHover] = useState('')
+  const [locked, setLocked] = useState(false)
+  const [riding, setRiding] = useState(false)
+  const [acked, setAcked] = useState('')
   const [webgl] = useState(() => detectWebGL())
+  const [audio] = useState(() => createHallAudio())
+  const player = useRef(null)
+  if (!player.current) player.current = startPose('entrance')
+  player.current.badge = hall.badge
+  const lift = useRef(null)
+  const root = useRef(null)
   const { glGeneration, glLost, onContextLost, onContextRestored } = useGlRecovery()
   const busyRef = useRef(false)
+
+  const say = useCallback((text, ok = true) => setNotice({ ok, text }), [])
 
   const act = useCallback(async (action, payload) => {
     if (busyRef.current) return
@@ -303,47 +92,131 @@ export default function AiHall({ hall, onAction, onClose }) {
     const res = await onAction(action, payload)
     busyRef.current = false
     setBusy(false)
-    setNotice({ ok: res?.ok !== false, text: res?.ok === false ? res.error : res?.message })
-  }, [onAction])
-  const exec = useCallback((line, host) => onAction('aihall_exec', { line, host }), [onAction])
+    if (res?.ok === false) { audio.play('denied'); say(res.error, false); return }
+    if (action === 'aihall_part' || action === 'aihall_cable') audio.play('click')
+    if (action === 'aihall_power') audio.play('beep')
+    if (action === 'aihall_badge') audio.play('badge')
+    if (res?.reward) audio.play(res.reward)
+    // A drain typed for the learner by the panel answers with an empty shell message.
+    say(res?.message || res?.output || (action === 'aihall_exec' ? 'Scheduler updated' : ''))
+  }, [onAction, say, audio])
+  const exec = useCallback(async (line, host) => {
+    const res = await onAction('aihall_exec', { line, host })
+    if (res?.reward) audio.play(res.reward)
+    return res
+  }, [onAction, audio])
 
   const goRoom = (room) => {
+    if (ROOMS[room].secure && !hall.badge) {
+      audio.play('denied')
+      say('Access denied: sign in at reception and collect your badge first.', false)
+      return
+    }
+    lift.current = null
+    setRiding(false)
     setView('walk')
-    setTeleport((t) => ({ room, n: t.n + 1 }))
+    setDeskOpen(false)
+    Object.assign(player.current, startPose(room))
+    setArea(areaAt(player.current.x, player.current.z, player.current.y))
   }
   const onSceneSelect = useCallback((sel) => {
+    if (sel.unit) { select(sel); setView('walk'); setTab('plant'); return }
     select(sel)
-    // Clicking a closed server from across the room brings it out; parts and cables keep the current view.
-    if (sel.server && !sel.part && !sel.cable) setView((v) => (v === 'walk' ? 'service' : v))
+    // Clicking a closed device from across the room brings it out; parts and cables keep the current view.
+    if (!sel.part && !sel.cable) setView((v) => (v === 'walk' ? 'service' : v))
     else if (sel.cable) setView((v) => (v === 'walk' ? 'rear' : v))
-    else if (sel.unit) setView('walk')
   }, [])
   const openDesk = useCallback(() => { setDeskOpen(true); setView('walk') }, [])
   const closeDesk = useCallback(() => setDeskOpen(false), [])
-  const toggleLow = () => {
-    setLow((v) => {
-      try { window.localStorage?.setItem(LOW_KEY, v ? '0' : '1') } catch { /* private mode */ }
-      return !v
-    })
+  const onBadge = useCallback(() => { if (!hall.badge) act('aihall_badge', {}); else say('You already have your badge.') }, [hall.badge, act, say])
+  const openStore = useCallback(() => { select(null); setView('walk'); setTab('store') }, [])
+  const openCases = useCallback(() => { select(null); setView('walk'); setTab('store') }, [])
+  const onExitFocus = useCallback(() => setView('walk'), [])
+  const onLift = useCallback((level) => {
+    const p = player.current
+    if (lift.current || levelOf(p.y) === level) return
+    Object.assign(p, { x: 13, z: -10.8, yaw: Math.PI / 2, pitch: 0 })
+    lift.current = { from: p.y, to: level * FLOOR_H, t: 0 }
+    setRiding(true)
+    audio.play('lift')
+  }, [audio])
+  const onLiftDone = useCallback(() => { setRiding(false); audio.play('lift') }, [audio])
+  const onStep = useCallback(() => audio.play('step'), [audio])
+  const onDoor = useCallback((kind) => {
+    audio.play(kind)
+    if (kind === 'denied') say('Locked door: collect your badge at reception.', false)
+  }, [audio, say])
+
+  const toggleLow = () => setLow((v) => { writeFlag(LOW_KEY, !v); return !v })
+  const toggleMuted = () => setMuted((v) => { writeFlag(MUTE_KEY, !v); return !v })
+  const fullScreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen?.()
+    else root.current?.requestFullscreen?.()?.catch?.(() => say('Full screen is not available here.', false))
   }
 
   useEffect(() => {
-    if (!notice) return undefined
-    const t = setTimeout(() => setNotice(null), 5000)
+    if (!notice?.text) return undefined
+    const t = setTimeout(() => setNotice(null), 6000)
     return () => clearTimeout(t)
   }, [notice])
 
-  const server = hall.servers.find((s) => s.id === selection?.server)
+  // Sound starts with the first gesture (autoplay rules) and stops when the hall closes.
+  useEffect(() => {
+    const start = () => audio.start()
+    window.addEventListener('pointerdown', start)
+    window.addEventListener('keydown', start)
+    return () => {
+      window.removeEventListener('pointerdown', start)
+      window.removeEventListener('keydown', start)
+      audio.close()
+    }
+  }, [audio])
+  useEffect(() => { audio.setMuted(muted) }, [audio, muted])
+  useEffect(() => { audio.setArea(area) }, [audio, area])
+
+  const alarmKey = hall.issues.map((i) => `${i.device}:${i.text}`).join('|')
+  const critical = hall.issues.some((i) => i.severity === 'critical')
+  const sounding = hall.issues.length > 0 && acked !== alarmKey && ON_FLOOR.includes(area)
+  useEffect(() => {
+    if (!sounding) return undefined
+    const beep = () => audio.play(critical ? 'critical' : 'warning')
+    beep()
+    const t = setInterval(beep, critical ? 4500 : 9000)
+    return () => clearInterval(t)
+  }, [sounding, critical, audio])
+
+  // Deliveries are timed on the server: ask again while one is on its way.
+  const inTransit = hall.tickets.some((t) => t.status === 'shipped')
+  useEffect(() => {
+    if (!inTransit) return undefined
+    const t = setInterval(() => { if (!busyRef.current) onAction('aihall_tick', {}) }, 3000)
+    return () => clearInterval(t)
+  }, [inTransit, onAction])
+  const waiting = hall.tickets.filter((t) => t.status === 'at-dock').length
+  useEffect(() => { if (waiting) { audio.play('beep'); say('Delivery at the loading dock.') } }, [waiting, audio, say])
+
+  useEffect(() => {
+    const onLock = () => setLocked(Boolean(document.pointerLockElement))
+    document.addEventListener('pointerlockchange', onLock)
+    return () => document.removeEventListener('pointerlockchange', onLock)
+  }, [])
+
+  const device = hall.devices.find((d) => d.id === selection?.device)
+  const level = levelOf(player.current.y)
 
   return (
-    <div className="aih-root">
+    <div className="aih-root" ref={root}>
       <header className="aih-bar">
         <button type="button" onClick={onClose}>&larr; Back to console</button>
-        <strong>AI GPU Hall</strong>
+        <strong>AI Datacenter</strong>
         <nav aria-label="Rooms">
-          {Object.entries(ROOMS).map(([id, r]) => <button type="button" key={id} onClick={() => goRoom(id)}>{r.label}</button>)}
+          {Object.entries(ROOMS).map(([id, r]) => (
+            <button type="button" key={id} onClick={() => goRoom(id)} className={r.secure && !hall.badge ? 'locked' : ''}>{r.label}</button>
+          ))}
         </nav>
         <button type="button" onClick={openDesk}>Open workstation</button>
+        <button type="button" aria-pressed={!muted} onClick={toggleMuted}>Sound {muted ? 'off' : 'on'}</button>
+        <button type="button" onClick={fullScreen}>Full screen</button>
         <button type="button" aria-pressed={low} onClick={toggleLow}>Low graphics</button>
       </header>
       <div className="aih-main">
@@ -354,23 +227,48 @@ export default function AiHall({ hall, onAction, onClose }) {
             <div className="aih-fallback" role="alert">The graphics device keeps resetting. Your lab is safe: carry on from the panel on the right.</div>
           ) : (
             <SceneBoundary>
-              <Suspense fallback={<div className="aih-fallback">Loading the hall…</div>}>
-                <LazyScene hall={hall} selection={selection} view={view} teleport={teleport} low={low} walking={!deskOpen}
-                  glKey={glGeneration} onSelect={onSceneSelect} onWorkstation={openDesk}
+              <Suspense fallback={<div className="aih-fallback">Loading the building…</div>}>
+                <LazyScene hall={hall} player={player} lift={lift} selection={selection} view={view} low={low}
+                  walking={!deskOpen} glKey={glGeneration} onSelect={onSceneSelect} onExitFocus={onExitFocus}
+                  onBadge={onBadge} onDesk={openDesk} onStore={openStore} onTickets={openCases} onLift={onLift}
+                  onLiftDone={onLiftDone} onPlace={setArea} onHover={setHover} onStep={onStep} onDoor={onDoor}
                   onContextLost={onContextLost} onContextRestored={onContextRestored} onFps={setFps} />
               </Suspense>
             </SceneBoundary>
           )}
-          {glLost === 'restoring' && <div className="aih-overlay-note" role="status">The graphics device was reset. Restoring the hall…</div>}
-          <div className="aih-help">WASD walk · drag to look · Shift run · click a server, part, cable or unit <span data-testid="aih-fps">{fps ? `· ${fps} FPS` : ''}</span></div>
+          {glLost === 'restoring' && <div className="aih-overlay-note" role="status">The graphics device was reset. Restoring the building…</div>}
+          <div className="aih-hud" data-testid="aih-hud">
+            <b>Floor {level + 1} · {AREA_LABEL[area]}</b>
+            <span>Badge {hall.badge ? 'issued' : 'not issued'} · ESD {hall.esd ? 'on' : 'off'}</span>
+            <span className="aih-coins" data-testid="aih-score">● {hall.score} points</span>
+            {hall.issues.length > 0 && (
+              <span className={`aih-alarm ${critical ? 'critical' : ''}`}>
+                {hall.issues.length} alarm{hall.issues.length > 1 ? 's' : ''}
+                {acked !== alarmKey && <button type="button" onClick={() => { setAcked(alarmKey); audio.play('ack') }}>Silence</button>}
+              </span>
+            )}
+          </div>
+          <MiniMap player={player} />
+          {locked && <div className="aih-crosshair" aria-hidden="true" />}
+          {hover && !deskOpen && <div className="aih-target">{locked ? 'E / click · ' : ''}{hover}</div>}
+          {riding && <div className="aih-overlay-note" role="status">Lift moving…</div>}
+          <div className="aih-help">
+            WASD walk · click to look (Esc frees the mouse) · E use · Shift run <span data-testid="aih-fps">{fps ? `· ${fps} FPS` : ''}</span>
+          </div>
           {notice?.text && <div className={`aih-notice ${notice.ok ? '' : 'bad'}`} role="status">{notice.text}</div>}
-          {deskOpen && <Workstation hall={hall} exec={exec} session={session} setSession={setSession} onClose={closeDesk} />}
+          {deskOpen && <Workstation hall={hall} exec={exec} act={act} busy={busy} session={session} setSession={setSession} onClose={closeDesk} />}
         </div>
         <aside className="aih-panel">
-          {server
-            ? <ServerDetail server={server} selection={selection} select={select} view={view} setView={setView} act={act} busy={busy} />
-            : <Overview hall={hall} select={select} setView={setView} act={act} busy={busy} selection={selection} />}
-          <p className="aih-hint">Training simulation: three GPU servers, their cabling and room plant, with a simulated shell and BMC. Nothing here talks to real hardware, and it is not graded.</p>
+          {!hall.badge && (
+            <div className="aih-selected">
+              You are outside. Walk in through the glass doors and click the reception desk.
+              <div className="aih-row"><button type="button" disabled={busy} onClick={onBadge}>Sign in and collect badge</button></div>
+            </div>
+          )}
+          {device
+            ? <DeviceDetail hall={hall} device={device} selection={selection} select={select} view={view} setView={setView} act={act} busy={busy} />
+            : <Overview hall={hall} tab={tab} setTab={setTab} select={select} setView={setView} act={act} busy={busy} selection={selection} />}
+          <p className="aih-hint">Training simulation with generic hardware and a simplified shell, BMC and vendor process. Nothing here talks to real equipment, and it is not graded.</p>
         </aside>
       </div>
     </div>

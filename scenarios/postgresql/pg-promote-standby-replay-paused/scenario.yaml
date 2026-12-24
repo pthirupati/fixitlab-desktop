@@ -11,49 +11,66 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: High
-description: |-
-  CONTEXT: pg_promote() returns false: the standby's WAL replay was paused for maintenance. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
-
-  SYMPTOM / STARTING STATE: The primary is gone. SELECT pg_promote(); returns false and a warning says the server did not promote. The standby is still in recovery. pg_last_wal_receive_lsn() is 0/5000000 but pg_last_wal_replay_lsn() is only 0/3A00000: 22 MB received but not replayed.
-
-  OBJECTIVE: Promote a standby without losing the WAL it already received: resume replay, confirm it caught up, then promote.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+description: "CONTEXT: pg_promote() returns false: the standby's WAL replay was paused for maintenance.
+  A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in
+  the SQL editor.\n\nENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite
+  (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(),
+  pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on
+  a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and
+  the WAL archiver are small tables whose values are facts written for this lab, and the consequences
+  (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster
+  settings) are modelled rules. There is no real MVCC, WAL, planner or network.\n\nSYMPTOM / STARTING
+  STATE: The primary is gone. SELECT pg_promote(); returns false and a warning says the server did not
+  promote. The standby is still in recovery. pg_last_wal_receive_lsn() is 0/5000000 but pg_last_wal_replay_lsn()
+  is only 0/3A00000: 22 MB received but not replayed.\n\nOBJECTIVE: Promote a standby without losing the
+  WAL it already received: resume replay, confirm it caught up, then promote.\nTask: SELECT pg_is_in_recovery(),
+  pg_is_wal_replay_paused(), pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();  and  \\! tail -n 5
+  /var/log/postgresql/postgresql-16-main.log\n\nAfter your script:\n  - the server is promoted: it is
+  no longer in recovery;\n  - everything it had received was replayed first (replay lsn equals the receive
+  lsn): nothing was thrown away;\n  - replay is no longer paused and the server log shows the new timeline.\n\nschema.sql
+  is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns,
+  then Check Solution to grade it.\n\nThis lab runs on the PostgreSQL dialect layer (a stand-in on SQLite,
+  see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape
+  work against a modelled server. Use the SQL Console tab to explore interactively.\n\nVERIFY: Check Solution
+  applies your script to a fresh database and runs visible and hidden tests against the result (rows,
+  constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording,
+  and a shortcut such as deleting data or dropping a constraint fails the tests.\n\nLIMITATIONS: This
+  is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds)
+  and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or
+  SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: read the recovery state: paused, received vs replayed LSN'
-initial_state: 'The primary is gone. SELECT pg_promote(); returns false and a warning says the server did not promote.
-  The standby is still in recovery. pg_last_wal_receive_lsn() is 0/5000000 but pg_last_wal_replay_lsn() is only
-  0/3A00000: 22 MB received but not replayed. solution.sql contains the starting point; the tests fail until you
-  finish it.'
+initial_state: 'The primary is gone. SELECT pg_promote(); returns false and a warning says the server
+  did not promote. The standby is still in recovery. pg_last_wal_receive_lsn() is 0/5000000 but pg_last_wal_replay_lsn()
+  is only 0/3A00000: 22 MB received but not replayed. solution.sql contains the starting point; the tests
+  fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - SELECT pg_is_in_recovery(), pg_is_wal_replay_paused(); says recovery with replay paused: someone
-    ran pg_wal_replay_pause() during maintenance. A paused standby will not complete a promotion.'
+  content: 'ORIENT - SELECT pg_is_in_recovery(), pg_is_wal_replay_paused(); says recovery with replay
+    paused: someone ran pg_wal_replay_pause() during maintenance. A paused standby will not complete a
+    promotion.'
 - order: 2
   cost: 10
-  content: 'APPROACH - SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn(); 0/5000000 received vs 0/3A00000
-    replayed: promoting now would lose 22 MB of already-received WAL.'
+  content: 'APPROACH - SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn(); 0/5000000 received
+    vs 0/3A00000 replayed: promoting now would lose 22 MB of already-received WAL.'
 - order: 3
   cost: 25
   content: 'WHICH TOOL - Resume replay first: SELECT pg_wal_replay_resume(); then check that pg_last_wal_replay_lsn()
     has reached pg_last_wal_receive_lsn().'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - Only then promote: SELECT pg_promote(); returns true when the server left recovery. Calling
-    pg_wal_replay_resume() after the promotion fails: ''recovery is not in progress''.'
+  content: 'NARROW DOWN - Only then promote: SELECT pg_promote(); returns true when the server left recovery.
+    Calling pg_wal_replay_resume() after the promotion fails: ''recovery is not in progress''.'
 - order: 5
   cost: 60
   content: NEAR-SOLUTION - Verify with SELECT pg_is_in_recovery(); (false) and \! tail -n 5 /var/log/postgresql/postgresql-16-main.log
     for 'selected new timeline'. Write the statements in solution.sql and use Run to check each one.
-summary: 'Promote a standby without losing the WAL it already received: resume replay, confirm it caught up, then
-  promote.'
+summary: 'Promote a standby without losing the WAL it already received: resume replay, confirm it caught
+  up, then promote.'
 estimated_minutes: 25
 xp_reward: 220
 prerequisites:
@@ -75,10 +92,10 @@ what_you_will_learn:
 limitations:
 - 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
   are modelled, not real.'
-- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
-  from SQLite's planner without costs.
-- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
-  syntax error.
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan
+  derived from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected
+  with PostgreSQL's syntax error.
 environment:
   nodes:
   - role: primary
@@ -95,20 +112,17 @@ tasks:
 - id: task_1
   title: 'pg_promote() returns false: the standby''s WAL replay was paused for maintenance'
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - SELECT pg_wal_replay_resume();
-  - SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
-  - SELECT pg_promote();
+  commands_run: []
   reference_docs: postgresql-dba-zero-hero
 coding_mode: true
 coding_spec:
@@ -116,107 +130,87 @@ coding_spec:
   entrypoint: solution.sql
   kind: fix
   dialect: postgresql
-  instructions: |
-    SELECT pg_is_in_recovery(), pg_is_wal_replay_paused(), pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();  and  \! tail -n 5 /var/log/postgresql/postgresql-16-main.log
-
-    After your script:
-      - the server is promoted: it is no longer in recovery;
-      - everything it had received was replayed first (replay lsn equals the receive lsn): nothing was thrown away;
-      - replay is no longer paused and the server log shows the new timeline.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
-
-    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+  instructions: "SELECT pg_is_in_recovery(), pg_is_wal_replay_paused(), pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
+    \ and  \\! tail -n 5 /var/log/postgresql/postgresql-16-main.log\n\nAfter your script:\n  - the server
+    is promoted: it is no longer in recovery;\n  - everything it had received was replayed first (replay
+    lsn equals the receive lsn): nothing was thrown away;\n  - replay is no longer paused and the server
+    log shows the new timeline.\n\nschema.sql is read-only and applied before your script. Edit solution.sql,
+    use Run to see what each statement returns, then Check Solution to grade it.\n\nThis lab runs on the
+    PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET
+    GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console
+    tab to explore interactively.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE heartbeat (id INTEGER PRIMARY KEY, ts TEXT);
-      INSERT INTO heartbeat VALUES (1, 'last replayed row');
-      UPDATE __lab.server_state SET v = 't' WHERE k = 'in_recovery';
-      INSERT INTO __lab.server_state VALUES ('replay_paused', 't'), ('receive_lsn', '0/5000000'), ('replay_lsn', '0/3A00000');
-      LAB LOG 'LOG:  recovery has paused';
-      LAB LOG 'HINT:  Execute pg_wal_replay_resume() to continue.';
+    content: 'CREATE TABLE heartbeat (id INTEGER PRIMARY KEY, ts TEXT);
+
+      INSERT INTO heartbeat VALUES (1, ''last replayed row'');
+
+      UPDATE __lab.server_state SET v = ''t'' WHERE k = ''in_recovery'';
+
+      INSERT INTO __lab.server_state VALUES (''replay_paused'', ''t''), (''receive_lsn'', ''0/5000000''),
+      (''replay_lsn'', ''0/3A00000'');
+
+      LAB LOG ''LOG:  recovery has paused'';
+
+      LAB LOG ''HINT:  Execute pg_wal_replay_resume() to continue.'';
+
+      '
     readonly: true
   - path: solution.sql
-    content: |
-      -- SELECT pg_is_in_recovery(), pg_is_wal_replay_paused();
+    content: '-- SELECT pg_is_in_recovery(), pg_is_wal_replay_paused();
+
       -- SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
+
+      '
     readonly: false
   visible_tests:
   - name: the server left recovery
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql('SELECT pg_is_in_recovery()')[0][0] in (0, False, 'f'), sql('SELECT pg_is_in_recovery()')
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert sql('SELECT pg_is_in_recovery()')[0][0]
+      in (0, False, 'f'), sql('SELECT pg_is_in_recovery()')\n"
   hidden_tests:
   - name: replay caught up with what was received
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert engine._state('replay_lsn') == engine._state('receive_lsn') == '0/5000000', (engine._state('replay_lsn'), engine._state('receive_lsn'))
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert engine._state('replay_lsn') ==
+      engine._state('receive_lsn') == '0/5000000', (engine._state('replay_lsn'), engine._state('receive_lsn'))\n"
   - name: replay is not paused
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert engine._state('replay_paused') == 'f'
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert engine._state('replay_paused')
+      == 'f'\n"
   - name: a new timeline was selected
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert any('new timeline' in l for l in engine.log), engine.log
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert any('new timeline' in l for l
+      in engine.log), engine.log\n"
   - name: the data is intact
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM heartbeat')[0][0] == 1
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT COUNT(*) FROM heartbeat')[0][0]
+      == 1\n"
   - name: the standby was resumed before it was promoted
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      h = [x.lower() for x in engine.history]
-      i = [k for k, x in enumerate(h) if 'pg_wal_replay_resume' in x]
-      j = [k for k, x in enumerate(h) if 'pg_promote' in x]
-      assert i and j and i[0] < [k for k in j if k > i[0]][0], h[-6:]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nh = [x.lower() for x in engine.history]\ni
+      = [k for k, x in enumerate(h) if 'pg_wal_replay_resume' in x]\nj = [k for k, x in enumerate(h) if
+      'pg_promote' in x]\nassert i and j and i[0] < [k for k in j if k > i[0]][0], h[-6:]\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
+solution_explanation: 'One correct solution (others pass too: the grader tests behaviour):
+
 
   SELECT pg_wal_replay_resume();
+
   SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
+
   SELECT pg_promote();
+
+
+  Reference solution (solution.sql):
+
+  SELECT pg_wal_replay_resume();
+
+  SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
+
+  SELECT pg_promote();'

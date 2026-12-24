@@ -11,51 +11,77 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: High
-description: |-
-  CONTEXT: When can each task finish? A dependency graph needs a recursive query, not a loop in the app. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+description: 'CONTEXT: When can each task finish? A dependency graph needs a recursive query, not a loop
+  in the app. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes
+  it in the SQL editor.
 
-  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3, SQLite 3.37 or newer in the sandbox). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
 
-  SYMPTOM / STARTING STATE: The release planner computes finish dates in application code with N+1 queries and gets 'integration' wrong when two predecessors finish on different days. The graph is stored as tasks (with a duration in days) and depends_on (task needs another task finished first).
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python''s sqlite3, SQLite 3.37 or newer in the
+  sandbox). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries
+  against the result.
 
-  OBJECTIVE: Compute every task's earliest finish day over a dependency graph with a recursive CTE (longest path), and the project length.
 
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+  SYMPTOM / STARTING STATE: The release planner computes finish dates in application code with N+1 queries
+  and gets ''integration'' wrong when two predecessors finish on different days. The graph is stored as
+  tasks (with a duration in days) and depends_on (task needs another task finished first).
 
-  LIMITATIONS: Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports 'memory').
+
+  OBJECTIVE: Compute every task''s earliest finish day over a dependency graph with a recursive CTE (longest
+  path), and the project length.
+
+  Task: Create a view earliest_finish(task_id, finish_day): a task starts the day after its slowest prerequisite
+  finishes (day 0 if it has none) and finishes `days` later; every task appears once. Create a second
+  view project_length(days) with one row: the day the last task finishes.
+
+
+  Expected for this data: design 3, schema 5, api 10, ui 7, integration 13, load test 15, release 16 (project
+  length 16).
+
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each
+  statement returns, then Check Solution to grade it.
+
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against
+  the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour,
+  not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+
+  LIMITATIONS: Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode
+  reports ''memory'').'
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: write a recursive CTE over a dependency graph'
-initial_state: The release planner computes finish dates in application code with N+1 queries and gets 'integration'
-  wrong when two predecessors finish on different days. The graph is stored as tasks (with a duration in days) and
-  depends_on (task needs another task finished first). solution.sql contains the starting point; the tests fail
-  until you finish it.
+initial_state: The release planner computes finish dates in application code with N+1 queries and gets
+  'integration' wrong when two predecessors finish on different days. The graph is stored as tasks (with
+  a duration in days) and depends_on (task needs another task finished first). solution.sql contains the
+  starting point; the tests fail until you finish it.
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - A task''s finish depends on the finish of its prerequisites, which depend on theirs: that is
-    a recursion over depends_on. Start from tasks with no prerequisite.'
+  content: 'ORIENT - A task''s finish depends on the finish of its prerequisites, which depend on theirs:
+    that is a recursion over depends_on. Start from tasks with no prerequisite.'
 - order: 2
   cost: 10
-  content: APPROACH - WITH RECURSIVE path(task_id, finish_day) AS (SELECT id, days FROM tasks WHERE id NOT IN (SELECT
-    task_id FROM depends_on) UNION ALL SELECT d.task_id, p.finish_day + t.days FROM path p JOIN depends_on d ON
-    d.needs_id = p.task_id JOIN tasks t ON t.id = d.task_id) ...
+  content: APPROACH - WITH RECURSIVE path(task_id, finish_day) AS (SELECT id, days FROM tasks WHERE id
+    NOT IN (SELECT task_id FROM depends_on) UNION ALL SELECT d.task_id, p.finish_day + t.days FROM path
+    p JOIN depends_on d ON d.needs_id = p.task_id JOIN tasks t ON t.id = d.task_id) ...
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - That produces one row per PATH to a task (integration has several). The earliest finish
-    of a task is the LONGEST path to it: GROUP BY task_id with MAX(finish_day).'
+  content: 'WHICH TOOL - That produces one row per PATH to a task (integration has several). The earliest
+    finish of a task is the LONGEST path to it: GROUP BY task_id with MAX(finish_day).'
 - order: 4
   cost: 40
-  content: NARROW DOWN - Tasks with no prerequisite appear as the start of the recursion with finish_day = days;
-    every other task gets its rows from the recursive step.
+  content: NARROW DOWN - Tasks with no prerequisite appear as the start of the recursion with finish_day
+    = days; every other task gets its rows from the recursive step.
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - project_length: SELECT MAX(finish_day) AS days FROM earliest_finish; (a view over the
-    first view). Check design 3, schema 5, api 10, ui 7, integration 13, load test 15, release 16. Write the statements
-    in solution.sql and use Run to check each one.'
-summary: Compute every task's earliest finish day over a dependency graph with a recursive CTE (longest path), and
-  the project length.
+  content: 'NEAR-SOLUTION - project_length: SELECT MAX(finish_day) AS days FROM earliest_finish; (a view
+    over the first view). Check design 3, schema 5, api 10, ui 7, integration 13, load test 15, release
+    16. Write the statements in solution.sql and use Run to check each one.'
+summary: Compute every task's earliest finish day over a dependency graph with a recursive CTE (longest
+  path), and the project length.
 estimated_minutes: 30
 xp_reward: 220
 prerequisites:
@@ -74,7 +100,8 @@ what_you_will_learn:
 - Reduce many paths to the longest one with GROUP BY and MAX
 - Build views that follow the data instead of hard-coding results
 limitations:
-- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports ''memory'').'
+- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports
+  ''memory'').'
 environment:
   nodes:
   - role: primary
@@ -91,144 +118,105 @@ tasks:
 - id: task_1
   title: When can each task finish? A dependency graph needs a recursive query, not a loop in the app
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - CREATE VIEW earliest_finish AS
-  - WITH RECURSIVE path(task_id, finish_day) AS (
-  - SELECT id, days FROM tasks WHERE id NOT IN (SELECT task_id FROM depends_on)
-  - UNION ALL
-  - SELECT d.task_id, p.finish_day + t.days FROM path p JOIN depends_on d ON d.needs_id = p.task_id JOIN tasks t
-    O
-  - )
-  - SELECT task_id, MAX(finish_day) AS finish_day FROM path GROUP BY task_id;
-  - CREATE VIEW project_length AS SELECT MAX(finish_day) AS days FROM earliest_finish;
+  commands_run: []
   reference_docs: sqlite-embedded-zero-hero
 coding_mode: true
 coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  instructions: |
-    Create a view earliest_finish(task_id, finish_day): a task starts the day after its slowest prerequisite finishes (day 0 if it has none) and finishes `days` later; every task appears once. Create a second view project_length(days) with one row: the day the last task finishes.
+  instructions: 'Create a view earliest_finish(task_id, finish_day): a task starts the day after its slowest
+    prerequisite finishes (day 0 if it has none) and finishes `days` later; every task appears once. Create
+    a second view project_length(days) with one row: the day the last task finishes.
 
-    Expected for this data: design 3, schema 5, api 10, ui 7, integration 13, load test 15, release 16 (project length 16).
 
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+    Expected for this data: design 3, schema 5, api 10, ui 7, integration 13, load test 15, release 16
+    (project length 16).
+
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each
+    statement returns, then Check Solution to grade it.
+
+    '
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE tasks (id INTEGER PRIMARY KEY, name TEXT NOT NULL, days INTEGER NOT NULL);
-      CREATE TABLE depends_on (task_id INTEGER NOT NULL, needs_id INTEGER NOT NULL, PRIMARY KEY (task_id, needs_id));
-      INSERT INTO tasks VALUES (1,'design',3),(2,'schema',2),(3,'api',5),(4,'ui',4),(5,'integration',3),(6,'load test',2),(7,'release',1);
+    content: 'CREATE TABLE tasks (id INTEGER PRIMARY KEY, name TEXT NOT NULL, days INTEGER NOT NULL);
+
+      CREATE TABLE depends_on (task_id INTEGER NOT NULL, needs_id INTEGER NOT NULL, PRIMARY KEY (task_id,
+      needs_id));
+
+      INSERT INTO tasks VALUES (1,''design'',3),(2,''schema'',2),(3,''api'',5),(4,''ui'',4),(5,''integration'',3),(6,''load
+      test'',2),(7,''release'',1);
+
       INSERT INTO depends_on VALUES (2,1),(3,1),(3,2),(4,1),(5,3),(5,4),(6,5),(7,6),(7,5);
+
+      '
     readonly: true
   - path: solution.sql
-    content: |
-      -- CREATE VIEW earliest_finish AS WITH RECURSIVE ...
+    content: '-- CREATE VIEW earliest_finish AS WITH RECURSIVE ...
+
       -- CREATE VIEW project_length AS SELECT ...
+
+      '
     readonly: false
   visible_tests:
   - name: each task appears once with its earliest finish
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT task_id, finish_day FROM earliest_finish ORDER BY task_id') == [(1,3),(2,5),(3,10),(4,7),(5,13),(6,15),(7,16)]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT task_id, finish_day
+      FROM earliest_finish ORDER BY task_id') == [(1,3),(2,5),(3,10),(4,7),(5,13),(6,15),(7,16)]\n"
   - name: the project length
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT days FROM project_length') == [(16,)]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT days FROM project_length')
+      == [(16,)]\n"
   hidden_tests:
   - name: a task with two paths takes the slowest one
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT finish_day FROM earliest_finish WHERE task_id = 5') == [(13,)]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT finish_day FROM earliest_finish
+      WHERE task_id = 5') == [(13,)]\n"
   - name: the views follow the data
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute('UPDATE tasks SET days = 9 WHERE id = 4')
-      assert rows('SELECT finish_day FROM earliest_finish WHERE task_id = 5')[0][0] == 15
-      assert rows('SELECT days FROM project_length')[0][0] == 18
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute('UPDATE tasks SET days = 9
+      WHERE id = 4')\nassert rows('SELECT finish_day FROM earliest_finish WHERE task_id = 5')[0][0] ==
+      15\nassert rows('SELECT days FROM project_length')[0][0] == 18\n"
   - name: a new independent task is handled
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO tasks VALUES (8, 'docs', 20)")
-      assert rows('SELECT finish_day FROM earliest_finish WHERE task_id = 8') == [(20,)]
-      assert rows('SELECT days FROM project_length') == [(20,)]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"INSERT INTO tasks VALUES
+      (8, 'docs', 20)\")\nassert rows('SELECT finish_day FROM earliest_finish WHERE task_id = 8') == [(20,)]\nassert
+      rows('SELECT days FROM project_length') == [(20,)]\n"
   - name: no duplicate rows per task
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM earliest_finish') == scalar('SELECT COUNT(DISTINCT task_id) FROM earliest_finish') == 7
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar('SELECT COUNT(*) FROM earliest_finish')
+      == scalar('SELECT COUNT(DISTINCT task_id) FROM earliest_finish') == 7\n"
   - name: base tables untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM depends_on') == 9 and scalar('SELECT COUNT(*) FROM tasks') == 7
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar('SELECT COUNT(*) FROM depends_on')
+      == 9 and scalar('SELECT COUNT(*) FROM tasks') == 7\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
-
-  CREATE VIEW earliest_finish AS
-  WITH RECURSIVE path(task_id, finish_day) AS (
-    SELECT id, days FROM tasks WHERE id NOT IN (SELECT task_id FROM depends_on)
-    UNION ALL
-    SELECT d.task_id, p.finish_day + t.days FROM path p JOIN depends_on d ON d.needs_id = p.task_id JOIN tasks t ON t.id = d.task_id
-  )
-  SELECT task_id, MAX(finish_day) AS finish_day FROM path GROUP BY task_id;
-
-  CREATE VIEW project_length AS SELECT MAX(finish_day) AS days FROM earliest_finish;
+solution_explanation: "One correct solution (others pass too: the grader tests behaviour):\n\nCREATE VIEW
+  earliest_finish AS\nWITH RECURSIVE path(task_id, finish_day) AS (\n  SELECT id, days FROM tasks WHERE
+  id NOT IN (SELECT task_id FROM depends_on)\n  UNION ALL\n  SELECT d.task_id, p.finish_day + t.days FROM
+  path p JOIN depends_on d ON d.needs_id = p.task_id JOIN tasks t ON t.id = d.task_id\n)\nSELECT task_id,
+  MAX(finish_day) AS finish_day FROM path GROUP BY task_id;\n\nCREATE VIEW project_length AS SELECT MAX(finish_day)
+  AS days FROM earliest_finish;\n\nReference solution (solution.sql):\nCREATE VIEW earliest_finish AS\nWITH
+  RECURSIVE path(task_id, finish_day) AS (\n  SELECT id, days FROM tasks WHERE id NOT IN (SELECT task_id
+  FROM depends_on)\n  UNION ALL\n  SELECT d.task_id, p.finish_day + t.days FROM path p JOIN depends_on
+  d ON d.needs_id = p.task_id JOIN tasks t ON t.id = d.task_id\n)\nSELECT task_id, MAX(finish_day) AS
+  finish_day FROM path GROUP BY task_id;\n\nCREATE VIEW project_length AS SELECT MAX(finish_day) AS days
+  FROM earliest_finish;"

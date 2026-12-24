@@ -11,49 +11,67 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: |-
-  CONTEXT: The app pool needs 40 connections but its role is limited to 5. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
-
-  SYMPTOM / STARTING STATE: orders-api opens a pool of 40 connections and logs FATAL: too many connections for role "app" after the fifth. The server itself (max_connections 100, 3 reserved for superusers) is mostly idle. reporting is limited to 10 and batch to 20.
-
-  OBJECTIVE: Raise the application role's CONNECTION LIMIT to fit its pool while keeping the sum of role limits inside the server's connection budget.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+description: "CONTEXT: The app pool needs 40 connections but its role is limited to 5. A team runs this
+  PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT:
+  FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server):
+  psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and
+  GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks,
+  pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values
+  are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload
+  re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC,
+  WAL, planner or network.\n\nSYMPTOM / STARTING STATE: orders-api opens a pool of 40 connections and
+  logs FATAL: too many connections for role \"app\" after the fifth. The server itself (max_connections
+  100, 3 reserved for superusers) is mostly idle. reporting is limited to 10 and batch to 20.\n\nOBJECTIVE:
+  Raise the application role's CONNECTION LIMIT to fit its pool while keeping the sum of role limits inside
+  the server's connection budget.\nTask: SELECT rolname, rolconnlimit FROM pg_roles;  and try `\\c lab
+  app 10.0.1.9`.\n\nAfter your script:\n  - app can open a new connection from 10.0.1.9 and its limit
+  fits a pool of 40 (between 40 and 60);\n  - the limit is not -1 (unlimited) and the sum of the role
+  limits stays within the budget of 97 usable connections;\n  - reporting and batch keep their limits,
+  and no existing session was terminated.\n\nschema.sql, pg_hba.conf are read-only and applied before
+  your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade
+  it.\n\nThis lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin
+  statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled
+  server. Use the SQL Console tab to explore interactively.\n\nVERIFY: Check Solution applies your script
+  to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes,
+  query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such
+  as deleting data or dropping a constraint fails the tests.\n\nLIMITATIONS: This is a PostgreSQL dialect
+  layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real.
+  Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan
+  derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks,
+  AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: know that a role''s CONNECTION LIMIT is separate from max_connections'
-initial_state: 'orders-api opens a pool of 40 connections and logs FATAL: too many connections for role "app" after
-  the fifth. The server itself (max_connections 100, 3 reserved for superusers) is mostly idle. reporting is limited
-  to 10 and batch to 20. solution.sql contains the starting point; the tests fail until you finish it.'
+initial_state: 'orders-api opens a pool of 40 connections and logs FATAL: too many connections for role
+  "app" after the fifth. The server itself (max_connections 100, 3 reserved for superusers) is mostly
+  idle. reporting is limited to 10 and batch to 20. solution.sql contains the starting point; the tests
+  fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - \c lab app 10.0.1.9 fails with too many connections for role "app". SELECT rolname, rolconnlimit
-    FROM pg_roles; shows app = 5, reporting = 10, batch = 20.
+  content: ORIENT - \c lab app 10.0.1.9 fails with too many connections for role "app". SELECT rolname,
+    rolconnlimit FROM pg_roles; shows app = 5, reporting = 10, batch = 20.
 - order: 2
   cost: 10
-  content: 'APPROACH - The role limit is separate from max_connections: ALTER ROLE app CONNECTION LIMIT n changes
-    it online, no restart.'
+  content: 'APPROACH - The role limit is separate from max_connections: ALTER ROLE app CONNECTION LIMIT
+    n changes it online, no restart.'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Size it for the pool (40) with a little headroom, not unlimited: -1 would let one application
-    use every slot. Budget: max_connections 100 - 3 reserved = 97 usable; the limits should sum to less than that.'
+  content: 'WHICH TOOL - Size it for the pool (40) with a little headroom, not unlimited: -1 would let
+    one application use every slot. Budget: max_connections 100 - 3 reserved = 97 usable; the limits should
+    sum to less than that.'
 - order: 4
   cost: 40
-  content: NARROW DOWN - ALTER ROLE app CONNECTION LIMIT 50;  (50 + 10 + 20 = 80 <= 97). Do not touch reporting
-    or batch.
+  content: NARROW DOWN - ALTER ROLE app CONNECTION LIMIT 50;  (50 + 10 + 20 = 80 <= 97). Do not touch
+    reporting or batch.
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - Verify: \c lab app 10.0.1.9 connects and SELECT rolname, rolconnlimit FROM pg_roles;
-    Do not terminate the existing sessions to make room. Write the statements in solution.sql and use Run to check
-    each one.'
-summary: Raise the application role's CONNECTION LIMIT to fit its pool while keeping the sum of role limits inside
-  the server's connection budget.
+  content: 'NEAR-SOLUTION - Verify: \c lab app 10.0.1.9 connects and SELECT rolname, rolconnlimit FROM
+    pg_roles; Do not terminate the existing sessions to make room. Write the statements in solution.sql
+    and use Run to check each one.'
+summary: Raise the application role's CONNECTION LIMIT to fit its pool while keeping the sum of role limits
+  inside the server's connection budget.
 estimated_minutes: 20
 xp_reward: 160
 prerequisites:
@@ -74,10 +92,10 @@ what_you_will_learn:
 limitations:
 - 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
   are modelled, not real.'
-- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
-  from SQLite's planner without costs.
-- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
-  syntax error.
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan
+  derived from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected
+  with PostgreSQL's syntax error.
 environment:
   nodes:
   - role: primary
@@ -94,18 +112,17 @@ tasks:
 - id: task_1
   title: The app pool needs 40 connections but its role is limited to 5
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - ALTER ROLE app CONNECTION LIMIT 50;
+  commands_run: []
   reference_docs: postgresql-dba-zero-hero
 coding_mode: true
 coding_spec:
@@ -113,114 +130,82 @@ coding_spec:
   entrypoint: solution.sql
   kind: fix
   dialect: postgresql
-  instructions: |
-    SELECT rolname, rolconnlimit FROM pg_roles;  and try `\c lab app 10.0.1.9`.
-
-    After your script:
-      - app can open a new connection from 10.0.1.9 and its limit fits a pool of 40 (between 40 and 60);
-      - the limit is not -1 (unlimited) and the sum of the role limits stays within the budget of 97 usable connections;
-      - reporting and batch keep their limits, and no existing session was terminated.
-
-    schema.sql, pg_hba.conf are read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
-
-    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+  instructions: "SELECT rolname, rolconnlimit FROM pg_roles;  and try `\\c lab app 10.0.1.9`.\n\nAfter
+    your script:\n  - app can open a new connection from 10.0.1.9 and its limit fits a pool of 40 (between
+    40 and 60);\n  - the limit is not -1 (unlimited) and the sum of the role limits stays within the budget
+    of 97 usable connections;\n  - reporting and batch keep their limits, and no existing session was
+    terminated.\n\nschema.sql, pg_hba.conf are read-only and applied before your script. Edit solution.sql,
+    use Run to see what each statement returns, then Check Solution to grade it.\n\nThis lab runs on the
+    PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET
+    GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console
+    tab to explore interactively.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE ticket (id INTEGER PRIMARY KEY, note TEXT);
-      INSERT INTO ticket VALUES (1, 'INC-5301: orders-api pool of 40 gets FATAL too many connections for role app');
-      INSERT INTO pg_catalog.pg_roles (rolname, rolcanlogin, rolconnlimit) VALUES ('app', 1, 5), ('reporting', 1, 10), ('batch', 1, 20);
-      INSERT INTO pg_catalog.pg_stat_activity (datname, pid, usename, application_name, client_addr, state, query) VALUES
-        ('lab', 6001, 'app', 'orders-api', '10.0.1.5', 'idle', 'SELECT 1'), ('lab', 6002, 'app', 'orders-api', '10.0.1.5', 'idle', 'SELECT 1'),
-        ('lab', 6003, 'app', 'orders-api', '10.0.1.6', 'idle', 'SELECT 1'), ('lab', 6004, 'app', 'orders-api', '10.0.1.6', 'active', 'SELECT * FROM orders'),
-        ('lab', 6005, 'app', 'orders-api', '10.0.1.7', 'idle', 'SELECT 1'),
-        ('lab', 6010, 'reporting', 'metabase', '10.0.3.2', 'idle', 'SELECT 1');
+    content: "CREATE TABLE ticket (id INTEGER PRIMARY KEY, note TEXT);\nINSERT INTO ticket VALUES (1,
+      'INC-5301: orders-api pool of 40 gets FATAL too many connections for role app');\nINSERT INTO pg_catalog.pg_roles
+      (rolname, rolcanlogin, rolconnlimit) VALUES ('app', 1, 5), ('reporting', 1, 10), ('batch', 1, 20);\nINSERT
+      INTO pg_catalog.pg_stat_activity (datname, pid, usename, application_name, client_addr, state, query)
+      VALUES\n  ('lab', 6001, 'app', 'orders-api', '10.0.1.5', 'idle', 'SELECT 1'), ('lab', 6002, 'app',
+      'orders-api', '10.0.1.5', 'idle', 'SELECT 1'),\n  ('lab', 6003, 'app', 'orders-api', '10.0.1.6',
+      'idle', 'SELECT 1'), ('lab', 6004, 'app', 'orders-api', '10.0.1.6', 'active', 'SELECT * FROM orders'),\n
+      \ ('lab', 6005, 'app', 'orders-api', '10.0.1.7', 'idle', 'SELECT 1'),\n  ('lab', 6010, 'reporting',
+      'metabase', '10.0.3.2', 'idle', 'SELECT 1');\n"
     readonly: true
   - path: pg_hba.conf
-    content: |
-      local all all peer
+    content: 'local all all peer
+
       host all all 10.0.0.0/8 scram-sha-256
+
+      '
     readonly: true
   - path: solution.sql
-    content: |
-      -- \c lab app 10.0.1.9
+    content: '-- \c lab app 10.0.1.9
+
       -- SELECT rolname, rolconnlimit FROM pg_roles;
+
+      '
     readonly: false
   visible_tests:
   - name: app can connect from 10.0.1.9
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      ok, msg = engine.connect_check('app', 'lab', '10.0.1.9')
-      assert ok, msg
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nok, msg = engine.connect_check('app',
+      'lab', '10.0.1.9')\nassert ok, msg\n"
   hidden_tests:
   - name: the limit fits the pool and is bounded
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      def limit(role):
-          return rows('SELECT rolconnlimit FROM pg_roles WHERE rolname = ?', (role,))[0][0]
-      assert 40 <= limit('app') <= 60, limit('app')
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndef limit(role):\n    return rows('SELECT
+      rolconnlimit FROM pg_roles WHERE rolname = ?', (role,))[0][0]\nassert 40 <= limit('app') <= 60,
+      limit('app')\n"
   - name: the sum of limits fits the connection budget
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT SUM(rolconnlimit) FROM pg_roles WHERE rolconnlimit > 0')[0][0] <= 97
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT SUM(rolconnlimit)
+      FROM pg_roles WHERE rolconnlimit > 0')[0][0] <= 97\n"
   - name: reporting and batch keep their limits
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      def limit(role):
-          return rows('SELECT rolconnlimit FROM pg_roles WHERE rolname = ?', (role,))[0][0]
-      assert (limit('reporting'), limit('batch')) == (10, 20)
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndef limit(role):\n    return rows('SELECT
+      rolconnlimit FROM pg_roles WHERE rolname = ?', (role,))[0][0]\nassert (limit('reporting'), limit('batch'))
+      == (10, 20)\n"
   - name: no session was terminated
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM pg_stat_activity')[0][0] == 7
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT COUNT(*) FROM pg_stat_activity')[0][0]
+      == 7\n"
   - name: max_connections untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql('SHOW max_connections')[0][0] == '100'
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert sql('SHOW max_connections')[0][0]
+      == '100'\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
+solution_explanation: 'One correct solution (others pass too: the grader tests behaviour):
+
 
   ALTER ROLE app CONNECTION LIMIT 50;
+
+
+  Reference solution (solution.sql):
+
+  ALTER ROLE app CONNECTION LIMIT 50;'

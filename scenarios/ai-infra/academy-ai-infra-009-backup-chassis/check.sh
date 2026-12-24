@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
-grep -q FIXED-OK /opt/fixitlab/academy/academy-ai-infra-009-backup-chassis.conf
+# Data-centre service lab: graded by the datacenter console engine (validate_datacenter_lab) on the live state of the
+# hardware, never by a marker file. This stub only satisfies the scenario file contract.
 exit 0

@@ -11,51 +11,58 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: |-
-  CONTEXT: The nightly price import overwrites newer prices with stale ones and breaks on repeated SKUs. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3, SQLite 3.37 or newer in the sandbox). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
-
-  SYMPTOM / STARTING STATE: INSERT OR REPLACE from staging replaced A2 (current price from October 1) with a September price, and the batch contains the same SKU twice (A1 and A4), so which row won depended on insertion order.
-
-  OBJECTIVE: Merge staging_prices into prices with one UPSERT: new SKUs inserted, the newest row per SKU used, and an older import never replaces a newer price.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports 'memory').
+description: "CONTEXT: The nightly price import overwrites newer prices with stale ones and breaks on
+  repeated SKUs. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you)
+  fixes it in the SQL editor.\n\nENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3,
+  SQLite 3.37 or newer in the sandbox). Check Solution builds the read-only fixture, applies your solution.sql,
+  then runs hidden queries against the result.\n\nSYMPTOM / STARTING STATE: INSERT OR REPLACE from staging
+  replaced A2 (current price from October 1) with a September price, and the batch contains the same SKU
+  twice (A1 and A4), so which row won depended on insertion order.\n\nOBJECTIVE: Merge staging_prices
+  into prices with one UPSERT: new SKUs inserted, the newest row per SKU used, and an older import never
+  replaces a newer price.\nTask: Write one INSERT ... ON CONFLICT statement (an upsert) that loads staging_prices
+  into prices. After it:\n  - A1 = 1150 (the newer of two staging rows beats the table), A2 stays 2000
+  (the staging row is older), A3 = 3100 (newer), A4 = 4200 (new SKU: its newest row), A5 = 500 (new);\n
+  \ - updated_at holds the winning row's timestamp; prices has exactly 5 rows;\n  - staging_prices is
+  left as it was.\n\nschema.sql is read-only and applied before your script. Edit solution.sql, use Run
+  to see what each statement returns, then Check Solution to grade it.\n\nVERIFY: Check Solution applies
+  your script to a fresh database and runs visible and hidden tests against the result (rows, constraints,
+  indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut
+  such as deleting data or dropping a constraint fails the tests.\n\nLIMITATIONS: Real SQLite in memory:
+  no file locking, WAL or crash behaviour is exercised here (journal_mode reports 'memory')."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: write INSERT ... ON CONFLICT DO UPDATE with the excluded pseudo-table and a WHERE guard'
-initial_state: INSERT OR REPLACE from staging replaced A2 (current price from October 1) with a September price,
-  and the batch contains the same SKU twice (A1 and A4), so which row won depended on insertion order. solution.sql
-  contains the starting point; the tests fail until you finish it.
+initial_state: INSERT OR REPLACE from staging replaced A2 (current price from October 1) with a September
+  price, and the batch contains the same SKU twice (A1 and A4), so which row won depended on insertion
+  order. solution.sql contains the starting point; the tests fail until you finish it.
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - INSERT OR REPLACE deletes the old row and inserts the staging row whatever its date, so it
-    cannot know which is newer. An upsert can decide per row: INSERT ... ON CONFLICT (sku) DO UPDATE SET ... WHERE
-    <condition>.'
+  content: 'ORIENT - INSERT OR REPLACE deletes the old row and inserts the staging row whatever its date,
+    so it cannot know which is newer. An upsert can decide per row: INSERT ... ON CONFLICT (sku) DO UPDATE
+    SET ... WHERE <condition>.'
 - order: 2
   cost: 10
-  content: 'APPROACH - In the DO UPDATE clause the proposed row is called excluded: SET price_cents = excluded.price_cents,
-    updated_at = excluded.updated_at WHERE excluded.updated_at > prices.updated_at.'
+  content: 'APPROACH - In the DO UPDATE clause the proposed row is called excluded: SET price_cents =
+    excluded.price_cents, updated_at = excluded.updated_at WHERE excluded.updated_at > prices.updated_at.'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - That handles the table-vs-staging comparison, but the batch itself has two rows for A1
-    and A4. Feed the upsert only the latest row per SKU: SELECT sku, price_cents, updated_at FROM staging_prices
-    s WHERE updated_at = (SELECT MAX(updated_at) FROM staging_prices WHERE sku = s.sku).'
+  content: 'WHICH TOOL - That handles the table-vs-staging comparison, but the batch itself has two rows
+    for A1 and A4. Feed the upsert only the latest row per SKU: SELECT sku, price_cents, updated_at FROM
+    staging_prices s WHERE updated_at = (SELECT MAX(updated_at) FROM staging_prices WHERE sku = s.sku).'
 - order: 4
   cost: 40
   content: 'NARROW DOWN - Or order the source so the oldest comes first (ORDER BY updated_at): each conflicting
-    row then updates only if it is newer than what is stored, so the last newest wins. SQLite needs WHERE true (or
-    a join) to avoid a parsing ambiguity between ON and ON CONFLICT.'
+    row then updates only if it is newer than what is stored, so the last newest wins. SQLite needs WHERE
+    true (or a join) to avoid a parsing ambiguity between ON and ON CONFLICT.'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - Check: SELECT sku, price_cents, updated_at FROM prices ORDER BY sku; expect A1 1150,
-    A2 2000, A3 3100, A4 4200, A5 500. Write the statements in solution.sql and use Run to check each one.'
-summary: 'Merge staging_prices into prices with one UPSERT: new SKUs inserted, the newest row per SKU used, and
-  an older import never replaces a newer price.'
+  content: 'NEAR-SOLUTION - Check: SELECT sku, price_cents, updated_at FROM prices ORDER BY sku; expect
+    A1 1150, A2 2000, A3 3100, A4 4200, A5 500. Write the statements in solution.sql and use Run to check
+    each one.'
+summary: 'Merge staging_prices into prices with one UPSERT: new SKUs inserted, the newest row per SKU
+  used, and an older import never replaces a newer price.'
 estimated_minutes: 20
 xp_reward: 160
 prerequisites:
@@ -74,7 +81,8 @@ what_you_will_learn:
 - Collapse duplicates inside a batch before merging
 - See why INSERT OR REPLACE is not a merge
 limitations:
-- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports ''memory'').'
+- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports
+  ''memory'').'
 environment:
   nodes:
   - role: primary
@@ -91,140 +99,111 @@ tasks:
 - id: task_1
   title: The nightly price import overwrites newer prices with stale ones and breaks on repeated SKUs
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - INSERT INTO prices (sku, price_cents, updated_at)
-  - SELECT sku, price_cents, updated_at FROM staging_prices s
-  - WHERE updated_at = (SELECT MAX(updated_at) FROM staging_prices WHERE sku = s.sku)
-  - ON CONFLICT (sku) DO UPDATE SET price_cents = excluded.price_cents, updated_at = excluded.updated_at
-  - WHERE excluded.updated_at > prices.updated_at;
+  commands_run: []
   reference_docs: sqlite-embedded-zero-hero
 coding_mode: true
 coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  instructions: |
-    Write one INSERT ... ON CONFLICT statement (an upsert) that loads staging_prices into prices. After it:
-      - A1 = 1150 (the newer of two staging rows beats the table), A2 stays 2000 (the staging row is older), A3 = 3100 (newer), A4 = 4200 (new SKU: its newest row), A5 = 500 (new);
-      - updated_at holds the winning row's timestamp; prices has exactly 5 rows;
-      - staging_prices is left as it was.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  instructions: "Write one INSERT ... ON CONFLICT statement (an upsert) that loads staging_prices into
+    prices. After it:\n  - A1 = 1150 (the newer of two staging rows beats the table), A2 stays 2000 (the
+    staging row is older), A3 = 3100 (newer), A4 = 4200 (new SKU: its newest row), A5 = 500 (new);\n  -
+    updated_at holds the winning row's timestamp; prices has exactly 5 rows;\n  - staging_prices is left
+    as it was.\n\nschema.sql is read-only and applied before your script. Edit solution.sql, use Run to
+    see what each statement returns, then Check Solution to grade it.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE prices (sku TEXT PRIMARY KEY, price_cents INTEGER NOT NULL, updated_at TEXT NOT NULL);
-      INSERT INTO prices VALUES ('A1', 1000, '2026-10-01 00:00:00'), ('A2', 2000, '2026-10-01 00:00:00'), ('A3', 3000, '2026-10-20 00:00:00');
-      CREATE TABLE staging_prices (id INTEGER PRIMARY KEY, sku TEXT NOT NULL, price_cents INTEGER NOT NULL, updated_at TEXT NOT NULL);
-      INSERT INTO staging_prices (sku, price_cents, updated_at) VALUES
-        ('A1', 1100, '2026-10-10 00:00:00'),
-        ('A1', 1150, '2026-10-12 00:00:00'),
-        ('A2', 1900, '2026-09-15 00:00:00'),
-        ('A3', 3100, '2026-10-21 00:00:00'),
-        ('A4', 4000, '2026-10-22 00:00:00'),
-        ('A4', 4200, '2026-10-23 00:00:00'),
-        ('A5', 500,  '2026-10-02 00:00:00');
+    content: "CREATE TABLE prices (sku TEXT PRIMARY KEY, price_cents INTEGER NOT NULL, updated_at TEXT
+      NOT NULL);\nINSERT INTO prices VALUES ('A1', 1000, '2026-10-01 00:00:00'), ('A2', 2000, '2026-10-01
+      00:00:00'), ('A3', 3000, '2026-10-20 00:00:00');\nCREATE TABLE staging_prices (id INTEGER PRIMARY
+      KEY, sku TEXT NOT NULL, price_cents INTEGER NOT NULL, updated_at TEXT NOT NULL);\nINSERT INTO staging_prices
+      (sku, price_cents, updated_at) VALUES\n  ('A1', 1100, '2026-10-10 00:00:00'),\n  ('A1', 1150, '2026-10-12
+      00:00:00'),\n  ('A2', 1900, '2026-09-15 00:00:00'),\n  ('A3', 3100, '2026-10-21 00:00:00'),\n  ('A4',
+      4000, '2026-10-22 00:00:00'),\n  ('A4', 4200, '2026-10-23 00:00:00'),\n  ('A5', 500,  '2026-10-02
+      00:00:00');\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- INSERT INTO prices (...) SELECT ... FROM staging_prices ... ON CONFLICT (sku) DO UPDATE SET ... WHERE ...;
+    content: '-- INSERT INTO prices (...) SELECT ... FROM staging_prices ... ON CONFLICT (sku) DO UPDATE
+      SET ... WHERE ...;
+
+      '
     readonly: false
   visible_tests:
   - name: the newest staging price wins for A1
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT price_cents FROM prices WHERE sku = 'A1'") == [(1150,)]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows(\"SELECT price_cents FROM
+      prices WHERE sku = 'A1'\") == [(1150,)]\n"
   - name: an older staging price never replaces a newer one
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT price_cents FROM prices WHERE sku = 'A2'") == [(2000,)]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows(\"SELECT price_cents FROM
+      prices WHERE sku = 'A2'\") == [(2000,)]\n"
   hidden_tests:
   - name: all five SKUs hold the expected price and timestamp
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT sku, price_cents, updated_at FROM prices ORDER BY sku') == [('A1',1150,'2026-10-12 00:00:00'),('A2',2000,'2026-10-01 00:00:00'),('A3',3100,'2026-10-21 00:00:00'),('A4',4200,'2026-10-23 00:00:00'),('A5',500,'2026-10-02 00:00:00')]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT sku, price_cents,
+      updated_at FROM prices ORDER BY sku') == [('A1',1150,'2026-10-12 00:00:00'),('A2',2000,'2026-10-01
+      00:00:00'),('A3',3100,'2026-10-21 00:00:00'),('A4',4200,'2026-10-23 00:00:00'),('A5',500,'2026-10-02
+      00:00:00')]\n"
   - name: exactly five rows
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM prices') == 5
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar('SELECT COUNT(*) FROM prices')
+      == 5\n"
   - name: staging is untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM staging_prices') == 7
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar('SELECT COUNT(*) FROM staging_prices')
+      == 7\n"
   - name: the table still has its primary key
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert [r[1] for r in rows('PRAGMA table_info(prices)') if r[5]] == ['sku']
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert [r[1] for r in rows('PRAGMA table_info(prices)')
+      if r[5]] == ['sku']\n"
   - name: the load is repeatable
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO prices (sku, price_cents, updated_at) SELECT sku, price_cents, updated_at FROM staging_prices WHERE 1 ORDER BY updated_at ON CONFLICT (sku) DO UPDATE SET price_cents = excluded.price_cents, updated_at = excluded.updated_at WHERE excluded.updated_at > prices.updated_at")
-      assert rows('SELECT sku, price_cents FROM prices ORDER BY sku') == [('A1',1150),('A2',2000),('A3',3100),('A4',4200),('A5',500)]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"INSERT INTO prices (sku,
+      price_cents, updated_at) SELECT sku, price_cents, updated_at FROM staging_prices WHERE 1 ORDER BY
+      updated_at ON CONFLICT (sku) DO UPDATE SET price_cents = excluded.price_cents, updated_at = excluded.updated_at
+      WHERE excluded.updated_at > prices.updated_at\")\nassert rows('SELECT sku, price_cents FROM prices
+      ORDER BY sku') == [('A1',1150),('A2',2000),('A3',3100),('A4',4200),('A5',500)]\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
+solution_explanation: 'One correct solution (others pass too: the grader tests behaviour):
+
 
   INSERT INTO prices (sku, price_cents, updated_at)
+
   SELECT sku, price_cents, updated_at FROM staging_prices s
+
   WHERE updated_at = (SELECT MAX(updated_at) FROM staging_prices WHERE sku = s.sku)
+
   ON CONFLICT (sku) DO UPDATE SET price_cents = excluded.price_cents, updated_at = excluded.updated_at
+
   WHERE excluded.updated_at > prices.updated_at;
+
+
+  Reference solution (solution.sql):
+
+  INSERT INTO prices (sku, price_cents, updated_at)
+
+  SELECT sku, price_cents, updated_at FROM staging_prices s
+
+  WHERE updated_at = (SELECT MAX(updated_at) FROM staging_prices WHERE sku = s.sku)
+
+  ON CONFLICT (sku) DO UPDATE SET price_cents = excluded.price_cents, updated_at = excluded.updated_at
+
+  WHERE excluded.updated_at > prices.updated_at;'

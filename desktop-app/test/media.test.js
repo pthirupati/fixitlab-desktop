@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert')
-const { ensureMediaAccess, PRIVACY_PANES } = require('../src/media')
+const { ensureMediaAccess, PRIVACY_PANES, BUNDLE_ID } = require('../src/media')
 
 function fakes(status, { grant = true, choose = 0 } = {}) {
   const calls = { asked: [], opened: [], dialogs: 0 }
@@ -30,8 +30,34 @@ test('a denied device points to the privacy settings and is refused', async () =
 })
 
 test('not now opens nothing; other systems are not asked', async () => {
-  const f = fakes('denied', { choose: 1 })
+  const f = fakes('denied', { choose: 2 })
   assert.strictEqual(await ensureMediaAccess(['audio', 'video'], f.deps), false)
   assert.deepStrictEqual([f.calls.opened, f.calls.dialogs], [[], 1])
   assert.strictEqual(await ensureMediaAccess(['audio'], { platform: 'win32' }), true)
+})
+
+test('"Ask me again" forgets the stale answer for this app and asks the system again', async () => {
+  const f = fakes('denied', { choose: 1 })
+  const reset = []
+  f.deps.reset = async (d) => { reset.push(d); return true }
+  assert.strictEqual(await ensureMediaAccess(['audio'], f.deps), true)
+  assert.deepStrictEqual([reset, f.calls.asked, f.calls.opened], [['microphone'], ['microphone'], []])
+})
+
+test('when asking again is still refused, the learner is told to reopen the app', async () => {
+  const f = fakes('denied', { choose: 1, grant: false })
+  f.deps.reset = async () => true
+  assert.strictEqual(await ensureMediaAccess(['video'], f.deps), false)
+  assert.strictEqual(f.calls.dialogs, 2)
+})
+
+test('a restricted device is explained and nothing is reset', async () => {
+  const f = fakes('restricted')
+  f.deps.reset = async () => { throw new Error('must not reset') }
+  assert.strictEqual(await ensureMediaAccess(['video'], f.deps), false)
+  assert.deepStrictEqual(f.calls.opened, [])
+})
+
+test('the reset is limited to the bundle the app is built as', () => {
+  assert.strictEqual(BUNDLE_ID, require('../package.json').build.appId)
 })

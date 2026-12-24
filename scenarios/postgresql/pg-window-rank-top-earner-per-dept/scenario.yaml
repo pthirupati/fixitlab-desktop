@@ -2,38 +2,16 @@ title: Top Earner Per Department (Window RANK with Ties)
 slug: pg-window-rank-top-earner-per-dept
 technology: postgresql
 category: Build
-description: 'CONTEXT: A team operating PostgreSQL has raised a ticket for `Top Earner Per Department
-  (Window RANK with Ties)`. A customer-facing workflow is degraded and the on-call engineer (you) must
-  diagnose and resolve it. Business impact: reduced service reliability and blocked users until the underlying
-  state is repaired.
+description: 'CONTEXT: Ticket: Top Earner Per Department (Window RANK with Ties).
 
-  ENVIRONMENT: You are working in FixitLab''s offline PostgreSQL cluster. The architecture is a single
-  lab-primary node exposing psql, pg_hba.conf, roles, and WAL; treat it as the production host for this
-  incident. All tools run locally — no paid APIs or external cloud calls are required.
 
-  SYMPTOM / STARTING STATE: An HR report should return the top-paid employee(s) per department including
-  all ties, but it uses ROW_NUMBER() which assigns 1 to only one of several tied rows. Switch to a ranking
-  function whose ties share the same rank.
+  TASK: Fix solution(conn). It must return (dept, name, salary) for the highest-paid employee in each
 
-  OBJECTIVE: Partition a window by department to rank within each group; See why ROW_NUMBER drops tied
-  top earners; Use RANK so all rows tied for the maximum share rank 1. Acceptance criteria: the change
-  is minimal and reversible, and success means all hidden tests pass.
+  department; if several employees tie for the top salary in a department, return ALL of them. Order
 
-  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
-  already on the host. Make the smallest configuration change that moves the system toward the objective
-  (edit the relevant psql, pg_hba.conf, roles, and WAL), changing one thing at a time. Check your work
-  continuously against the objective — success means all hidden tests pass.
+  the result by dept ASC, then name ASC.
 
-  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
-  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
-  once.
-
-  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
-  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
-  Never stack unverified changes.
-
-  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
-  marker files — the checker validates real system state.'
+  The conn argument is a fresh sqlite3 connection with an `employees(id, dept, name, salary)` table.'
 difficulty: medium
 scenario_type: fix
 lab_mode: simulation
@@ -51,19 +29,14 @@ objectives:
 initial_state: An HR report should return the top-paid employee(s) per department including all ties,
   but it uses ROW_NUMBER() which assigns 1 to only one of several tied rows. Switch to a ranking function
   whose ties share the same rank.
-solution_explanation: 'ROW_NUMBER() assigns a strictly distinct number to every row in a partition, so
-  among employees tied for
-
-  the highest salary exactly one gets number 1 and the rest are silently demoted. RANK() instead gives
-
-  every row tied at the top the same value (1), then skips ahead — which is exactly the "include all ties"
-
-  semantics the report wants. Partitioning by dept evaluates the window independently per department,
-  so a
-
-  low-paying department still surfaces its own top earner.
-
-  '
+solution_explanation: "ROW_NUMBER() assigns a strictly distinct number to every row in a partition, so
+  among employees tied for\nthe highest salary exactly one gets number 1 and the rest are silently demoted.
+  RANK() instead gives\nevery row tied at the top the same value (1), then skips ahead — which is exactly
+  the \"include all ties\"\nsemantics the report wants. Partitioning by dept evaluates the window independently
+  per department, so a\nlow-paying department still surfaces its own top earner.\n\nReference solution
+  (solution.py):\n\ndef solution(conn):\n    return conn.execute(\"WITH r AS (SELECT dept, name, salary,
+  RANK() OVER (PARTITION BY dept ORDER BY salary DESC) k FROM employees) \"\n                        \"SELECT
+  dept, name, salary FROM r WHERE k = 1 ORDER BY dept, name\").fetchall()"
 coding_spec:
   language: python
   entrypoint: solution.py
@@ -82,44 +55,44 @@ coding_spec:
     '
   files:
   - path: solution.py
-    content: "import sqlite3\n\ndef solution(conn):\n    # BUG: ROW_NUMBER() gives a unique number per\
-      \ row, so when several\n    # employees tie for the top salary only ONE of them gets number 1 and\n\
-      \    # the other tied top earners are dropped. RANK() lets ties share 1.\n    return conn.execute(\n\
-      \        \"\"\"\n        WITH ranked AS (\n            SELECT dept, name, salary,\n            \
-      \       ROW_NUMBER() OVER (PARTITION BY dept ORDER BY salary DESC) AS rnk\n            FROM employees\n\
-      \        )\n        SELECT dept, name, salary\n        FROM ranked\n        WHERE rnk = 1\n    \
-      \    ORDER BY dept ASC, name ASC\n        \"\"\"\n    ).fetchall()\n"
+    content: "import sqlite3\n\ndef solution(conn):\n    # BUG: ROW_NUMBER() gives a unique number per
+      row, so when several\n    # employees tie for the top salary only ONE of them gets number 1 and\n
+      \   # the other tied top earners are dropped. RANK() lets ties share 1.\n    return conn.execute(\n
+      \       \"\"\"\n        WITH ranked AS (\n            SELECT dept, name, salary,\n                   ROW_NUMBER()
+      OVER (PARTITION BY dept ORDER BY salary DESC) AS rnk\n            FROM employees\n        )\n        SELECT
+      dept, name, salary\n        FROM ranked\n        WHERE rnk = 1\n        ORDER BY dept ASC, name
+      ASC\n        \"\"\"\n    ).fetchall()\n"
     readonly: false
   visible_tests:
   - name: tied top earners both returned
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO\
-      \ employees (dept, name, salary) VALUES \"\n    \"('eng','Ada',120),('eng','Linus',150),('eng','Grace',150),\"\
-      \n    \"('sales','Tom',90),('sales','Sue',70),('ops','Mia',60);\"\n)\nassert solution(conn) == [\n\
-      \    ('eng', 'Grace', 150), ('eng', 'Linus', 150),\n    ('ops', 'Mia', 60),\n    ('sales', 'Tom',\
-      \ 90),\n], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO employees
+      (dept, name, salary) VALUES \"\n    \"('eng','Ada',120),('eng','Linus',150),('eng','Grace',150),\"\n
+      \   \"('sales','Tom',90),('sales','Sue',70),('ops','Mia',60);\"\n)\nassert solution(conn) == [\n
+      \   ('eng', 'Grace', 150), ('eng', 'Linus', 150),\n    ('ops', 'Mia', 60),\n    ('sales', 'Tom',
+      90),\n], solution(conn)\n"
   - name: single top earner per non-tied dept
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO\
-      \ employees (dept, name, salary) VALUES \"\n    \"('eng','Ada',120),('eng','Linus',150),('eng','Grace',150),\"\
-      \n    \"('sales','Tom',90),('sales','Sue',70),('ops','Mia',60);\"\n)\nassert [r for r in solution(conn)\
-      \ if r[0] == 'sales'] == [('sales', 'Tom', 90)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO employees
+      (dept, name, salary) VALUES \"\n    \"('eng','Ada',120),('eng','Linus',150),('eng','Grace',150),\"\n
+      \   \"('sales','Tom',90),('sales','Sue',70),('ops','Mia',60);\"\n)\nassert [r for r in solution(conn)
+      if r[0] == 'sales'] == [('sales', 'Tom', 90)], solution(conn)\n"
   hidden_tests:
   - name: no ties, single dept
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO\
-      \ employees (dept,name,salary) VALUES ('a','x',10),('a','y',20),('a','z',15);\"\n)\nassert solution(conn)\
-      \ == [('a', 'y', 20)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO employees
+      (dept,name,salary) VALUES ('a','x',10),('a','y',20),('a','z',15);\"\n)\nassert solution(conn) ==
+      [('a', 'y', 20)], solution(conn)\n"
   - name: entire department tied returns everyone
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO\
-      \ employees (dept,name,salary) VALUES ('a','x',50),('a','y',50),('a','z',50);\"\n)\nassert solution(conn)\
-      \ == [('a','x',50),('a','y',50),('a','z',50)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO employees
+      (dept,name,salary) VALUES ('a','x',50),('a','y',50),('a','z',50);\"\n)\nassert solution(conn) ==
+      [('a','x',50),('a','y',50),('a','z',50)], solution(conn)\n"
   - name: ranked per dept, not globally
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO\
-      \ employees (dept,name,salary) VALUES ('big','rich',1000),('small','poor',1);\"\n)\nassert solution(conn)\
-      \ == [('big','rich',1000),('small','poor',1)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      employees (id INTEGER PRIMARY KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO employees
+      (dept,name,salary) VALUES ('big','rich',1000),('small','poor',1);\"\n)\nassert solution(conn) ==
+      [('big','rich',1000),('small','poor',1)], solution(conn)\n"
   - name: empty table
     code: 'import sqlite3
 
@@ -135,51 +108,37 @@ coding_spec:
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — what to observe and why:
+  content: 'Read the task closely:
 
-    Do not touch anything yet. First observe the symptom: top earner per department (Window RANK with
-    ties) is not behaving as the scenario objectives require. This lab is about top earner per department
-    (Window RANK with ties) — how top earner per department (Window RANK with ties) behaves in a PostgreSQL
-    environment. Read the objectives and the current state, and note precisely what looks wrong versus
-    healthy before you form any theory.'
+    Fix solution(conn). It must return (dept, name, salary) for the highest-paid employee in each
+
+    department; if several employees tie for the top salary in a department, return ALL of them. Order
+
+    the result by dept ASC, then name ASC.
+
+    The conn argument is a fresh sqlite3 connection with an `employees(id, dept, name, salary)` table.'
 - order: 2
   cost: 10
-  content: 'APPROACH — the troubleshooting method:
-
-    Work from evidence, not guesses. For top earner per department (Window RANK with ties) problems the
-    reliable method is: (1) reproduce/observe the failure, (2) narrow from the whole system down to the
-    one component that owns the symptom, (3) change exactly one thing, (4) re-check. Fix the underlying
-    misconfiguration you identified (not just the noisy log line), changing one thing at a time.'
+  content: "Press Run and study the first failing check. A passing answer satisfies:\nimport sqlite3\nconn
+    = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE employees (id INTEGER PRIMARY
+    KEY, dept TEXT, name TEXT, salary INTEGER);\"\n    \"INSERT INTO employees (dept, name, salary) VALUES
+    \"\n    \"('eng','Ada',120),('eng','Linus',150),('eng','Grace',150),\"\n    \"('sales','"
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — the diagnostic command(s):
-
-    Open `solution.py`, read the instructions, and run the visible tests to see which assertion fails
-    first.'
+  content: 'The starter already has code: find the line that disagrees with the example and change only
+    that. Hidden checks also cover: no ties, single dept, entire department tied returns everyone, ranked
+    per dept, not globally.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN — isolate the subsystem:
+  content: 'One line of a working answer:
 
-    1. From the evidence above, decide which single part of top earner per department (Window RANK with
-    ties) is at fault.
-
-    2. Re-run the most relevant of psql, pg_hba.conf, roles, and WAL focused on just that part to confirm
-    it.
-
-    3. State a one-line hypothesis: the smallest change that would move the state from ''top earner per
-    department (Window RANK with ties) is not behaving as the scenario objectives require'' toward ''all
-    hidden tests pass''.'
+    return conn.execute("WITH r AS (SELECT dept, name, salary, RANK() OVER (PARTITION BY dept ORDER BY
+    salary DESC) k FROM employees) "'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
-
-    1. Edit `solution.py` with the smallest correct change.
-
-    2. Re-run visible tests, then Check Solution (includes hidden tests).
-
-    3. Confirm every test passes.
-
-    WHY: coding labs grade against hidden test cases, not marker files.'
+  content: "Reference solution (solution.py):\n\ndef solution(conn):\n    return conn.execute(\"WITH r
+    AS (SELECT dept, name, salary, RANK() OVER (PARTITION BY dept ORDER BY salary DESC) k FROM employees)
+    \"\n                        \"SELECT dept, name, salary FROM r WHERE k = 1 ORDER BY dept, name\").fetchall()"
 summary: Complete the top earner per department (window rank with ties) postgresql lab and verify success
   with the checker
 estimated_minutes: 20
@@ -223,8 +182,9 @@ tasks:
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: The solution passes all hidden tests by implementing the required behavior in code.
-  files_changed: []
+  summary: Edit solution.py so that every visible and hidden check passes.
+  files_changed:
+  - solution.py
   commands_run: []
   reference_docs: postgresql-fundamentals
 guided_mode:

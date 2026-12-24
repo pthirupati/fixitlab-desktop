@@ -11,46 +11,57 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: |-
-  CONTEXT: Users cannot see the order they just placed. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables below imitate the shape of PostgreSQL's catalog and statistics views (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a PostgreSQL server.
-
-  SYMPTOM / STARTING STATE: After placing an order, the confirmation page sometimes says 'no such order': the read went to a replica that had not replayed the write yet. One replica is 9 seconds behind and still receives traffic.
-
-  OBJECTIVE: Decide per read whether a lagging replica is safe, so users always see their own recent writes.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: Lag values and writes are written facts; real lag comes from pg_stat_replication / replay LSNs and changes continuously. This models the routing decision only.
+description: "CONTEXT: Users cannot see the order they just placed. A team runs this PostgreSQL workload
+  and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT: FixitLab
+  SQL editor. A modelled snapshot: the tables below imitate the shape of PostgreSQL's catalog and statistics
+  views (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them.
+  It is not a PostgreSQL server.\n\nSYMPTOM / STARTING STATE: After placing an order, the confirmation
+  page sometimes says 'no such order': the read went to a replica that had not replayed the write yet.
+  One replica is 9 seconds behind and still receives traffic.\n\nOBJECTIVE: Decide per read whether a
+  lagging replica is safe, so users always see their own recent writes.\nTask: replicas(name, lag_ms),
+  last_writes(user_id, at_ms) and reads(id, user_id, at_ms) are MODELLED facts. Create the view\n\n    read_route(read_id,
+  target)\n\nwith one row per read, where target is 'primary' or a replica name, by these rules:\n  1.
+  a replica whose lag is more than 2000 ms is never used;\n  2. read-your-writes: a replica is safe for
+  a read only if it has replayed the user's last write, i.e. its lag is smaller than the time since that
+  write (read at_ms - write at_ms). A user with no recorded write has nothing to protect;\n  3. among
+  safe replicas choose the one with the lowest lag (name breaks ties); if none is safe, use 'primary'.\n\nThe
+  checks add replicas, writes and reads after your script ran.\n\nschema.sql is read-only and applied
+  before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution
+  to grade it.\n\nVERIFY: Check Solution applies your script to a fresh database and runs visible and
+  hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the
+  grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint
+  fails the tests.\n\nLIMITATIONS: Lag values and writes are written facts; real lag comes from pg_stat_replication
+  / replay LSNs and changes continuously. This models the routing decision only."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: reason about replication lag as a time budget'
-initial_state: 'After placing an order, the confirmation page sometimes says ''no such order'': the read went to
-  a replica that had not replayed the write yet. One replica is 9 seconds behind and still receives traffic. solution.sql
-  contains the starting point; the tests fail until you finish it.'
+initial_state: 'After placing an order, the confirmation page sometimes says ''no such order'': the read
+  went to a replica that had not replayed the write yet. One replica is 9 seconds behind and still receives
+  traffic. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Take read 1: user 1 wrote at 100000 and reads at 100030. That is 30 ms after the write. Which
-    replicas have replayed 30 ms of history?'
+  content: 'ORIENT - Take read 1: user 1 wrote at 100000 and reads at 100030. That is 30 ms after the
+    write. Which replicas have replayed 30 ms of history?'
 - order: 2
   cost: 10
-  content: 'APPROACH - A replica with lag L is behind by L milliseconds, so it has the user''s write only if the
-    write is older than L: (read time - write time) > L. Read the rule again: ''lag smaller than the age''.'
+  content: 'APPROACH - A replica with lag L is behind by L milliseconds, so it has the user''s write only
+    if the write is older than L: (read time - write time) > L. Read the rule again: ''lag smaller than
+    the age''.'
 - order: 3
   cost: 25
-  content: WHICH TOOL - Start with the set of usable replicas (lag <= 2000) and then keep the ones that are also
-    safe for this user. A user with no write row has no age to compare, so every usable replica is safe.
+  content: WHICH TOOL - Start with the set of usable replicas (lag <= 2000) and then keep the ones that
+    are also safe for this user. A user with no write row has no age to compare, so every usable replica
+    is safe.
 - order: 4
   cost: 40
-  content: NARROW DOWN - Order the safe replicas by lag then name and take the first one; if there is none, COALESCE
-    to 'primary'.
+  content: NARROW DOWN - Order the safe replicas by lag then name and take the first one; if there is
+    none, COALESCE to 'primary'.
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - A correlated subquery per read works well: (SELECT name FROM replicas WHERE lag_ms <=
-    2000 AND (no write OR lag_ms < age) ORDER BY lag_ms, name LIMIT 1).'
+  content: 'NEAR-SOLUTION - A correlated subquery per read works well: (SELECT name FROM replicas WHERE
+    lag_ms <= 2000 AND (no write OR lag_ms < age) ORDER BY lag_ms, name LIMIT 1).'
 summary: Decide per read whether a lagging replica is safe, so users always see their own recent writes.
 estimated_minutes: 25
 xp_reward: 180
@@ -70,8 +81,8 @@ what_you_will_learn:
 - Implement read-your-writes routing from facts
 - Handle the case where no replica qualifies
 limitations:
-- Lag values and writes are written facts; real lag comes from pg_stat_replication / replay LSNs and changes continuously.
-  This models the routing decision only.
+- Lag values and writes are written facts; real lag comes from pg_stat_replication / replay LSNs and changes
+  continuously. This models the routing decision only.
 environment:
   nodes:
   - role: primary
@@ -88,14 +99,14 @@ tasks:
 - id: task_1
   title: Users cannot see the order they just placed
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
   commands_run: []
@@ -105,157 +116,102 @@ coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  instructions: |
-    replicas(name, lag_ms), last_writes(user_id, at_ms) and reads(id, user_id, at_ms) are MODELLED facts. Create the view
-
-        read_route(read_id, target)
-
-    with one row per read, where target is 'primary' or a replica name, by these rules:
-      1. a replica whose lag is more than 2000 ms is never used;
-      2. read-your-writes: a replica is safe for a read only if it has replayed the user's last write, i.e. its lag is smaller than the time since that write (read at_ms - write at_ms). A user with no recorded write has nothing to protect;
-      3. among safe replicas choose the one with the lowest lag (name breaks ties); if none is safe, use 'primary'.
-
-    The checks add replicas, writes and reads after your script ran.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  instructions: "replicas(name, lag_ms), last_writes(user_id, at_ms) and reads(id, user_id, at_ms) are
+    MODELLED facts. Create the view\n\n    read_route(read_id, target)\n\nwith one row per read, where
+    target is 'primary' or a replica name, by these rules:\n  1. a replica whose lag is more than 2000
+    ms is never used;\n  2. read-your-writes: a replica is safe for a read only if it has replayed the
+    user's last write, i.e. its lag is smaller than the time since that write (read at_ms - write at_ms).
+    A user with no recorded write has nothing to protect;\n  3. among safe replicas choose the one with
+    the lowest lag (name breaks ties); if none is safe, use 'primary'.\n\nThe checks add replicas, writes
+    and reads after your script ran.\n\nschema.sql is read-only and applied before your script. Edit solution.sql,
+    use Run to see what each statement returns, then Check Solution to grade it.\n"
   files:
   - path: schema.sql
-    content: |
-      -- MODELLED facts: streaming replicas with their current replay lag, the last write per user, and incoming read requests.
+    content: '-- MODELLED facts: streaming replicas with their current replay lag, the last write per
+      user, and incoming read requests.
+
       CREATE TABLE replicas (name TEXT PRIMARY KEY, lag_ms INTEGER NOT NULL);
+
       CREATE TABLE last_writes (user_id INTEGER PRIMARY KEY, at_ms INTEGER NOT NULL);
+
       CREATE TABLE reads (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, at_ms INTEGER NOT NULL);
-      INSERT INTO replicas VALUES ('replica-a', 120), ('replica-b', 40), ('replica-c', 9000);
+
+      INSERT INTO replicas VALUES (''replica-a'', 120), (''replica-b'', 40), (''replica-c'', 9000);
+
       INSERT INTO last_writes VALUES (1, 100000), (2, 99000), (3, 50000);
-      INSERT INTO reads VALUES (1, 1, 100030), (2, 1, 100500), (3, 2, 100400), (4, 3, 100400), (5, 4, 100000), (6, 1, 100900);
+
+      INSERT INTO reads VALUES (1, 1, 100030), (2, 1, 100500), (3, 2, 100400), (4, 3, 100400), (5, 4,
+      100000), (6, 1, 100900);
+
+      '
     readonly: true
   - path: solution.sql
-    content: |
-      -- Broken: sends every read to the first replica, lag and recent writes ignored.
-      CREATE VIEW read_route AS SELECT id AS read_id, 'replica-a' AS target FROM reads;
+    content: '-- Broken: sends every read to the first replica, lag and recent writes ignored.
+
+      CREATE VIEW read_route AS SELECT id AS read_id, ''replica-a'' AS target FROM reads;
+
+      '
     readonly: false
   visible_tests:
   - name: a read right after a write goes to the primary when no replica has caught up
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = dict(rows('SELECT read_id, target FROM read_route'))
-      assert r[1] == 'primary', r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = dict(rows('SELECT read_id, target
+      FROM read_route'))\nassert r[1] == 'primary', r\n"
   - name: an old write lets the freshest replica serve
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = dict(rows('SELECT read_id, target FROM read_route'))
-      assert r[4] == 'replica-b', r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = dict(rows('SELECT read_id, target
+      FROM read_route'))\nassert r[4] == 'replica-b', r\n"
   hidden_tests:
   - name: a replica that has replayed the write may serve
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = dict(rows('SELECT read_id, target FROM read_route'))
-      assert r[2] == 'replica-b', r   # 500 ms after the write, replica-b lags 40 ms
-      assert r[3] == 'replica-b', r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = dict(rows('SELECT read_id, target
+      FROM read_route'))\nassert r[2] == 'replica-b', r   # 500 ms after the write, replica-b lags 40
+      ms\nassert r[3] == 'replica-b', r\n"
   - name: a lagging replica is never chosen
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert 'replica-c' not in [x[0] for x in rows('SELECT target FROM read_route')]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert 'replica-c' not in [x[0] for x
+      in rows('SELECT target FROM read_route')]\n"
   - name: a user with no writes is not forced to the primary
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = dict(rows('SELECT read_id, target FROM read_route'))
-      assert r[5] == 'replica-b', r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = dict(rows('SELECT read_id, target
+      FROM read_route'))\nassert r[5] == 'replica-b', r\n"
   - name: 'only the freshest safe replica counts as safe: lag smaller than the age of the write'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO last_writes VALUES (9, 200000)")
-      db.execute("INSERT INTO reads VALUES (20, 9, 200100)")   # 100 ms after the write: replica-b (40) is safe, replica-a (120) is not
-      db.execute("INSERT INTO reads VALUES (21, 9, 200100 - 100 + 30)")   # 30 ms after: nobody has caught up
-      r = dict(rows('SELECT read_id, target FROM read_route'))
-      assert r[20] == 'replica-b' and r[21] == 'primary', (r[20], r[21])
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"INSERT INTO last_writes
+      VALUES (9, 200000)\")\ndb.execute(\"INSERT INTO reads VALUES (20, 9, 200100)\")   # 100 ms after
+      the write: replica-b (40) is safe, replica-a (120) is not\ndb.execute(\"INSERT INTO reads VALUES
+      (21, 9, 200100 - 100 + 30)\")   # 30 ms after: nobody has caught up\nr = dict(rows('SELECT read_id,
+      target FROM read_route'))\nassert r[20] == 'replica-b' and r[21] == 'primary', (r[20], r[21])\n"
   - name: when every replica is too far behind the primary serves everything
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute('UPDATE replicas SET lag_ms = 5000')
-      assert set(x[0] for x in rows('SELECT target FROM read_route')) == {'primary'}
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute('UPDATE replicas SET lag_ms
+      = 5000')\nassert set(x[0] for x in rows('SELECT target FROM read_route')) == {'primary'}\n"
   - name: ties on lag are broken by name
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE replicas SET lag_ms = 40 WHERE name = 'replica-a'")
-      r = dict(rows('SELECT read_id, target FROM read_route'))
-      assert r[5] == 'replica-a', r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE replicas SET lag_ms
+      = 40 WHERE name = 'replica-a'\")\nr = dict(rows('SELECT read_id, target FROM read_route'))\nassert
+      r[5] == 'replica-a', r\n"
   - name: one routing row per read
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM read_route') == scalar('SELECT COUNT(*) FROM reads')
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar('SELECT COUNT(*) FROM read_route')
+      == scalar('SELECT COUNT(*) FROM reads')\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
-
-  CREATE VIEW read_route AS
-  SELECT r.id AS read_id,
-         COALESCE((SELECT x.name FROM replicas x
-                   WHERE x.lag_ms <= 2000
-                     AND (NOT EXISTS (SELECT 1 FROM last_writes w WHERE w.user_id = r.user_id)
-                          OR x.lag_ms < r.at_ms - (SELECT w.at_ms FROM last_writes w WHERE w.user_id = r.user_id))
-                   ORDER BY x.lag_ms, x.name LIMIT 1), 'primary') AS target
-  FROM reads r;
+solution_explanation: "One correct solution (others pass too: the grader tests behaviour):\n\nCREATE VIEW
+  read_route AS\nSELECT r.id AS read_id,\n       COALESCE((SELECT x.name FROM replicas x\n                 WHERE
+  x.lag_ms <= 2000\n                   AND (NOT EXISTS (SELECT 1 FROM last_writes w WHERE w.user_id =
+  r.user_id)\n                        OR x.lag_ms < r.at_ms - (SELECT w.at_ms FROM last_writes w WHERE
+  w.user_id = r.user_id))\n                 ORDER BY x.lag_ms, x.name LIMIT 1), 'primary') AS target\nFROM
+  reads r;\n\nReference solution (solution.sql):\nCREATE VIEW read_route AS\nSELECT r.id AS read_id,\n
+  \      COALESCE((SELECT x.name FROM replicas x\n                 WHERE x.lag_ms <= 2000\n                   AND
+  (NOT EXISTS (SELECT 1 FROM last_writes w WHERE w.user_id = r.user_id)\n                        OR x.lag_ms
+  < r.at_ms - (SELECT w.at_ms FROM last_writes w WHERE w.user_id = r.user_id))\n                 ORDER
+  BY x.lag_ms, x.name LIMIT 1), 'primary') AS target\nFROM reads r;"

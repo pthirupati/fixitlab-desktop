@@ -12,31 +12,32 @@ is_free: false
 infrastructure_type: docker
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: The web app cannot create session files: ''No space left on device''. df -h shows plenty
-  of free space. Restore service without deleting sessions users are still using, and make sure it does not come
-  back.
+description: 'CONTEXT: The web app cannot create session files: ''No space left on device''. df -h shows
+  plenty of free space. Restore service without deleting sessions users are still using, and make sure
+  it does not come back.
 
 
-  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
-  a real server; there is no other machine to log in to.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that
+  behaves like a real server; there is no other machine to log in to.
 
 
   SYMPTOM: Creating any file on /var fails although df -h shows only 12% of the blocks used.
 
 
-  OBJECTIVE: Inodes, not blocks, ran out: free them safely with find, keep recent sessions, and schedule the purge.
+  OBJECTIVE: Inodes, not blocks, ran out: free them safely with find, keep recent sessions, and schedule
+  the purge.
 
 
-  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
-  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
-  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
-  string.
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit
+  files, permissions, disk accounting, firewall zones, labels ...), and the collateral-damage constraint
+  must still hold. The checklist updates as you work and each task can be checked on its own. Nothing
+  is graded by looking for a marker or a magic string.
 
 
-  LIMITATIONS: Hundreds of thousands of session files are represented as counted groups (name pattern, age, size),
-  not as individual files. find supports the common tests and -delete/-print/-print0/-exec; -o and parentheses are
-  not available. Cron evaluation checks syntax, user, executable path and crond state; it does not wait for the
-  clock.'
+  LIMITATIONS: Hundreds of thousands of session files are represented as counted groups (name pattern,
+  age, size), not as individual files. find supports the common tests and -delete/-print/-print0/-exec;
+  -o and parentheses are not available. Cron evaluation checks syntax, user, executable path and crond
+  state; it does not wait for the clock.'
 objectives:
 - Show that inodes are exhausted rather than blocks
 - Delete only the stale session files, in a way that works with hundreds of thousands of names
@@ -46,25 +47,28 @@ initial_state: Creating any file on /var fails although df -h shows only 12% of 
 hints:
 - order: 1
   cost: 0
-  content: Compare `df -h /var` with `df -i /var`. The second command reports inode usage; 100% IUse% explains 'No
-    space left' with free blocks.
+  content: Compare `df -h /var` with `df -i /var`. The second command reports inode usage; 100% IUse%
+    explains 'No space left' with free blocks.
 - order: 2
   cost: 10
-  content: 'Find where the files are: `ls /var/spool/app/sessions | wc -l`. Note that a plain `ls` or `rm *` on
-    a directory this large does not work; the shell glob exceeds the argument limit.'
+  content: 'Find where the files are: `ls /var/spool/app/sessions | wc -l`. Note that a plain `ls` or
+    `rm *` on a directory this large does not work; the shell glob exceeds the argument limit.'
 - order: 3
   cost: 25
-  content: 'Use find so no glob is expanded by the shell: `find DIR -type f -mtime +N -delete`. Pick N so the 2-day-old
-    sessions survive and the 45-day-old ones go; try without -delete first and pipe to `wc -l`.'
+  content: 'Use find so no glob is expanded by the shell: `find DIR -type f -mtime +N -delete`. Pick N
+    so the 2-day-old sessions survive and the 45-day-old ones go; try without -delete first and pipe to
+    `wc -l`.'
 - order: 4
   cost: 40
-  content: 'Make it permanent with a cron entry in /etc/cron.d/ (six fields then a user: `30 3 * * * webapp find
-    ...`) and make sure crond is running.'
+  content: 'Make it permanent with a cron entry in /etc/cron.d/ (six fields then a user: `30 3 * * * webapp
+    find ...`) and make sure crond is running.'
 - order: 5
   cost: 60
-  content: '`find /var/spool/app/sessions -type f -mtime +30 -delete`, then write /etc/cron.d/session-purge containing
-    `30 3 * * * root find /var/spool/app/sessions -type f -mtime +30 -delete`. Check `df -i /var` afterwards.'
-summary: 'Inodes, not blocks, ran out: free them safely with find, keep recent sessions, and schedule the purge.'
+  content: '`find /var/spool/app/sessions -type f -mtime +30 -delete`, then write /etc/cron.d/session-purge
+    containing `30 3 * * * root find /var/spool/app/sessions -type f -mtime +30 -delete`. Check `df -i
+    /var` afterwards.'
+summary: 'Inodes, not blocks, ran out: free them safely with find, keep recent sessions, and schedule
+  the purge.'
 estimated_minutes: 30
 xp_reward: 300
 prerequisites:
@@ -101,20 +105,20 @@ environment:
 tasks:
 - id: task_1
   title: No Space Left on Device, but df -h Says 12% Used
-  description: 'Inodes, not blocks, ran out: free them safely with find, keep recent sessions, and schedule the
-    purge.'
+  description: 'Inodes, not blocks, ran out: free them safely with find, keep recent sessions, and schedule
+    the purge.'
   background: Creating any file on /var fails although df -h shows only 12% of the blocks used.
   validation:
     type: custom_script
     script: check.sh
     error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: 205k stale session files consumed the inodes. Delete files older than the cutoff with find -mtime +N
-    -delete (never rm -rf on the directory) and add a daily cron purge.
+  summary: 205k stale session files consumed the inodes. Delete files older than the cutoff with find
+    -mtime +N -delete (never rm -rf on the directory) and add a daily cron purge.
   files_changed: []
   commands_run:
-  - 205k stale session files consumed the inodes. Delete files older than the cutoff with find -mtime +N -delete
-    (never rm -rf on the directory) and add a daily cron purge.
+  - find /var/spool/app/sessions -type f -mtime +30 -delete
+  - printf '30 3 * * * root find /var/spool/app/sessions -type f -mtime +30 -delete\n' > /etc/cron.d/session-purge
   reference_docs: linux-zero-hero
 guided_mode:
   authored: true
@@ -125,35 +129,45 @@ guided_mode:
     command: '# task:t1'
     next_on: task_check
     title: /var is below 90% of its inodes
-    instruction: /var is below 90% of its inodes. Work in the terminal, then press Check this task; the check reads
-      the live state of the host.
+    instruction: /var is below 90% of its inodes. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
     expected_output: /var is below 90% of its inodes
   - step: 2
     task: t2
     command: '# task:t2'
     next_on: task_check
     title: A daily cron job purges old session files and would actually run
-    instruction: A daily cron job purges old session files and would actually run. Work in the terminal, then press
-      Check this task; the check reads the live state of the host.
+    instruction: A daily cron job purges old session files and would actually run. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
     expected_output: A daily cron job purges old session files and would actually run
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
     title: The purge's age cutoff keeps live sessions and removes stale ones
-    instruction: The purge's age cutoff keeps live sessions and removes stale ones. Work in the terminal, then press
-      Check this task; the check reads the live state of the host.
+    instruction: The purge's age cutoff keeps live sessions and removes stale ones. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
     expected_output: The purge's age cutoff keeps live sessions and removes stale ones
   - step: 4
     task: t4
     command: '# task:t4'
     next_on: task_check
     title: Files can be created on /var again and the purge is scheduled
-    instruction: Files can be created on /var again and the purge is scheduled. Work in the terminal, then press
-      Check this task; the check reads the live state of the host.
+    instruction: Files can be created on /var again and the purge is scheduled. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
     expected_output: Files can be created on /var again and the purge is scheduled
 limitations:
-- Hundreds of thousands of session files are represented as counted groups (name pattern, age, size), not as individual
-  files.
+- Hundreds of thousands of session files are represented as counted groups (name pattern, age, size),
+  not as individual files.
 - find supports the common tests and -delete/-print/-print0/-exec; -o and parentheses are not available.
 - Cron evaluation checks syntax, user, executable path and crond state; it does not wait for the clock.
+solution_explanation: 'Reference solution: 205k stale session files consumed the inodes. Delete files
+  older than the cutoff with find -mtime +N -delete (never rm -rf on the directory) and add a daily cron
+  purge.
+
+
+  Commands:
+
+  1. find /var/spool/app/sessions -type f -mtime +30 -delete
+
+  2. printf ''30 3 * * * root find /var/spool/app/sessions -type f -mtime +30 -delete\n'' > /etc/cron.d/session-purge'

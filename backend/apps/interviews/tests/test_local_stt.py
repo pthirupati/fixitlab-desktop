@@ -25,7 +25,7 @@ class DesktopSpeechRoutingTests(SimpleTestCase):
         config = stt_service.stt_config_for_frontend()
         self.assertEqual(config["stt_provider"], "local_whisper")
         self.assertTrue(config["uses_server_stt"])
-        self.assertFalse(config["segmented_stt"])
+        self.assertTrue(config["segmented_stt"])
         self.assertEqual(config["stt_audio_format"], "wav")
 
     def test_transcript_is_returned(self, _):

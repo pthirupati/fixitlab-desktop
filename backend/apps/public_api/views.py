@@ -2307,11 +2307,19 @@ class LabHintsView(APIView):
         2: ("Hint 2: Step-by-step guide", "Diagnostic steps"),
         3: ("Hint 3: Full solution", "Exact fix + verification"),
     }
+    # Catalog labs ship five hints and only the last one is the walkthrough, so "3: Full solution" would mislead.
+    FIVE_TIER_LABELS = {
+        1: ("Hint 1: Where to look", "Investigation strategy"),
+        2: ("Hint 2: Approach", "How to gather evidence"),
+        3: ("Hint 3: Tools", "Commands or checks to use"),
+        4: ("Hint 4: Narrow down", "Closing in on the change"),
+        5: ("Hint 5: Full solution", "Walkthrough and verification"),
+    }
     TIER_XP_COSTS = {1: 0, 2: 25, 3: 50}
 
     @classmethod
-    def _hint_payload(cls, hint, revealed: bool, unlocked: bool, feedback: str = "") -> dict:
-        label, title = cls.TIER_LABELS.get(
+    def _hint_payload(cls, hint, revealed: bool, unlocked: bool, feedback: str = "", total: int = 0) -> dict:
+        label, title = (cls.FIVE_TIER_LABELS if total == 5 else cls.TIER_LABELS).get(
             int(hint.order),
             (f"Hint {hint.order}", "Additional guidance"),
         )
@@ -2353,6 +2361,7 @@ class LabHintsView(APIView):
                 revealed=hint.order <= hints_used,
                 unlocked=hint.order <= hints_used + 1,
                 feedback=my_votes.get(hint.id, ""),
+                total=total,
             )
             for hint in hints
         ]
@@ -2403,7 +2412,7 @@ class LabHintsView(APIView):
 
         payload = self._standard_response(session, hints)
         return Response({
-            "hint": self._hint_payload(next_hint, revealed=True, unlocked=True),
+            "hint": self._hint_payload(next_hint, revealed=True, unlocked=True, total=hints.count()),
             "tiers": payload["tiers"],
             "hints_used": session.hints_used,
             "total_hints": hints.count(),

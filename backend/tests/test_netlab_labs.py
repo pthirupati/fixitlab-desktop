@@ -292,7 +292,7 @@ class NetlabLabTests(SimpleTestCase):
             else:
                 active.append(d["slug"])
         self.assertEqual(sorted(active), sorted(nl.LABS.labs))
-        self.assertEqual(retired, 150)
+        self.assertEqual(retired, 149)
 
     # -- frontend callers -----------------------------------------------------
     def test_every_action_a_fix_uses_has_a_caller_in_the_frontend(self):

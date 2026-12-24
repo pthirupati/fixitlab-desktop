@@ -92,7 +92,9 @@ class RHELShellCommandTests(SimpleTestCase):
         out = shell.run("aws sts get-caller-identity")
         self.assertIn("123456789012", out)
         s3 = shell.run("aws s3 ls")
-        self.assertIn("fixitlab", s3.lower())
+        self.assertIn("my-web-assets", s3)  # the account's buckets, the same ones the AWS console lists
+        self.assertIn("make_bucket", shell.run("aws s3 mb s3://cli-made-bucket"))
+        self.assertIn("cli-made-bucket", shell.run("aws s3 ls"))
 
 
 class ValidationTests(TestCase):  # TestCase: run_validation queries LabSession (provisioner gate cascade)

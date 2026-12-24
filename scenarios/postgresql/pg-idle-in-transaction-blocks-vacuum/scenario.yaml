@@ -11,51 +11,71 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: High
-description: |-
-  CONTEXT: VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
-
-  SYMPTOM / STARTING STATE: The events table has 120,000 dead rows for 5,000 live ones and autovacuum has not helped for days. A manual VACUUM prints 'dead row versions cannot be removed yet, oldest xmin: 6100'. A 40-minute batch job and a short app transaction are also running.
-
-  OBJECTIVE: Find the idle-in-transaction session whose old snapshot stops VACUUM from removing dead rows, terminate that one only, vacuum, and stop it recurring.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+description: "CONTEXT: VACUUM runs but n_dead_tup does not drop: something old is holding the horizon
+  back. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes
+  it in the SQL editor.\n\nENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on
+  SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(),
+  pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on
+  a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and
+  the WAL archiver are small tables whose values are facts written for this lab, and the consequences
+  (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster
+  settings) are modelled rules. There is no real MVCC, WAL, planner or network.\n\nSYMPTOM / STARTING
+  STATE: The events table has 120,000 dead rows for 5,000 live ones and autovacuum has not helped for
+  days. A manual VACUUM prints 'dead row versions cannot be removed yet, oldest xmin: 6100'. A 40-minute
+  batch job and a short app transaction are also running.\n\nOBJECTIVE: Find the idle-in-transaction session
+  whose old snapshot stops VACUUM from removing dead rows, terminate that one only, vacuum, and stop it
+  recurring.\nTask: Look at pg_stat_activity (state, xact_start, backend_xmin, query) and pg_stat_user_tables.
+  Remember that now() - xact_start is shown in seconds here.\n\nAfter your script (and after the settings
+  were reloaded):\n  - the session that holds the oldest snapshot is terminated, and ONLY that one: the
+  40-minute batch and the 20-second app transaction survive;\n  - events was vacuumed: n_dead_tup is below
+  1,000 and last_vacuum is set;\n  - idle_in_transaction_session_timeout is set cluster-wide to between
+  1 minute and 1 hour (it is 0, unlimited), applied by a reload;\n  - autovacuum stays on and statement_timeout
+  stays 0.\n\nschema.sql is read-only and applied before your script. Edit solution.sql, use Run to see
+  what each statement returns, then Check Solution to grade it.\n\nThis lab runs on the PostgreSQL dialect
+  layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT
+  and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.\n\nVERIFY:
+  Check Solution applies your script to a fresh database and runs visible and hidden tests against the
+  result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour,
+  not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.\n\nLIMITATIONS:
+  This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds)
+  and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or
+  SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: read pg_stat_activity to find the session that pins the xmin horizon'
-initial_state: 'The events table has 120,000 dead rows for 5,000 live ones and autovacuum has not helped for days.
-  A manual VACUUM prints ''dead row versions cannot be removed yet, oldest xmin: 6100''. A 40-minute batch job and
-  a short app transaction are also running. solution.sql contains the starting point; the tests fail until you finish
-  it.'
+initial_state: 'The events table has 120,000 dead rows for 5,000 live ones and autovacuum has not helped
+  for days. A manual VACUUM prints ''dead row versions cannot be removed yet, oldest xmin: 6100''. A 40-minute
+  batch job and a short app transaction are also running. solution.sql contains the starting point; the
+  tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - SELECT pid, usename, state, now() - xact_start AS xact_age, backend_xmin, query FROM pg_stat_activity
-    ORDER BY xact_start; three sessions hold a snapshot. Which one is oldest and doing nothing?
+  content: ORIENT - SELECT pid, usename, state, now() - xact_start AS xact_age, backend_xmin, query FROM
+    pg_stat_activity ORDER BY xact_start; three sessions hold a snapshot. Which one is oldest and doing
+    nothing?
 - order: 2
   cost: 10
-  content: 'APPROACH - VACUUM can only remove dead rows older than the oldest backend_xmin. pid 3342 is ''idle in
-    transaction'' for 9 hours with backend_xmin 6100: its snapshot pins every dead row newer than that. The 40-minute
-    batch (xmin 7050) and the 20-second transaction (7200) are newer than the dead rows and harmless.'
+  content: 'APPROACH - VACUUM can only remove dead rows older than the oldest backend_xmin. pid 3342 is
+    ''idle in transaction'' for 9 hours with backend_xmin 6100: its snapshot pins every dead row newer
+    than that. The 40-minute batch (xmin 7050) and the 20-second transaction (7200) are newer than the
+    dead rows and harmless.'
 - order: 3
   cost: 25
-  content: WHICH TOOL - pg_cancel_backend(3342) does nothing to an idle-in-transaction session (there is no running
-    query to cancel). Use SELECT pg_terminate_backend(3342); and then VACUUM (VERBOSE) events;
+  content: WHICH TOOL - pg_cancel_backend(3342) does nothing to an idle-in-transaction session (there
+    is no running query to cancel). Use SELECT pg_terminate_backend(3342); and then VACUUM (VERBOSE) events;
 - order: 4
   cost: 40
   content: 'NARROW DOWN - Stop the next one: SET it for the whole server: ALTER SYSTEM SET idle_in_transaction_session_timeout
     = ''15min''; then SELECT pg_reload_conf(); (the setting does not need a restart).'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - Verify: SELECT relname, n_dead_tup, last_vacuum FROM pg_stat_user_tables; and SELECT
-    name, setting, unit FROM pg_settings WHERE name = ''idle_in_transaction_session_timeout''; (setting in ms).
-    Write the statements in solution.sql and use Run to check each one.'
-summary: Find the idle-in-transaction session whose old snapshot stops VACUUM from removing dead rows, terminate
-  that one only, vacuum, and stop it recurring.
+  content: 'NEAR-SOLUTION - Verify: SELECT relname, n_dead_tup, last_vacuum FROM pg_stat_user_tables;
+    and SELECT name, setting, unit FROM pg_settings WHERE name = ''idle_in_transaction_session_timeout'';
+    (setting in ms). Write the statements in solution.sql and use Run to check each one.'
+summary: Find the idle-in-transaction session whose old snapshot stops VACUUM from removing dead rows,
+  terminate that one only, vacuum, and stop it recurring.
 estimated_minutes: 30
 xp_reward: 230
 prerequisites:
@@ -77,10 +97,10 @@ what_you_will_learn:
 limitations:
 - 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
   are modelled, not real.'
-- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
-  from SQLite's planner without costs.
-- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
-  syntax error.
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan
+  derived from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected
+  with PostgreSQL's syntax error.
 environment:
   nodes:
   - role: primary
@@ -97,21 +117,17 @@ tasks:
 - id: task_1
   title: 'VACUUM runs but n_dead_tup does not drop: something old is holding the horizon back'
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - SELECT pg_terminate_backend(3342);
-  - VACUUM (VERBOSE) events;
-  - ALTER SYSTEM SET idle_in_transaction_session_timeout = '15min';
-  - SELECT pg_reload_conf();
+  commands_run: []
   reference_docs: postgresql-dba-zero-hero
 coding_mode: true
 coding_spec:
@@ -119,132 +135,103 @@ coding_spec:
   entrypoint: solution.sql
   kind: fix
   dialect: postgresql
-  instructions: |
-    Look at pg_stat_activity (state, xact_start, backend_xmin, query) and pg_stat_user_tables. Remember that now() - xact_start is shown in seconds here.
-
-    After your script (and after the settings were reloaded):
-      - the session that holds the oldest snapshot is terminated, and ONLY that one: the 40-minute batch and the 20-second app transaction survive;
-      - events was vacuumed: n_dead_tup is below 1,000 and last_vacuum is set;
-      - idle_in_transaction_session_timeout is set cluster-wide to between 1 minute and 1 hour (it is 0, unlimited), applied by a reload;
-      - autovacuum stays on and statement_timeout stays 0.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
-
-    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+  instructions: "Look at pg_stat_activity (state, xact_start, backend_xmin, query) and pg_stat_user_tables.
+    Remember that now() - xact_start is shown in seconds here.\n\nAfter your script (and after the settings
+    were reloaded):\n  - the session that holds the oldest snapshot is terminated, and ONLY that one:
+    the 40-minute batch and the 20-second app transaction survive;\n  - events was vacuumed: n_dead_tup
+    is below 1,000 and last_vacuum is set;\n  - idle_in_transaction_session_timeout is set cluster-wide
+    to between 1 minute and 1 hour (it is 0, unlimited), applied by a reload;\n  - autovacuum stays on
+    and statement_timeout stays 0.\n\nschema.sql is read-only and applied before your script. Edit solution.sql,
+    use Run to see what each statement returns, then Check Solution to grade it.\n\nThis lab runs on the
+    PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET
+    GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console
+    tab to explore interactively.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE events (id INTEGER PRIMARY KEY, payload TEXT);
-      INSERT INTO events (id, payload) VALUES (1, 'a'), (2, 'b'), (3, 'c');
-      INSERT INTO pg_catalog.pg_stat_user_tables (relid, relname, n_live_tup, n_dead_tup, last_autovacuum, autovacuum_count) VALUES (16401, 'events', 5000, 120000, now() - interval '3 days', 41);
-      INSERT INTO __lab.dead_xid VALUES ('events', 7000);
-      INSERT INTO pg_catalog.pg_roles (rolname, rolcanlogin) VALUES ('app', 1), ('batch', 1);
-      INSERT INTO pg_catalog.pg_stat_activity (datname, pid, usename, application_name, client_addr, backend_start, xact_start, query_start, state, backend_xmin, query) VALUES
-        ('lab', 3342, 'app',   'orders-api', '10.0.1.17', now() - interval '10 hours', now() - interval '9 hours', now() - interval '9 hours', 'idle in transaction', 6100, 'UPDATE events SET payload = ''x'' WHERE id = 1'),
-        ('lab', 3351, 'app',   'orders-api', '10.0.1.21', now() - interval '2 hours', now() - interval '20 seconds', now() - interval '19 seconds', 'idle in transaction', 7200, 'SELECT payload FROM events WHERE id = 2'),
-        ('lab', 3360, 'batch', 'nightly-etl', '10.0.2.7', now() - interval '3 hours', now() - interval '40 minutes', now() - interval '40 minutes', 'active', 7050, 'INSERT INTO events_archive SELECT * FROM events');
+    content: "CREATE TABLE events (id INTEGER PRIMARY KEY, payload TEXT);\nINSERT INTO events (id, payload)
+      VALUES (1, 'a'), (2, 'b'), (3, 'c');\nINSERT INTO pg_catalog.pg_stat_user_tables (relid, relname,
+      n_live_tup, n_dead_tup, last_autovacuum, autovacuum_count) VALUES (16401, 'events', 5000, 120000,
+      now() - interval '3 days', 41);\nINSERT INTO __lab.dead_xid VALUES ('events', 7000);\nINSERT INTO
+      pg_catalog.pg_roles (rolname, rolcanlogin) VALUES ('app', 1), ('batch', 1);\nINSERT INTO pg_catalog.pg_stat_activity
+      (datname, pid, usename, application_name, client_addr, backend_start, xact_start, query_start, state,
+      backend_xmin, query) VALUES\n  ('lab', 3342, 'app',   'orders-api', '10.0.1.17', now() - interval
+      '10 hours', now() - interval '9 hours', now() - interval '9 hours', 'idle in transaction', 6100,
+      'UPDATE events SET payload = ''x'' WHERE id = 1'),\n  ('lab', 3351, 'app',   'orders-api', '10.0.1.21',
+      now() - interval '2 hours', now() - interval '20 seconds', now() - interval '19 seconds', 'idle
+      in transaction', 7200, 'SELECT payload FROM events WHERE id = 2'),\n  ('lab', 3360, 'batch', 'nightly-etl',
+      '10.0.2.7', now() - interval '3 hours', now() - interval '40 minutes', now() - interval '40 minutes',
+      'active', 7050, 'INSERT INTO events_archive SELECT * FROM events');\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- SELECT pid, usename, state, now() - xact_start AS xact_age, backend_xmin, query FROM pg_stat_activity ORDER BY xact_start;
+    content: '-- SELECT pid, usename, state, now() - xact_start AS xact_age, backend_xmin, query FROM
+      pg_stat_activity ORDER BY xact_start;
+
       -- VACUUM (VERBOSE) events;
+
+      '
     readonly: false
   visible_tests:
   - name: events no longer has dead rows
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT n_dead_tup FROM pg_stat_user_tables WHERE relname = 'events'")[0][0] < 1000, rows('SELECT * FROM pg_stat_user_tables')
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows(\"SELECT n_dead_tup FROM
+      pg_stat_user_tables WHERE relname = 'events'\")[0][0] < 1000, rows('SELECT * FROM pg_stat_user_tables')\n"
   - name: the oldest snapshot holder is gone
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM pg_stat_activity WHERE pid = 3342')[0][0] == 0
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT COUNT(*) FROM pg_stat_activity
+      WHERE pid = 3342')[0][0] == 0\n"
   hidden_tests:
   - name: the batch job and the short transaction survived
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT pid FROM pg_stat_activity WHERE pid IN (3351, 3360) ORDER BY pid') == [(3351,), (3360,)]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT pid FROM pg_stat_activity
+      WHERE pid IN (3351, 3360) ORDER BY pid') == [(3351,), (3360,)]\n"
   - name: the table was vacuumed
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT last_vacuum IS NOT NULL, vacuum_count FROM pg_stat_user_tables WHERE relname = 'events'")[0][0] == 1
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows(\"SELECT last_vacuum IS NOT
+      NULL, vacuum_count FROM pg_stat_user_tables WHERE relname = 'events'\")[0][0] == 1\n"
   - name: a session timeout is configured and loaded
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      v = int(sql("SELECT setting FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'")[0][0])
-      assert 60000 <= v <= 3600000, 'effective idle_in_transaction_session_timeout is %d ms (did you reload?)' % v
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nv = int(sql(\"SELECT setting FROM pg_settings
+      WHERE name = 'idle_in_transaction_session_timeout'\")[0][0])\nassert 60000 <= v <= 3600000, 'effective
+      idle_in_transaction_session_timeout is %d ms (did you reload?)' % v\n"
   - name: autovacuum is still on
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql("SELECT setting FROM pg_settings WHERE name = 'autovacuum'")[0][0] == 'on'
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert sql(\"SELECT setting FROM pg_settings
+      WHERE name = 'autovacuum'\")[0][0] == 'on'\n"
   - name: statement_timeout untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql("SELECT setting FROM pg_settings WHERE name = 'statement_timeout'")[0][0] == '0'
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert sql(\"SELECT setting FROM pg_settings
+      WHERE name = 'statement_timeout'\")[0][0] == '0'\n"
   - name: no other session was terminated
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM pg_stat_activity')[0][0] == 3
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT COUNT(*) FROM pg_stat_activity')[0][0]
+      == 3\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
+solution_explanation: 'One correct solution (others pass too: the grader tests behaviour):
+
 
   SELECT pg_terminate_backend(3342);
+
   VACUUM (VERBOSE) events;
-  ALTER SYSTEM SET idle_in_transaction_session_timeout = '15min';
+
+  ALTER SYSTEM SET idle_in_transaction_session_timeout = ''15min'';
+
   SELECT pg_reload_conf();
+
+
+  Reference solution (solution.sql):
+
+  SELECT pg_terminate_backend(3342);
+
+  VACUUM (VERBOSE) events;
+
+  ALTER SYSTEM SET idle_in_transaction_session_timeout = ''15min'';
+
+  SELECT pg_reload_conf();'

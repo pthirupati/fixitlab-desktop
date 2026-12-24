@@ -27,6 +27,14 @@ const OPEN_PHRASES = [
   'in order', 'depends on', 'let me think', 'how do i',
 ]
 
+// Joining words in the three interview languages: an answer ending on one is not finished,
+// even when the recogniser closes the piece with a full stop.
+const JOINERS = new Set([
+  'and', 'so', 'because', 'but', 'or', 'the', 'a', 'an', 'to', 'of', 'with', 'then', 'which',
+  'और', 'लेकिन', 'क्योंकि', 'फिर', 'तो', 'या', 'मतलब', 'कि',
+  'మరియు', 'కానీ', 'ఎందుకంటే', 'తర్వాత', 'లేదా', 'అంటే', 'ఇంకా',
+])
+
 function words(text) {
   return (text || '').trim().split(/\s+/).filter(Boolean)
 }
@@ -34,7 +42,7 @@ function words(text) {
 function lastWordOf(text) {
   const w = words(text)
   if (!w.length) return ''
-  return w[w.length - 1].toLowerCase().replace(/[^a-z']/g, '')
+  return w[w.length - 1].toLowerCase().replace(/[^\p{L}\p{M}']/gu, '')
 }
 
 /**
@@ -49,9 +57,9 @@ export function classifyEnding(text) {
   if (!clean) return 'empty'
   if (/(\.\.\.|…|[,;:—-])\s*$/.test(clean)) return 'open'
   const lw = lastWordOf(clean)
-  if (FILLERS.has(lw)) return 'open'
-  if (/[.!?]["')\]]*$/.test(clean)) return 'complete'
-  const lower = clean.toLowerCase().replace(/[^a-z' ]/g, ' ').replace(/\s+/g, ' ').trim()
+  if (FILLERS.has(lw) || JOINERS.has(lw)) return 'open'
+  if (/[.!?।]["')\]]*$/.test(clean)) return 'complete'
+  const lower = clean.toLowerCase().replace(/[^\p{L}\p{M}' ]/gu, ' ').replace(/\s+/g, ' ').trim()
   const lastTwo = lower.split(' ').slice(-2).join(' ')
   if (OPEN_PHRASES.includes(lastTwo)) return 'open'
   if (OPEN_WORDS.has(lw)) return 'open'

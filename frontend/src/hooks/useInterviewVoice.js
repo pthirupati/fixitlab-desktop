@@ -17,12 +17,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createChunkPlayer } from './interview/chunkQueue'
-import { createSegmentCutter, createSegmentQueue, mergeSegments } from './interview/segmentedStt'
+import { createSegmentQueue, mergeSegments } from './interview/segmentedStt'
 import { createInterimStore } from './interview/interimStore'
 import { toWav16k } from './interview/wav'
 import {
-  computeSilenceWindow, createPauseTracker, PACE_MODES,
+  computeSilenceWindow, createPauseTracker,
 } from './interview/silencePolicy'
+import { createTurnDetector, levelDb, FRAME_MS } from './interview/vad'
 import { interviewsApi } from '../api/interviews'
 import { IS_DESKTOP } from '../desktop/env'
 
@@ -753,11 +754,6 @@ class AudioRecorder {
 // Server STT (Vosk — active only when the backend reports uses_server_stt)
 // ---------------------------------------------------------------------------
 
-// Without live captions the only end-of-answer signal is quiet, so wait longer than the
-// caption-based window before deciding the candidate has finished.
-// Long enough to think in the middle of an answer without being cut off.
-const QUIET_ONLY_MS = 3500
-
 export async function serverTranscribe(recorded, recordedType, prompt = '', language = 'en', format = null) {
   let blob = recorded
   let mimeType = recordedType
@@ -1077,7 +1073,10 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
             // The persona's own code carries the voice's gender, even when it is not in the voice list.
             const request = () => serverSpeak(chunkText, voiceCode || profile.code, speechOverrides.language).catch(() => null)
             let result = prepared || await request()
-            if (ownVoice && !result?.audio_b64) result = await request()
+            for (let again = 0; ownVoice && !result?.audio_b64 && again < 2; again += 1) {
+              await new Promise((r) => setTimeout(r, 400))
+              result = await request()
+            }
             if (result?.audio_b64) {
               audibleRef.current = true
               await playBase64Audio(result.audio_b64, result.mime || 'audio/wav')
@@ -1113,7 +1112,10 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
       }, 2500)
       try {
         finalResult = await player.play({ chunks: planChunks, leadMs: speechOverrides.pauseMsBefore || 0 })
+        // A sentence that produced no sound means the line was only partly heard: report it,
+        // so the room offers to say it again instead of carrying on.
         spoken = finalResult.spokenCount > 0
+          && !(finalResult.status === 'completed' && finalResult.spokenCount < planChunks.length)
 
         // Chrome sometimes resolves utterances instantly without onstart: retry
         // once as a single block so the candidate still hears the interviewer.
@@ -1381,6 +1383,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
       onSilenceCountdown = null,  // (remainingMs|null, totalMs) for the affordance
       onSpeechActivity = null,    // () => void on every recognised/heard speech burst
       techPrompt = '',            // vocabulary hint for server STT
+      onNoSignal = null,          // () => the microphone delivers pure digital silence
     } = options
     // Adaptive end-of-speech policy: window depends on whether the utterance
     // sounds finished (see hooks/interview/silencePolicy.js), not on punctuation
@@ -1415,20 +1418,15 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
         const resolve = (v) => { setIsTranscribing(false); resolveTurn(v) }
         let settled = false
         let hadSpeech = false
-        let speechStartedAt = 0
-        let silenceTimer = null
-        let countdownInterval = null
-        let energyRaf = 0
+        let vadTimer = 0
         let energyCtx = null
         let captionRecognizer = null
         let interimText = ''
         let capTimer = null
 
-        // Segmented server STT: transcribe each pause-delimited piece while the candidate is
-        // still talking, so at end-of-turn only the unsent tail (usually nothing) is left.
+        // Each pause-delimited piece is recognised while the candidate is still talking: the
+        // words decide how long to keep waiting, and at the end nothing is left to decode.
         const segmented = options.segmentedStt ?? (configRef.current.segmented_stt !== false)
-        const cutter = createSegmentCutter()
-        cutter.reset(Date.now())
         const lang2 = (locale || 'en').split('-')[0]
         const segQueue = createSegmentQueue({
           transcribe: (blob, mime, ctx) => serverTranscribe(
@@ -1437,25 +1435,19 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
           ),
         })
         let cutPromise = Promise.resolve()
-
-        // Energy thresholds (0–1, same scale as InterviewRoom's mic meter).
-        // Lowered for a quiet microphone in a quiet room, from the softest level heard this
-        // turn; never stricter than 0.12 / 0.08, which suit a noisy one.
-        let noiseFloor = 1
-        let SPEECH_LEVEL = 0.12
-        let QUIET_LEVEL = 0.08
-        const LOUD_FRAMES_NEEDED = 3
-        const QUIET_FRAMES_RESET = 2
-        let loudFrames = 0
-        let quietWhileArmed = 0
-
-        const clearSilence = () => {
-          if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null }
-          if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = null }
+        const windows = {
+          ...(silenceMs != null ? { completeMs: silenceMs } : {}),
+          ...(maxSilenceMs != null ? { maxMs: maxSilenceMs } : {}),
         }
+        const startedAt = Date.now()
+        const detector = createTurnDetector({ now: startedAt, mode: getMode, paceTracker, windows })
+        // The pieces drive the waiting and the live captions. Where they may have split or
+        // clipped words, the finished answer is recognised once more from a whole recording.
+        const whole = new AudioRecorder()
+        const wholeStarted = segmented ? whole.start(mediaStream).catch(() => {}) : null
 
         const stopEnergy = () => {
-          if (energyRaf) { cancelAnimationFrame(energyRaf); energyRaf = 0 }
+          if (vadTimer) { clearInterval(vadTimer); vadTimer = 0 }
           try { energyCtx?.close?.() } catch { /* */ }
           energyCtx = null
         }
@@ -1475,12 +1467,12 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
           // Unmount / abort: release hardware without resolving (StrictMode-safe).
           if (settled) return
           settled = true
-          clearSilence()
           if (capTimer) clearTimeout(capTimer)
           stopEnergy()
           stopCaptions()
           if (recognizerRef.current?._finishLive) recognizerRef.current = null
           try { audioRecorder.current?.stop?.() } catch { /* */ }
+          whole.stop()
           setInterimTranscript('')
           setIsListening(false)
           if (onSilenceCountdown) onSilenceCountdown(null, 0)
@@ -1489,7 +1481,6 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
         const settle = async (reason) => {
           if (settled) return
           settled = true
-          clearSilence()
           if (capTimer) clearTimeout(capTimer)
           stopEnergy()
           stopCaptions()
@@ -1503,6 +1494,8 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
             recording = await audioRecorder.current.stop()
           } catch { /* not recording */ }
 
+          await wholeStarted
+          const full = await whole.stop().catch(() => null)
           setIsListening(false)
           setIsTranscribing(true)
 
@@ -1510,7 +1503,27 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
           // wait for the ordered queue, and merge. A queue with no pieces falls through to the
           // single upload below.
           if (segmented && segQueue.count() > 0) {
-            if (recording?.blob?.size > 500 && cutter.hasPendingSpeech()) segQueue.push(recording.blob, recording.mimeType)
+            const length = Date.now() - startedAt
+            const doubtful = reason !== 'silence' || segQueue.count() > 1 || detector.hasUnsentSpeech() || detector.faint()
+            if (doubtful && full?.blob?.size > 500 && length <= (detector.faint() ? 90000 : 45000)) {
+              try {
+                const again = await serverTranscribe(
+                  full.blob, full.mimeType, techPrompt, lang2, configRef.current.stt_audio_format,
+                )
+                const said = (again?.transcript || again?.filtered_text || '').trim()
+                if (said) {
+                  resolve({
+                    ...again, transcript: said, filtered_text: said, reason, had_speech: true,
+                    is_final: true, word_count: said.split(/\s+/).length,
+                  })
+                  return
+                }
+              } catch { /* the pieces below still hold the answer */ }
+            }
+            // The tail after a detected end is silence; after "Done" or the time cap it may not be.
+            if (recording?.blob?.size > 500 && (reason !== 'silence' || detector.hasUnsentSpeech())) {
+              segQueue.push(recording.blob, recording.mimeType)
+            }
             const merged = mergeSegments(await segQueue.finish())
             const captioned = (interimText || '').trim()
             if (merged.okCount > 0 && merged.failedCount === 0) {
@@ -1607,28 +1620,6 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
           })
         }
 
-        const armSilence = () => {
-          clearSilence()
-          if (!hadSpeech || !autoSubmit) return
-          if (isHeld && isHeld()) { silenceTimer = setTimeout(armSilence, 300); return }
-          // With captions the window follows the text; energy-only uses the 'unknown' window.
-          // A very short utterance still ends the turn: the window just also covers minSpeechMs.
-          const quietOnly = interimText ? 0 : QUIET_ONLY_MS * (PACE_MODES[(getMode && getMode()) || 'normal'] ?? 1)
-          const total = Math.max(windowFor(interimText), quietOnly, minSpeechMs - (speechStartedAt ? Date.now() - speechStartedAt : 0))
-          const startedAt = Date.now()
-          silenceTimer = setTimeout(() => { settle('silence') }, total)
-          if (onSilenceCountdown) {
-            onSilenceCountdown(total, total)
-            countdownInterval = setInterval(() => {
-              const remaining = Math.max(0, total - (Date.now() - startedAt))
-              onSilenceCountdown(remaining, total)
-              if (remaining <= 0 && countdownInterval) {
-                clearInterval(countdownInterval); countdownInterval = null
-              }
-            }, 150)
-          }
-        }
-
         // Session controller so stopListening() / unmount teardown share the
         // same finish/abort hooks as the browser recognizer path.
         const session = {
@@ -1656,13 +1647,9 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
               interimText = interim.trim()
               setInterimTranscript(interimText)
               onInterim(interimText)
-              // Caption tokens also reset the trailing-silence window.
               if (interimText) {
                 if (onSpeechActivity) onSpeechActivity()
                 hadSpeech = true
-                if (!speechStartedAt) speechStartedAt = Date.now()
-                if (onSilenceCountdown) onSilenceCountdown(null, 0)
-                armSilence()
               }
             }
             captionRecognizer.onerror = () => { /* captions are best-effort */ }
@@ -1677,65 +1664,72 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
           }
         }
 
-        // Simple energy VAD for trailing silence when SpeechRecognition is absent
-        // (or as a parallel signal even when captions are on).
+        const sendPiece = () => {
+          const started = pieceStartedAt
+          pieceStartedAt = Date.now()
+          const length = pieceStartedAt - started
+          cutPromise = cutPromise.then(() => audioRecorder.current.cut()).then((piece) => {
+            if (!(piece?.blob?.size > 500)) { detector.addText('', 0); return }
+            segQueue.push(piece.blob, piece.mimeType, (words) => {
+              const all = detector.addText(words, length)
+              if (settled || !words) return
+              hadSpeech = true
+              if (onSpeechActivity) onSpeechActivity()
+              setInterimTranscript(all)
+              if (onInterim) onInterim(all)
+            })
+          }).catch(() => { detector.addText('', 0) })
+        }
+        let pieceStartedAt = Date.now()
+
+        // Level detector on the raw samples, with hum and hiss filtered out of the measurement.
+        // A timer rather than animation frames: frames stop when the window is covered.
         try {
           const Ctx = window.AudioContext || window.webkitAudioContext
           if (Ctx) {
             energyCtx = new Ctx()
-            const source = energyCtx.createMediaStreamSource(mediaStream)
-            const analyser = energyCtx.createAnalyser()
-            analyser.fftSize = 256
-            source.connect(analyser)
-            const data = new Uint8Array(analyser.frequencyBinCount)
-            const tick = () => {
-              if (settled) return
-              analyser.getByteFrequencyData(data)
-              const avg = data.reduce((s, v) => s + v, 0) / data.length
-              const level = Math.min(1, avg / 80)
-              noiseFloor = Math.min(noiseFloor, level)
-              SPEECH_LEVEL = Math.min(0.12, Math.max(0.06, noiseFloor * 2 + 0.03))
-              QUIET_LEVEL = SPEECH_LEVEL * 0.66
-              if (segmented) {
-                const st = level > SPEECH_LEVEL && loudFrames + 1 >= LOUD_FRAMES_NEEDED ? 'speech'
-                  : level <= QUIET_LEVEL ? 'quiet' : 'mid'
-                if (cutter.observe(Date.now(), st)) {
-                  cutPromise = cutPromise.then(() => audioRecorder.current.cut()).then((piece) => {
-                    if (piece?.blob?.size > 500) segQueue.push(piece.blob, piece.mimeType)
-                  }).catch(() => { /* keep recording; the end-of-turn upload still has the rest */ })
-                }
+            energyCtx.resume?.()?.catch?.(() => {})
+            let node = energyCtx.createMediaStreamSource(mediaStream)
+            if (energyCtx.createBiquadFilter) {
+              for (const [type, hz] of [['highpass', 150], ['lowpass', 3800]]) {
+                const filter = energyCtx.createBiquadFilter()
+                filter.type = type
+                filter.frequency.value = hz
+                node.connect(filter)
+                node = filter
               }
-              if (level > SPEECH_LEVEL) {
-                loudFrames += 1
-                quietWhileArmed = 0
-                if (loudFrames >= LOUD_FRAMES_NEEDED) {
-                  const wasSpeaking = hadSpeech
-                  hadSpeech = true
-                  if (onSpeechActivity) onSpeechActivity()
-                  if (!speechStartedAt) speechStartedAt = Date.now()
-                  // New speech → cancel countdown and re-arm after the burst.
-                  if (wasSpeaking || loudFrames === LOUD_FRAMES_NEEDED) {
-                    if (onSilenceCountdown) onSilenceCountdown(null, 0)
-                    clearSilence()
-                  }
-                }
-              } else if (level <= QUIET_LEVEL) {
-                loudFrames = 0
-                if (hadSpeech) {
-                  quietWhileArmed += 1
-                  if (quietWhileArmed >= QUIET_FRAMES_RESET && !silenceTimer) {
-                    armSilence()
-                  }
-                }
-              } else {
-                // Hysteresis band — don't reset loudFrames to 0 instantly.
-                quietWhileArmed = 0
-              }
-              energyRaf = requestAnimationFrame(tick)
             }
-            energyRaf = requestAnimationFrame(tick)
+            const analyser = energyCtx.createAnalyser()
+            analyser.fftSize = 2048
+            node.connect(analyser)
+            const data = new Float32Array(analyser.fftSize)
+            let zeroSince = Date.now()
+            let showing = false
+            vadTimer = setInterval(() => {
+              if (settled) return
+              analyser.getFloatTimeDomainData(data)
+              const now = Date.now()
+              const db = levelDb(data)
+              // A working microphone is never exactly silent: zeros mean the system is
+              // withholding the sound (a stale permission) or the device is muted.
+              if (db !== -Infinity) zeroSince = now
+              else if (onNoSignal && now - zeroSince > 5000 && !detector.hadSpeech()) { zeroSince = Infinity; onNoSignal() }
+              const step = detector.observe(now, db, { canEnd: autoSubmit && !(isHeld && isHeld()) })
+              if (step.speaking) {
+                hadSpeech = true
+                if (onSpeechActivity) onSpeechActivity()
+              }
+              if (step.cut && segmented) sendPiece()
+              if (onSilenceCountdown) {
+                const show = step.remaining != null && !step.end
+                if (show) onSilenceCountdown(step.remaining, step.total)
+                else if (showing) onSilenceCountdown(null, 0)
+                showing = show
+              }
+              if (step.end) settle('silence')
+            }, FRAME_MS)
           }
-        } catch { /* energy VAD unavailable — manual / timeout only */ }
+        } catch { /* level detector unavailable — manual / timeout only */ }
 
         audioRecorder.current.start(mediaStream).then(() => {
           if (settled) {

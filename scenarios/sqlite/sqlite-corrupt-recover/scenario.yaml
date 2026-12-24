@@ -3,35 +3,14 @@ title: Recover from corruption marker
 slug: sqlite-corrupt-recover
 technology: sqlite
 category: Fix
-description: 'CONTEXT: A team operating SQLite has raised a ticket for `Recover from corruption marker`.
-  A customer-facing workflow is degraded and the on-call engineer (you) must diagnose and resolve it.
-  Business impact: reduced service reliability and blocked users until the underlying state is repaired.
+description: 'CONTEXT: Ticket: Recover from corruption marker.
 
-  ENVIRONMENT: You are working in FixitLab''s offline SQLite database file. The architecture is a single
-  lab-primary node exposing sqlite3 CLI, schema, WAL mode, and pragmas; treat it as the production host
-  for this incident. All tools run locally — no paid APIs or external cloud calls are required.
 
-  SYMPTOM / STARTING STATE: Integrity check reports malformed pages.
-
-  OBJECTIVE: Understand the current failure mode affecting Recover from corruption marker; Restore expected
-  service behavior with a minimal, documented change; Verify the fix holds under a realistic smoke test.
-  Acceptance criteria: the change is minimal and reversible, and success means all hidden tests pass.
-
-  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
-  already on the host. Make the smallest configuration change that moves the system toward the objective
-  (edit the relevant sqlite3 CLI, schema, WAL mode, and pragmas), changing one thing at a time. Check
-  your work continuously against the objective — success means all hidden tests pass.
-
-  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
-  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
-  once.
-
-  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
-  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
-  Never stack unverified changes.
-
-  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
-  marker files — the checker validates real system state.'
+  TASK: An integrity check reports malformed pages. Fix solution(conn) so it returns the recovery plan
+  as a list of table names that can be salvaged, sorted ascending. A table is salvageable when its row
+  in `integrity(table_name, corrupt_pages, total_pages)` has at least one intact page (corrupt_pages <
+  total_pages). A table whose pages are entirely corrupt cannot be salvaged, and a table with zero total
+  pages is empty, not salvageable.'
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
@@ -43,55 +22,44 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Understand the current failure mode affecting Recover from corruption marker
-- Restore expected service behavior with a minimal, documented change
-- Verify the fix holds under a realistic smoke test
+- An integrity check reports malformed pages. Fix solution(conn) so it returns the recovery plan as a
+  list of table names that can be salvaged, sorted ascending. A table is salvageable when its row in `integrity(table_name,
+  corrupt_pages, total_pages)` has at least one intact page (corrupt_pages < total_pages). A table whose
+  pages are entirely corrupt cannot be salvaged, and a table with zero total pages is empty, not salvageable.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 initial_state: Integrity check reports malformed pages.
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — what to observe and why:
+  content: 'Read the task closely:
 
-    Do not touch anything yet. First observe the symptom: recover from corruption marker is not behaving
-    as the scenario objectives require. This lab is about recover from corruption marker — how recover
-    from corruption marker behaves in a SQLite environment. Read the objectives and the current state,
-    and note precisely what looks wrong versus healthy before you form any theory.'
+    An integrity check reports malformed pages. Fix solution(conn) so it returns the recovery plan as
+    a list of table names that can be salvaged, sorted ascending. A table is salvageable when its row
+    in `integrity(table_name, corrupt_pages, total_pages)` has at least one intact page (corrupt_pages
+    < total_pages). A table whose pages are entirely corrupt cannot be salvaged, and a table with zero
+    total ...'
 - order: 2
   cost: 10
-  content: 'APPROACH — the troubleshooting method:
-
-    Work from evidence, not guesses. For recover from corruption marker problems the reliable method is:
-    (1) reproduce/observe the failure, (2) narrow from the whole system down to the one component that
-    owns the symptom, (3) change exactly one thing, (4) re-check. Fix the underlying misconfiguration
-    you identified (not just the noisy log line), changing one thing at a time.'
+  content: "Press Run and study the first failing check. A passing answer satisfies:\nimport sqlite3\ndef
+    _seed(rows):\n    conn = sqlite3.connect(':memory:')\n    conn.executescript(\n        \"CREATE TABLE
+    integrity (table_name TEXT, corrupt_pages INTEGER, \"\n        \"total_pages INTEGER);\")\n    conn.executemany(\"INSERT
+    INTO integrity VALUES (?,?,?)\", rows)\n    return conn\nconn = _seed(["
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — the diagnostic command(s):
-
-    Open `solution.py`, read the instructions, and run the visible tests to see which assertion fails
-    first.'
+  content: 'The starter already has code: find the line that disagrees with the example and change only
+    that. Hidden checks also cover: clean table is salvageable, empty table is not salvageable, no rows
+    returns empty plan.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN — isolate the subsystem:
+  content: 'One line of a working answer:
 
-    1. From the evidence above, decide which single part of recover from corruption marker is at fault.
-
-    2. Re-run the most relevant of sqlite3 CLI, schema, WAL mode, and pragmas focused on just that part
-    to confirm it.
-
-    3. State a one-line hypothesis: the smallest change that would move the state from ''recover from
-    corruption marker is not behaving as the scenario objectives require'' toward ''all hidden tests pass''.'
+    return sorted(r[0] for r in conn.execute("SELECT table_name FROM integrity WHERE total_pages > 0 AND
+    corrupt_pages < total_pages"))'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
-
-    1. Edit `solution.py` with the smallest correct change.
-
-    2. Re-run visible tests, then Check Solution (includes hidden tests).
-
-    3. Confirm every test passes.
-
-    WHY: coding labs grade against hidden test cases, not marker files.'
+  content: "Reference solution (solution.py):\n\ndef solution(conn):\n    return sorted(r[0] for r in
+    conn.execute(\"SELECT table_name FROM integrity WHERE total_pages > 0 AND corrupt_pages < total_pages\"))"
 coding_spec:
   language: python
   entrypoint: solution.py
@@ -107,43 +75,42 @@ coding_spec:
     '
   files:
   - path: solution.py
-    content: "def solution(conn):\n    # BUG: reports every table that has any corruption at all, which\
-      \ is the\n    # opposite of the salvageable set.\n    return sorted(r[0] for r in conn.execute(\n\
-      \        \"SELECT table_name FROM integrity WHERE corrupt_pages > 0\"))\n"
+    content: "def solution(conn):\n    # BUG: reports every table that has any corruption at all, which
+      is the\n    # opposite of the salvageable set.\n    return sorted(r[0] for r in conn.execute(\n
+      \       \"SELECT table_name FROM integrity WHERE corrupt_pages > 0\"))\n"
     readonly: false
   visible_tests:
   - name: partially corrupt table is salvageable
-    code: "import sqlite3\ndef _seed(rows):\n    conn = sqlite3.connect(':memory:')\n    conn.executescript(\n\
-      \        \"CREATE TABLE integrity (table_name TEXT, corrupt_pages INTEGER, \"\n        \"total_pages\
-      \ INTEGER);\")\n    conn.executemany(\"INSERT INTO integrity VALUES (?,?,?)\", rows)\n    return\
-      \ conn\nconn = _seed([('orders', 2, 10)])\nassert solution(conn) == ['orders'], solution(conn)\n"
+    code: "import sqlite3\ndef _seed(rows):\n    conn = sqlite3.connect(':memory:')\n    conn.executescript(\n
+      \       \"CREATE TABLE integrity (table_name TEXT, corrupt_pages INTEGER, \"\n        \"total_pages
+      INTEGER);\")\n    conn.executemany(\"INSERT INTO integrity VALUES (?,?,?)\", rows)\n    return conn\nconn
+      = _seed([('orders', 2, 10)])\nassert solution(conn) == ['orders'], solution(conn)\n"
   - name: fully corrupt table is not salvageable
-    code: "import sqlite3\ndef _seed(rows):\n    conn = sqlite3.connect(':memory:')\n    conn.executescript(\n\
-      \        \"CREATE TABLE integrity (table_name TEXT, corrupt_pages INTEGER, \"\n        \"total_pages\
-      \ INTEGER);\")\n    conn.executemany(\"INSERT INTO integrity VALUES (?,?,?)\", rows)\n    return\
-      \ conn\nconn = _seed([('orders', 10, 10)])\nassert solution(conn) == [], solution(conn)\n"
+    code: "import sqlite3\ndef _seed(rows):\n    conn = sqlite3.connect(':memory:')\n    conn.executescript(\n
+      \       \"CREATE TABLE integrity (table_name TEXT, corrupt_pages INTEGER, \"\n        \"total_pages
+      INTEGER);\")\n    conn.executemany(\"INSERT INTO integrity VALUES (?,?,?)\", rows)\n    return conn\nconn
+      = _seed([('orders', 10, 10)])\nassert solution(conn) == [], solution(conn)\n"
   hidden_tests:
   - name: clean table is salvageable
-    code: "import sqlite3\ndef _seed(rows):\n    conn = sqlite3.connect(':memory:')\n    conn.executescript(\n\
-      \        \"CREATE TABLE integrity (table_name TEXT, corrupt_pages INTEGER, \"\n        \"total_pages\
-      \ INTEGER);\")\n    conn.executemany(\"INSERT INTO integrity VALUES (?,?,?)\", rows)\n    return\
-      \ conn\nconn = _seed([('users', 0, 5)])\nassert solution(conn) == ['users'], solution(conn)\n"
+    code: "import sqlite3\ndef _seed(rows):\n    conn = sqlite3.connect(':memory:')\n    conn.executescript(\n
+      \       \"CREATE TABLE integrity (table_name TEXT, corrupt_pages INTEGER, \"\n        \"total_pages
+      INTEGER);\")\n    conn.executemany(\"INSERT INTO integrity VALUES (?,?,?)\", rows)\n    return conn\nconn
+      = _seed([('users', 0, 5)])\nassert solution(conn) == ['users'], solution(conn)\n"
   - name: empty table is not salvageable
-    code: "import sqlite3\ndef _seed(rows):\n    conn = sqlite3.connect(':memory:')\n    conn.executescript(\n\
-      \        \"CREATE TABLE integrity (table_name TEXT, corrupt_pages INTEGER, \"\n        \"total_pages\
-      \ INTEGER);\")\n    conn.executemany(\"INSERT INTO integrity VALUES (?,?,?)\", rows)\n    return\
-      \ conn\nconn = _seed([('blank', 0, 0)])\nassert solution(conn) == [], solution(conn)\n"
+    code: "import sqlite3\ndef _seed(rows):\n    conn = sqlite3.connect(':memory:')\n    conn.executescript(\n
+      \       \"CREATE TABLE integrity (table_name TEXT, corrupt_pages INTEGER, \"\n        \"total_pages
+      INTEGER);\")\n    conn.executemany(\"INSERT INTO integrity VALUES (?,?,?)\", rows)\n    return conn\nconn
+      = _seed([('blank', 0, 0)])\nassert solution(conn) == [], solution(conn)\n"
   - name: no rows returns empty plan
-    code: "import sqlite3\ndef _seed(rows):\n    conn = sqlite3.connect(':memory:')\n    conn.executescript(\n\
-      \        \"CREATE TABLE integrity (table_name TEXT, corrupt_pages INTEGER, \"\n        \"total_pages\
-      \ INTEGER);\")\n    conn.executemany(\"INSERT INTO integrity VALUES (?,?,?)\", rows)\n    return\
-      \ conn\nconn = _seed([])\nassert solution(conn) == [], solution(conn)\n"
+    code: "import sqlite3\ndef _seed(rows):\n    conn = sqlite3.connect(':memory:')\n    conn.executescript(\n
+      \       \"CREATE TABLE integrity (table_name TEXT, corrupt_pages INTEGER, \"\n        \"total_pages
+      INTEGER);\")\n    conn.executemany(\"INSERT INTO integrity VALUES (?,?,?)\", rows)\n    return conn\nconn
+      = _seed([])\nassert solution(conn) == [], solution(conn)\n"
   - name: plan is sorted and mixes cases correctly
-    code: "import sqlite3\ndef _seed(rows):\n    conn = sqlite3.connect(':memory:')\n    conn.executescript(\n\
-      \        \"CREATE TABLE integrity (table_name TEXT, corrupt_pages INTEGER, \"\n        \"total_pages\
-      \ INTEGER);\")\n    conn.executemany(\"INSERT INTO integrity VALUES (?,?,?)\", rows)\n    return\
-      \ conn\nconn = _seed([('zeta',1,4),('alpha',4,4),('mid',0,2)])\nassert solution(conn) == ['mid','zeta'],\
-      \ solution(conn)\n"
+    code: "import sqlite3\ndef _seed(rows):\n    conn = sqlite3.connect(':memory:')\n    conn.executescript(\n
+      \       \"CREATE TABLE integrity (table_name TEXT, corrupt_pages INTEGER, \"\n        \"total_pages
+      INTEGER);\")\n    conn.executemany(\"INSERT INTO integrity VALUES (?,?,?)\", rows)\n    return conn\nconn
+      = _seed([('zeta',1,4),('alpha',4,4),('mid',0,2)])\nassert solution(conn) == ['mid','zeta'], solution(conn)\n"
   timeout: 8
 summary: Complete the recover from corruption marker sqlite lab and verify success with the checker
 estimated_minutes: 20
@@ -156,9 +123,12 @@ tags:
 - sqlite
 linked_tutorial: sqlite-embedded-zero-hero
 what_you_will_learn:
-- Understand the current failure mode affecting Recover from corruption marker
-- Restore expected service behavior with a minimal, documented change
-- Verify the fix holds under a realistic smoke test
+- An integrity check reports malformed pages. Fix solution(conn) so it returns the recovery plan as a
+  list of table names that can be salvaged, sorted ascending. A table is salvageable when its row in `integrity(table_name,
+  corrupt_pages, total_pages)` has at least one intact page (corrupt_pages < total_pages). A table whose
+  pages are entirely corrupt cannot be salvaged, and a table with zero total pages is empty, not salvageable.
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 environment:
   nodes:
   - role: primary
@@ -187,7 +157,10 @@ tasks:
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: The solution passes all hidden tests by implementing the required behavior in code.
-  files_changed: []
+  summary: Edit solution.py so that every visible and hidden check passes.
+  files_changed:
+  - solution.py
   commands_run: []
   reference_docs: sqlite-fundamentals
+solution_explanation: "Reference solution (solution.py):\n\ndef solution(conn):\n    return sorted(r[0]
+  for r in conn.execute(\"SELECT table_name FROM integrity WHERE total_pages > 0 AND corrupt_pages < total_pages\"))"

@@ -129,3 +129,15 @@ describe('decideAfterBargeIn', () => {
     expect(decideAfterBargeIn({ text: 'okay', remainingChunks: 0 })).toBe('answer')
   })
 })
+
+describe('barge-in in a noisy room', () => {
+  it('does not treat a steady fan above the fixed floor as an interruption', () => {
+    const d = createBargeInDetector()
+    for (let i = 0; i < 600; i += 1) d.room(0.3)
+    d.ttsStarted(0, { audible: false })
+    for (let now = 0; now < 2000; now += 16) expect(d.feed(0.3, now)).toBe(false)
+    let fired = false
+    for (let now = 2000; now < 2600; now += 16) fired = d.feed(0.7, now) || fired
+    expect(fired).toBe(true)
+  })
+})

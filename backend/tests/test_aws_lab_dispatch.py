@@ -107,5 +107,5 @@ class AwsSeedTests(TestCase):
         active = set(Scenario.objects.filter(technology__slug="aws", is_active=True).values_list("slug", flat=True))
         self.assertEqual(active, set(SLUGS))
         retired = Scenario.objects.filter(technology__slug="aws", is_active=False)
-        self.assertEqual(retired.count(), 420)
-        self.assertTrue(all(s.slug.startswith("academy-aws-") for s in retired))
+        self.assertEqual(retired.count(), 452)
+        self.assertTrue(all(s.slug.startswith(("academy-aws-", "aws-")) for s in retired))

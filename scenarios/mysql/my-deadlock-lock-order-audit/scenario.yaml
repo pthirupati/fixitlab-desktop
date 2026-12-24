@@ -11,47 +11,60 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: High
-description: |-
-  CONTEXT: Two code paths take the same two row locks in opposite order. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.
-
-  SYMPTOM / STARTING STATE: 'Deadlock found when trying to get lock; try restarting transaction' appears a few times an hour. The team wants to find every pair of code paths that can deadlock before it happens again.
-
-  OBJECTIVE: Audit transaction code paths for opposite lock ordering (the classic InnoDB deadlock) and compute the safe canonical order.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: txn_steps is a written description of code paths, not InnoDB's lock table; gap and next-key locks, which also cause deadlocks, are not modelled.
+description: "CONTEXT: Two code paths take the same two row locks in opposite order. A team runs this
+  MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT:
+  FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables,
+  SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this
+  lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.\n\nSYMPTOM / STARTING
+  STATE: 'Deadlock found when trying to get lock; try restarting transaction' appears a few times an hour.
+  The team wants to find every pair of code paths that can deadlock before it happens again.\n\nOBJECTIVE:
+  Audit transaction code paths for opposite lock ordering (the classic InnoDB deadlock) and compute the
+  safe canonical order.\nTask: txn_steps(txn, step, tbl, row_id) is a MODELLED description of the row
+  locks each application transaction takes, in order. Two transactions can deadlock when one locks resource
+  X before Y while the other locks Y before X.\n\nCreate in solution.sql:\n  lock_order_conflicts(txn_a,
+  txn_b, first_resource, second_resource)\n      one row for every pair with txn_a < txn_b and every pair
+  of resources X, Y that txn_a locks in the order X then Y\n      while txn_b locks Y then X. first_resource
+  = X, second_resource = Y, each written 'table:row_id'.\n  canonical_lock_order(txn, new_step, resource)\n
+  \     the same locks re-sequenced so every transaction takes them in ONE global order: ascending table
+  name, then row_id. new_step is 1, 2, ...\n\nApplying canonical_lock_order everywhere must make lock_order_conflicts
+  empty. The checks edit txn_steps afterwards.\n\nschema.sql is read-only and applied before your script.
+  Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.\n\nVERIFY:
+  Check Solution applies your script to a fresh database and runs visible and hidden tests against the
+  result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour,
+  not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.\n\nLIMITATIONS:
+  txn_steps is a written description of code paths, not InnoDB's lock table; gap and next-key locks, which
+  also cause deadlocks, are not modelled."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: explain the classic two-resource deadlock'
-initial_state: '''Deadlock found when trying to get lock; try restarting transaction'' appears a few times an hour.
-  The team wants to find every pair of code paths that can deadlock before it happens again. solution.sql contains
-  the starting point; the tests fail until you finish it.'
+initial_state: '''Deadlock found when trying to get lock; try restarting transaction'' appears a few times
+  an hour. The team wants to find every pair of code paths that can deadlock before it happens again.
+  solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Write the two transactions of a deadlock as sequences: T1 locks A then B, T2 locks B then A.
-    Each holds one lock and waits for the other.'
+  content: 'ORIENT - Write the two transactions of a deadlock as sequences: T1 locks A then B, T2 locks
+    B then A. Each holds one lock and waits for the other.'
 - order: 2
   cost: 10
-  content: APPROACH - A pair conflicts only if BOTH transactions lock the same two resources and disagree on which
-    comes first. Sharing one row is not enough.
+  content: APPROACH - A pair conflicts only if BOTH transactions lock the same two resources and disagree
+    on which comes first. Sharing one row is not enough.
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Self-join txn_steps four times: two steps of txn A, and the steps of txn B that touch the
-    same two resources. Compare the step numbers.'
+  content: 'WHICH TOOL - Self-join txn_steps four times: two steps of txn A, and the steps of txn B that
+    touch the same two resources. Compare the step numbers.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - The standard cure is a global lock order. Number each transaction''s locks by their rank
-    among its own resources sorted by (tbl, row_id): a correlated COUNT of the smaller ones, plus 1.'
+  content: 'NARROW DOWN - The standard cure is a global lock order. Number each transaction''s locks by
+    their rank among its own resources sorted by (tbl, row_id): a correlated COUNT of the smaller ones,
+    plus 1.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - Remember txn_a < txn_b so each pair is reported once, and build 'table:row_id' with ||.
-summary: Audit transaction code paths for opposite lock ordering (the classic InnoDB deadlock) and compute the safe
-  canonical order.
+  content: NEAR-SOLUTION - Remember txn_a < txn_b so each pair is reported once, and build 'table:row_id'
+    with ||.
+summary: Audit transaction code paths for opposite lock ordering (the classic InnoDB deadlock) and compute
+  the safe canonical order.
 estimated_minutes: 35
 xp_reward: 230
 prerequisites:
@@ -70,8 +83,8 @@ what_you_will_learn:
 - Detect inverted lock order with a self-join over step numbers
 - Remove the whole class of deadlock with a global lock order
 limitations:
-- txn_steps is a written description of code paths, not InnoDB's lock table; gap and next-key locks, which also
-  cause deadlocks, are not modelled.
+- txn_steps is a written description of code paths, not InnoDB's lock table; gap and next-key locks, which
+  also cause deadlocks, are not modelled.
 environment:
   nodes:
   - role: primary
@@ -88,14 +101,14 @@ tasks:
 - id: task_1
   title: Two code paths take the same two row locks in opposite order
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
   commands_run: []
@@ -105,197 +118,120 @@ coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  instructions: |
-    txn_steps(txn, step, tbl, row_id) is a MODELLED description of the row locks each application transaction takes, in order. Two transactions can deadlock when one locks resource X before Y while the other locks Y before X.
-
-    Create in solution.sql:
-      lock_order_conflicts(txn_a, txn_b, first_resource, second_resource)
-          one row for every pair with txn_a < txn_b and every pair of resources X, Y that txn_a locks in the order X then Y
-          while txn_b locks Y then X. first_resource = X, second_resource = Y, each written 'table:row_id'.
-      canonical_lock_order(txn, new_step, resource)
-          the same locks re-sequenced so every transaction takes them in ONE global order: ascending table name, then row_id. new_step is 1, 2, ...
-
-    Applying canonical_lock_order everywhere must make lock_order_conflicts empty. The checks edit txn_steps afterwards.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  instructions: "txn_steps(txn, step, tbl, row_id) is a MODELLED description of the row locks each application
+    transaction takes, in order. Two transactions can deadlock when one locks resource X before Y while
+    the other locks Y before X.\n\nCreate in solution.sql:\n  lock_order_conflicts(txn_a, txn_b, first_resource,
+    second_resource)\n      one row for every pair with txn_a < txn_b and every pair of resources X, Y
+    that txn_a locks in the order X then Y\n      while txn_b locks Y then X. first_resource = X, second_resource
+    = Y, each written 'table:row_id'.\n  canonical_lock_order(txn, new_step, resource)\n      the same
+    locks re-sequenced so every transaction takes them in ONE global order: ascending table name, then
+    row_id. new_step is 1, 2, ...\n\nApplying canonical_lock_order everywhere must make lock_order_conflicts
+    empty. The checks edit txn_steps afterwards.\n\nschema.sql is read-only and applied before your script.
+    Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.\n"
   files:
   - path: schema.sql
-    content: |
-      -- MODELLED: the row locks each transaction takes, in order (one application code path = one txn).
-      CREATE TABLE txn_steps (txn INTEGER NOT NULL, step INTEGER NOT NULL, tbl TEXT NOT NULL, row_id INTEGER NOT NULL, PRIMARY KEY (txn, step));
-      INSERT INTO txn_steps VALUES
-       (1,1,'orders',10),(1,2,'orders',20),
-       (2,1,'orders',20),(2,2,'orders',10),
-       (3,1,'orders',10),(3,2,'customers',5),
-       (4,1,'customers',5),(4,2,'orders',10),
-       (5,1,'orders',10),(5,2,'orders',20),
-       (6,1,'stock',1);
+    content: "-- MODELLED: the row locks each transaction takes, in order (one application code path =
+      one txn).\nCREATE TABLE txn_steps (txn INTEGER NOT NULL, step INTEGER NOT NULL, tbl TEXT NOT NULL,
+      row_id INTEGER NOT NULL, PRIMARY KEY (txn, step));\nINSERT INTO txn_steps VALUES\n (1,1,'orders',10),(1,2,'orders',20),\n
+      (2,1,'orders',20),(2,2,'orders',10),\n (3,1,'orders',10),(3,2,'customers',5),\n (4,1,'customers',5),(4,2,'orders',10),\n
+      (5,1,'orders',10),(5,2,'orders',20),\n (6,1,'stock',1);\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- Broken: reports every pair of transactions that merely touch a common row.
+    content: '-- Broken: reports every pair of transactions that merely touch a common row.
+
       CREATE VIEW lock_order_conflicts AS
-      SELECT a.txn AS txn_a, b.txn AS txn_b, a.tbl || ':' || a.row_id AS first_resource, a.tbl || ':' || a.row_id AS second_resource
+
+      SELECT a.txn AS txn_a, b.txn AS txn_b, a.tbl || '':'' || a.row_id AS first_resource, a.tbl || '':''
+      || a.row_id AS second_resource
+
       FROM txn_steps a JOIN txn_steps b ON a.txn < b.txn AND a.tbl = b.tbl AND a.row_id = b.row_id;
 
-      CREATE VIEW canonical_lock_order AS SELECT txn, step AS new_step, tbl || ':' || row_id AS resource FROM txn_steps;
+
+      CREATE VIEW canonical_lock_order AS SELECT txn, step AS new_step, tbl || '':'' || row_id AS resource
+      FROM txn_steps;
+
+      '
     readonly: false
   visible_tests:
   - name: opposite-order pairs are found
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = rows('SELECT txn_a, txn_b, first_resource, second_resource FROM lock_order_conflicts ORDER BY txn_a, txn_b, first_resource')
-      assert (1, 2, 'orders:10', 'orders:20') in r and (3, 4, 'orders:10', 'customers:5') in r, r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = rows('SELECT txn_a, txn_b, first_resource,
+      second_resource FROM lock_order_conflicts ORDER BY txn_a, txn_b, first_resource')\nassert (1, 2,
+      'orders:10', 'orders:20') in r and (3, 4, 'orders:10', 'customers:5') in r, r\n"
   - name: same-order transactions are not conflicts
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = [(a, b) for a, b, x, y in rows('SELECT * FROM lock_order_conflicts')]
-      assert (1, 5) not in r and (1, 3) not in r, r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = [(a, b) for a, b, x, y in rows('SELECT
+      * FROM lock_order_conflicts')]\nassert (1, 5) not in r and (1, 3) not in r, r\n"
   hidden_tests:
   - name: exactly the conflicting pairs
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      def expected_conflicts():
-          seqs = {}
-          for t, st, tbl, rid in rows('SELECT txn, step, tbl, row_id FROM txn_steps ORDER BY txn, step'):
-              seqs.setdefault(t, []).append('%s:%s' % (tbl, rid))
-          out = []
-          for a in sorted(seqs):
-              for b in sorted(seqs):
-                  if b <= a: continue
-                  for i, x in enumerate(seqs[a]):
-                      for y in seqs[a][i + 1:]:
-                          if x in seqs[b] and y in seqs[b] and seqs[b].index(y) < seqs[b].index(x):
-                              out.append((a, b, x, y))
-          return sorted(out)
-      got = sorted(rows('SELECT txn_a, txn_b, first_resource, second_resource FROM lock_order_conflicts'))
-      assert got == expected_conflicts(), (got, expected_conflicts())
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndef expected_conflicts():\n    seqs =
+      {}\n    for t, st, tbl, rid in rows('SELECT txn, step, tbl, row_id FROM txn_steps ORDER BY txn,
+      step'):\n        seqs.setdefault(t, []).append('%s:%s' % (tbl, rid))\n    out = []\n    for a in
+      sorted(seqs):\n        for b in sorted(seqs):\n            if b <= a: continue\n            for
+      i, x in enumerate(seqs[a]):\n                for y in seqs[a][i + 1:]:\n                    if x
+      in seqs[b] and y in seqs[b] and seqs[b].index(y) < seqs[b].index(x):\n                        out.append((a,
+      b, x, y))\n    return sorted(out)\ngot = sorted(rows('SELECT txn_a, txn_b, first_resource, second_resource
+      FROM lock_order_conflicts'))\nassert got == expected_conflicts(), (got, expected_conflicts())\n"
   - name: a longer interleaving is found
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      def expected_conflicts():
-          seqs = {}
-          for t, st, tbl, rid in rows('SELECT txn, step, tbl, row_id FROM txn_steps ORDER BY txn, step'):
-              seqs.setdefault(t, []).append('%s:%s' % (tbl, rid))
-          out = []
-          for a in sorted(seqs):
-              for b in sorted(seqs):
-                  if b <= a: continue
-                  for i, x in enumerate(seqs[a]):
-                      for y in seqs[a][i + 1:]:
-                          if x in seqs[b] and y in seqs[b] and seqs[b].index(y) < seqs[b].index(x):
-                              out.append((a, b, x, y))
-          return sorted(out)
-      db.execute("INSERT INTO txn_steps VALUES (7,1,'a',1),(7,2,'b',2),(7,3,'c',3),(8,1,'c',3),(8,2,'x',9),(8,3,'a',1)")
-      got = sorted(rows('SELECT txn_a, txn_b, first_resource, second_resource FROM lock_order_conflicts'))
-      assert got == expected_conflicts() and (7, 8, 'a:1', 'c:3') in got, got
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndef expected_conflicts():\n    seqs =
+      {}\n    for t, st, tbl, rid in rows('SELECT txn, step, tbl, row_id FROM txn_steps ORDER BY txn,
+      step'):\n        seqs.setdefault(t, []).append('%s:%s' % (tbl, rid))\n    out = []\n    for a in
+      sorted(seqs):\n        for b in sorted(seqs):\n            if b <= a: continue\n            for
+      i, x in enumerate(seqs[a]):\n                for y in seqs[a][i + 1:]:\n                    if x
+      in seqs[b] and y in seqs[b] and seqs[b].index(y) < seqs[b].index(x):\n                        out.append((a,
+      b, x, y))\n    return sorted(out)\ndb.execute(\"INSERT INTO txn_steps VALUES (7,1,'a',1),(7,2,'b',2),(7,3,'c',3),(8,1,'c',3),(8,2,'x',9),(8,3,'a',1)\")\ngot
+      = sorted(rows('SELECT txn_a, txn_b, first_resource, second_resource FROM lock_order_conflicts'))\nassert
+      got == expected_conflicts() and (7, 8, 'a:1', 'c:3') in got, got\n"
   - name: a single-lock transaction never conflicts
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT 1 FROM lock_order_conflicts WHERE txn_a = 6 OR txn_b = 6') == []
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT 1 FROM lock_order_conflicts
+      WHERE txn_a = 6 OR txn_b = 6') == []\n"
   - name: the canonical order sorts by table then row
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = rows('SELECT new_step, resource FROM canonical_lock_order WHERE txn = 3 ORDER BY new_step')
-      assert r == [(1, 'customers:5'), (2, 'orders:10')], r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = rows('SELECT new_step, resource FROM
+      canonical_lock_order WHERE txn = 3 ORDER BY new_step')\nassert r == [(1, 'customers:5'), (2, 'orders:10')],
+      r\n"
   - name: every transaction keeps all its locks, numbered from 1
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM canonical_lock_order') == scalar('SELECT COUNT(*) FROM txn_steps')
-      assert scalar('SELECT MIN(new_step) FROM canonical_lock_order') == 1
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar('SELECT COUNT(*) FROM canonical_lock_order')
+      == scalar('SELECT COUNT(*) FROM txn_steps')\nassert scalar('SELECT MIN(new_step) FROM canonical_lock_order')
+      == 1\n"
   - name: applying the canonical order removes every conflict
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      def expected_conflicts():
-          seqs = {}
-          for t, st, tbl, rid in rows('SELECT txn, step, tbl, row_id FROM txn_steps ORDER BY txn, step'):
-              seqs.setdefault(t, []).append('%s:%s' % (tbl, rid))
-          out = []
-          for a in sorted(seqs):
-              for b in sorted(seqs):
-                  if b <= a: continue
-                  for i, x in enumerate(seqs[a]):
-                      for y in seqs[a][i + 1:]:
-                          if x in seqs[b] and y in seqs[b] and seqs[b].index(y) < seqs[b].index(x):
-                              out.append((a, b, x, y))
-          return sorted(out)
-      new = rows('SELECT txn, new_step, resource FROM canonical_lock_order')
-      db.execute('DELETE FROM txn_steps')
-      for t, st, res in new:
-          tbl, rid = res.split(':')
-          db.execute('INSERT INTO txn_steps VALUES (?, ?, ?, ?)', (t, st, tbl, int(rid)))
-      assert rows('SELECT * FROM lock_order_conflicts') == []
-      assert expected_conflicts() == []
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndef expected_conflicts():\n    seqs =
+      {}\n    for t, st, tbl, rid in rows('SELECT txn, step, tbl, row_id FROM txn_steps ORDER BY txn,
+      step'):\n        seqs.setdefault(t, []).append('%s:%s' % (tbl, rid))\n    out = []\n    for a in
+      sorted(seqs):\n        for b in sorted(seqs):\n            if b <= a: continue\n            for
+      i, x in enumerate(seqs[a]):\n                for y in seqs[a][i + 1:]:\n                    if x
+      in seqs[b] and y in seqs[b] and seqs[b].index(y) < seqs[b].index(x):\n                        out.append((a,
+      b, x, y))\n    return sorted(out)\nnew = rows('SELECT txn, new_step, resource FROM canonical_lock_order')\ndb.execute('DELETE
+      FROM txn_steps')\nfor t, st, res in new:\n    tbl, rid = res.split(':')\n    db.execute('INSERT
+      INTO txn_steps VALUES (?, ?, ?, ?)', (t, st, tbl, int(rid)))\nassert rows('SELECT * FROM lock_order_conflicts')
+      == []\nassert expected_conflicts() == []\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
-
-  CREATE VIEW lock_order_conflicts AS
-  SELECT a1.txn AS txn_a, b1.txn AS txn_b,
-         a1.tbl || ':' || a1.row_id AS first_resource, a2.tbl || ':' || a2.row_id AS second_resource
-  FROM txn_steps a1
-  JOIN txn_steps a2 ON a2.txn = a1.txn AND a2.step > a1.step
-  JOIN txn_steps b1 ON b1.txn > a1.txn AND b1.tbl = a2.tbl AND b1.row_id = a2.row_id
-  JOIN txn_steps b2 ON b2.txn = b1.txn AND b2.step > b1.step AND b2.tbl = a1.tbl AND b2.row_id = a1.row_id;
-
-  CREATE VIEW canonical_lock_order AS
-  SELECT s.txn, (SELECT COUNT(*) FROM txn_steps t
-                 WHERE t.txn = s.txn AND (t.tbl < s.tbl OR (t.tbl = s.tbl AND t.row_id < s.row_id))) + 1 AS new_step,
-         s.tbl || ':' || s.row_id AS resource
-  FROM txn_steps s;
+solution_explanation: "One correct solution (others pass too: the grader tests behaviour):\n\nCREATE VIEW
+  lock_order_conflicts AS\nSELECT a1.txn AS txn_a, b1.txn AS txn_b,\n       a1.tbl || ':' || a1.row_id
+  AS first_resource, a2.tbl || ':' || a2.row_id AS second_resource\nFROM txn_steps a1\nJOIN txn_steps
+  a2 ON a2.txn = a1.txn AND a2.step > a1.step\nJOIN txn_steps b1 ON b1.txn > a1.txn AND b1.tbl = a2.tbl
+  AND b1.row_id = a2.row_id\nJOIN txn_steps b2 ON b2.txn = b1.txn AND b2.step > b1.step AND b2.tbl = a1.tbl
+  AND b2.row_id = a1.row_id;\n\nCREATE VIEW canonical_lock_order AS\nSELECT s.txn, (SELECT COUNT(*) FROM
+  txn_steps t\n               WHERE t.txn = s.txn AND (t.tbl < s.tbl OR (t.tbl = s.tbl AND t.row_id <
+  s.row_id))) + 1 AS new_step,\n       s.tbl || ':' || s.row_id AS resource\nFROM txn_steps s;\n\nReference
+  solution (solution.sql):\nCREATE VIEW lock_order_conflicts AS\nSELECT a1.txn AS txn_a, b1.txn AS txn_b,\n
+  \      a1.tbl || ':' || a1.row_id AS first_resource, a2.tbl || ':' || a2.row_id AS second_resource\nFROM
+  txn_steps a1\nJOIN txn_steps a2 ON a2.txn = a1.txn AND a2.step > a1.step\nJOIN txn_steps b1 ON b1.txn
+  > a1.txn AND b1.tbl = a2.tbl AND b1.row_id = a2.row_id\nJOIN txn_steps b2 ON b2.txn = b1.txn AND b2.step
+  > b1.step AND b2.tbl = a1.tbl AND b2.row_id = a1.row_id;\n\nCREATE VIEW canonical_lock_order AS\nSELECT
+  s.txn, (SELECT COUNT(*) FROM txn_steps t\n               WHERE t.txn = s.txn AND (t.tbl < s.tbl OR (t.tbl
+  = s.tbl AND t.row_id < s.row_id))) + 1 AS new_step,\n       s.tbl || ':' || s.row_id AS resource\nFROM
+  txn_steps s;"

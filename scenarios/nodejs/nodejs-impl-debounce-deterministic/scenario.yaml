@@ -2,39 +2,11 @@ title: Implement debounce with an Injected Clock
 slug: nodejs-impl-debounce-deterministic
 technology: nodejs
 category: Build
-description: 'CONTEXT: A team operating Node.js backends has raised a ticket for `Implement debounce with
-  an Injected Clock`. A customer-facing workflow is degraded and the on-call engineer (you) must diagnose
-  and resolve it. Business impact: reduced service reliability and blocked users until the underlying
-  state is repaired.
-
-  ENVIRONMENT: You are working in FixitLab''s offline Node.js application. The architecture is a single
-  lab-primary node exposing Express routes, middleware, and package.json; treat it as the production host
-  for this incident. All tools run locally — no paid APIs or external cloud calls are required.
-
-  SYMPTOM / STARTING STATE: Implement debounce(fn, waitMs, clock): return a debounced wrapper that delays
-  calling fn until `waitMs` of quiet has passed since the LAST call. Use the injected clock (clock.setTimeout/clearTimeout)
-  so the behaviour is deterministic. Each new call cancels the pending timer and schedules a fresh one;
-  fn runs with the arguments of the most recent call. The stub does nothing so tests fail.
-
-  OBJECTIVE: Schedule fn via clock.setTimeout instead of a real timer; Cancel the previous pending timer
-  on every new call (clearTimeout); Invoke fn once, after quiet, with the latest call''s arguments. Acceptance
-  criteria: the change is minimal and reversible, and success means all hidden tests pass.
-
-  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
-  already on the host. Make the smallest configuration change that moves the system toward the objective
-  (edit the relevant Express routes, middleware, and package.json), changing one thing at a time. Check
-  your work continuously against the objective — success means all hidden tests pass.
-
-  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
-  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
-  once.
-
-  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
-  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
-  Never stack unverified changes.
-
-  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
-  marker files — the checker validates real system state.'
+description: "CONTEXT: Ticket: Implement debounce with an Injected Clock.\n\nTASK: Implement debounce(fn,
+  waitMs, clock) -> a function. Calling the returned function should:\n  - cancel any pending scheduled
+  run (clock.clearTimeout)\n  - schedule fn to run after waitMs (clock.setTimeout), with THIS call's arguments\nso
+  that a burst of calls results in exactly one fn invocation, waitMs after the last call.\nA test driver
+  advances a fake clock; do NOT use the global setTimeout."
 difficulty: medium
 scenario_type: do
 lab_mode: simulation
@@ -53,46 +25,45 @@ initial_state: 'Implement debounce(fn, waitMs, clock): return a debounced wrappe
   fn until `waitMs` of quiet has passed since the LAST call. Use the injected clock (clock.setTimeout/clearTimeout)
   so the behaviour is deterministic. Each new call cancels the pending timer and schedules a fresh one;
   fn runs with the arguments of the most recent call. The stub does nothing so tests fail.'
-solution_explanation: 'Debounce collapses a burst of calls into one trailing invocation. Keep the id of
+solution_explanation: "Debounce collapses a burst of calls into one trailing invocation. Keep the id of
   the pending timer; on every call, clearTimeout the old id (so an earlier scheduled run is discarded)
   and setTimeout a new one for waitMs. Because each call reschedules, fn only fires once the calls stop
   for waitMs, and it sees the arguments captured by the last call. Using the injected clock instead of
-  the global setTimeout makes the timing fully controllable in tests.
-
-  '
+  the global setTimeout makes the timing fully controllable in tests.\n\nReference solution (solution.js):\nfunction
+  debounce(fn, waitMs, clock) {\n  let id = null;\n  return function (...args) {\n    if (id !== null)
+  clock.clearTimeout(id);\n    id = clock.setTimeout(() => { id = null; fn(...args); }, waitMs);\n  };\n}"
 coding_spec:
   language: javascript
   entrypoint: solution.js
   kind: impl
-  instructions: "Implement debounce(fn, waitMs, clock) -> a function. Calling the returned function should:\n\
-    \  - cancel any pending scheduled run (clock.clearTimeout)\n  - schedule fn to run after waitMs (clock.setTimeout),\
-    \ with THIS call's arguments\nso that a burst of calls results in exactly one fn invocation, waitMs\
-    \ after the last call.\nA test driver advances a fake clock; do NOT use the global setTimeout.\nClick\
-    \ Run to try it, then Check Solution to grade against all tests.\n"
+  instructions: "Implement debounce(fn, waitMs, clock) -> a function. Calling the returned function should:\n
+    \ - cancel any pending scheduled run (clock.clearTimeout)\n  - schedule fn to run after waitMs (clock.setTimeout),
+    with THIS call's arguments\nso that a burst of calls results in exactly one fn invocation, waitMs
+    after the last call.\nA test driver advances a fake clock; do NOT use the global setTimeout.\nClick
+    Run to try it, then Check Solution to grade against all tests.\n"
   files:
   - path: solution.js
-    content: "function debounce(fn, waitMs, clock) {\n  // TODO: return a function that debounces fn using\
-      \ clock.setTimeout / clock.clearTimeout.\n  // Cancel the previous pending timer on each call, then\
-      \ schedule a fresh one for waitMs.\n  // fn must run with the arguments of the most recent call.\n\
-      }\n"
+    content: "function debounce(fn, waitMs, clock) {\n  // TODO: return a function that debounces fn using
+      clock.setTimeout / clock.clearTimeout.\n  // Cancel the previous pending timer on each call, then
+      schedule a fresh one for waitMs.\n  // fn must run with the arguments of the most recent call.\n}\n"
     readonly: false
   visible_tests:
   - name: fires once after the last call
-    code: "function makeClock() {\n  let now = 0, seq = 0; const timers = new Map();\n  return {\n   \
-      \ setTimeout(cb, ms) { const id = ++seq; timers.set(id, { at: now + ms, cb }); return id; },\n \
-      \   clearTimeout(id) { timers.delete(id); },\n    tick(ms) {\n      now += ms;\n      for (const\
-      \ [id, t] of [...timers.entries()].sort((a, b) => a[1].at - b[1].at)) {\n        if (t.at <= now)\
-      \ { timers.delete(id); t.cb(); }\n      }\n    }\n  };\n}\nconst clock = makeClock();\nlet calls\
-      \ = [];\nconst d = debounce((x) => calls.push(x), 100, clock);\nd(1); d(2); d(3);\nclock.tick(99);\n\
-      assert(calls.length === 0, 'should not fire before quiet period: ' + JSON.stringify(calls));\nclock.tick(1);\n\
-      assert(JSON.stringify(calls) === JSON.stringify([3]), 'expected one call with last arg: ' + JSON.stringify(calls));\n"
+    code: "function makeClock() {\n  let now = 0, seq = 0; const timers = new Map();\n  return {\n    setTimeout(cb,
+      ms) { const id = ++seq; timers.set(id, { at: now + ms, cb }); return id; },\n    clearTimeout(id)
+      { timers.delete(id); },\n    tick(ms) {\n      now += ms;\n      for (const [id, t] of [...timers.entries()].sort((a,
+      b) => a[1].at - b[1].at)) {\n        if (t.at <= now) { timers.delete(id); t.cb(); }\n      }\n
+      \   }\n  };\n}\nconst clock = makeClock();\nlet calls = [];\nconst d = debounce((x) => calls.push(x),
+      100, clock);\nd(1); d(2); d(3);\nclock.tick(99);\nassert(calls.length === 0, 'should not fire before
+      quiet period: ' + JSON.stringify(calls));\nclock.tick(1);\nassert(JSON.stringify(calls) === JSON.stringify([3]),
+      'expected one call with last arg: ' + JSON.stringify(calls));\n"
   - name: separate bursts fire separately
-    code: "function makeClock() {\n  let now = 0, seq = 0; const timers = new Map();\n  return {\n   \
-      \ setTimeout(cb, ms) { const id = ++seq; timers.set(id, { at: now + ms, cb }); return id; },\n \
-      \   clearTimeout(id) { timers.delete(id); },\n    tick(ms) { now += ms; for (const [id, t] of [...timers.entries()].sort((a,b)=>a[1].at-b[1].at))\
-      \ { if (t.at <= now) { timers.delete(id); t.cb(); } } }\n  };\n}\nconst clock = makeClock();\nlet\
-      \ calls = [];\nconst d = debounce((x) => calls.push(x), 50, clock);\nd('a'); clock.tick(50);\nd('b');\
-      \ clock.tick(50);\nassert(JSON.stringify(calls) === JSON.stringify(['a', 'b']), JSON.stringify(calls));\n"
+    code: "function makeClock() {\n  let now = 0, seq = 0; const timers = new Map();\n  return {\n    setTimeout(cb,
+      ms) { const id = ++seq; timers.set(id, { at: now + ms, cb }); return id; },\n    clearTimeout(id)
+      { timers.delete(id); },\n    tick(ms) { now += ms; for (const [id, t] of [...timers.entries()].sort((a,b)=>a[1].at-b[1].at))
+      { if (t.at <= now) { timers.delete(id); t.cb(); } } }\n  };\n}\nconst clock = makeClock();\nlet
+      calls = [];\nconst d = debounce((x) => calls.push(x), 50, clock);\nd('a'); clock.tick(50);\nd('b');
+      clock.tick(50);\nassert(JSON.stringify(calls) === JSON.stringify(['a', 'b']), JSON.stringify(calls));\n"
   hidden_tests:
   - name: passes the most recent arguments
     code: 'function makeClock() { let now=0,seq=0; const t=new Map(); return { setTimeout(cb,ms){const
@@ -114,10 +85,10 @@ coding_spec:
 
       '
   - name: clears the previous pending timer
-    code: "let cleared = 0;\nlet scheduled = 0;\nconst clock = {\n  setTimeout(cb, ms) { scheduled++;\
-      \ return scheduled; },\n  clearTimeout(id) { cleared++; }\n};\nconst d = debounce(() => {}, 10,\
-      \ clock);\nd(); d(); d();\nassert(scheduled === 3, 'should schedule on every call: ' + scheduled);\n\
-      assert(cleared >= 2, 'should clear the pending timer on reschedule, got ' + cleared);\n"
+    code: "let cleared = 0;\nlet scheduled = 0;\nconst clock = {\n  setTimeout(cb, ms) { scheduled++;
+      return scheduled; },\n  clearTimeout(id) { cleared++; }\n};\nconst d = debounce(() => {}, 10, clock);\nd();
+      d(); d();\nassert(scheduled === 3, 'should schedule on every call: ' + scheduled);\nassert(cleared
+      >= 2, 'should clear the pending timer on reschedule, got ' + cleared);\n"
   - name: never calls fn if time never advances
     code: 'function makeClock(){let now=0,seq=0;const t=new Map();return {setTimeout(cb,ms){const id=++seq;t.set(id,{at:now+ms,cb});return
       id;},clearTimeout(id){t.delete(id);},tick(ms){now+=ms;for(const [id,x] of [...t.entries()].sort((a,b)=>a[1].at-b[1].at)){if(x.at<=now){t.delete(id);x.cb();}}}};}
@@ -164,51 +135,32 @@ coding_spec:
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — what to observe and why:
-
-    Do not touch anything yet. First observe the symptom: implement debounce with an injected clock is
-    not behaving as the scenario objectives require. This lab is about implement debounce with an injected
-    clock — how implement debounce with an injected clock behaves in a Node.js backends environment. Read
-    the objectives and the current state, and note precisely what looks wrong versus healthy before you
-    form any theory.'
+  content: "Read the task closely:\nImplement debounce(fn, waitMs, clock) -> a function. Calling the returned
+    function should:\n  - cancel any pending scheduled run (clock.clearTimeout)\n  - schedule fn to run
+    after waitMs (clock.setTimeout), with THIS call's arguments\nso that a burst of calls results in exactly
+    one fn invocation, waitMs after the last call.\nA test driver advances a fake clock; do NOT use the
+    global setTimeout."
 - order: 2
   cost: 10
-  content: 'APPROACH — the troubleshooting method:
-
-    Work from evidence, not guesses. For implement debounce with an injected clock problems the reliable
-    method is: (1) reproduce/observe the failure, (2) narrow from the whole system down to the one component
-    that owns the symptom, (3) change exactly one thing, (4) re-check. Execute the maintenance in small,
-    reversible steps, taking a snapshot or backup first if the change is risky.'
+  content: "Press Run and study the first failing check. A passing answer satisfies:\nfunction makeClock()
+    {\n  let now = 0, seq = 0; const timers = new Map();\n  return {\n    setTimeout(cb, ms) { const id
+    = ++seq; timers.set(id, { at: now + ms, cb }); return id; },\n    clearTimeout(id) { timers.delete(id);
+    },\n    tick(ms) {\n      now += ms;\n      for (const [id, t] of [...timers.entri"
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — the diagnostic command(s):
-
-    Open `solution.js`, read the instructions, and run the visible tests to see which assertion fails
-    first.'
+  content: 'The starter is a stub: write the body so the visible example returns what it expects. Hidden
+    checks also cover: passes the most recent arguments, clears the previous pending timer, never calls
+    fn if time never advances.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN — isolate the subsystem:
+  content: 'One line of a working answer:
 
-    1. From the evidence above, decide which single part of implement debounce with an injected clock
-    is at fault.
-
-    2. Re-run the most relevant of Express routes, middleware, and package.json focused on just that part
-    to confirm it.
-
-    3. State a one-line hypothesis: the smallest change that would move the state from ''implement debounce
-    with an injected clock is not behaving as the scenario objectives require'' toward ''all hidden tests
-    pass''.'
+    id = clock.setTimeout(() => { id = null; fn(...args); }, waitMs);'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
-
-    1. Edit `solution.js` with the smallest correct change.
-
-    2. Re-run visible tests, then Check Solution (includes hidden tests).
-
-    3. Confirm every test passes.
-
-    WHY: coding labs grade against hidden test cases, not marker files.'
+  content: "Reference solution (solution.js):\nfunction debounce(fn, waitMs, clock) {\n  let id = null;\n
+    \ return function (...args) {\n    if (id !== null) clock.clearTimeout(id);\n    id = clock.setTimeout(()
+    => { id = null; fn(...args); }, waitMs);\n  };\n}"
 summary: Complete the implement debounce with an injected clock nodejs lab and verify success with the
   checker
 estimated_minutes: 30
@@ -252,8 +204,9 @@ tasks:
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: The solution passes all hidden tests by implementing the required behavior in code.
-  files_changed: []
+  summary: Edit solution.js so that every visible and hidden check passes.
+  files_changed:
+  - solution.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 guided_mode:

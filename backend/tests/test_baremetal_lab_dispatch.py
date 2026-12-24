@@ -86,7 +86,7 @@ class BaremetalSeedTests(TestCase):
         active = set(Scenario.objects.filter(technology__slug="baremetal", is_active=True).values_list("slug", flat=True))
         self.assertTrue(set(SLUGS) <= active)
         retired = Scenario.objects.filter(technology__slug="baremetal", is_active=False)
-        self.assertEqual(retired.count(), 94 + 40 + 12)  # + 40 FIXED-OK placeholders (D-001) + 12 forgeable legacy labs retired 2026-10-26
+        self.assertEqual(retired.count(), 94 + 40 + 11)  # (vmware-guest-down now lives under vmware) + 40 FIXED-OK placeholders (D-001) + 12 forgeable legacy labs retired 2026-10-26
         self.assertEqual(sum(1 for s in retired if s.slug.startswith("academy-baremetal-")), 94)
         # the 12 legacy labs retired on 2026-10-26 keep their own prefixes (maas-, lxd-, kvm-, ...); none may be a graded slug
         self.assertFalse({s.slug for s in retired if not s.slug.startswith("academy-baremetal-")} & set(SLUGS))

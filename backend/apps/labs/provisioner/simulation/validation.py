@@ -249,6 +249,12 @@ def resolve_simulation_validation_script(scenario_slug: str, validation_script: 
     return script
 
 
+CONSOLE_GRADED = frozenset({
+    "academy-ai-infra-007-automation-pxe", "academy-ai-infra-010-integration-packer", "ai-infra-imagedev-cloud-init-gpu",
+    "ai-infra-imagedev-matrix-h100-h200-b300-mi300", "ai-infra-imagedev-gpu-sanity-suite",
+})
+
+
 def validate_simulation_state(
     state: RHELOSState,
     script: str,
@@ -273,6 +279,18 @@ def validate_simulation_state(
             verdict = evaluate_slug_assertions(str(sid), _mslug)
             if verdict is not None:
                 return verdict
+
+    # Image-factory and PXE labs are done in the bare-metal console, so the console's own state is the grade.
+    if _mslug in CONSOLE_GRADED:
+        from apps.vmware_sim.baremetal_engine import validate_baremetal_lab
+
+        sid = getattr(engine, "lab_session_id", None) or getattr(state, "session_id", None)
+        return validate_baremetal_lab(str(sid), _mslug) if sid else (False, "Open the lab console first")
+
+    # Python project labs are graded by running the project (py_labs), never by a marker line.
+    from . import py_labs
+    if py_labs.has_lab(_mslug):
+        return py_labs.grade(state, _mslug)
 
     # ── Marker-fix scenarios are authoritative & fail-closed (audit P0-1) ──
     # Scenarios whose documented remediation is "apply the fix and append the

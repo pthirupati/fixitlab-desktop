@@ -11,48 +11,59 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: High
-description: |-
-  CONTEXT: Both doctors went off call at once and the ward was empty. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
-
-  SYMPTOM / STARTING STATE: Alice and Bob each requested time off for night-1 within the same second. Each request checked 'is someone else still on call?', saw yes, and saved. Nobody was left. Each transaction was valid on its own snapshot: this is write skew.
-
-  OBJECTIVE: Enforce 'at least one doctor on call per shift' in the database so two concurrent requests cannot both break it.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: SQLite serialises writers, so the interleaving is replayed in order; PostgreSQL SERIALIZABLE (SSI) or explicit locking are the engine-level alternatives and are not executed here.
+description: "CONTEXT: Both doctors went off call at once and the ward was empty. A team runs this PostgreSQL
+  workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT:
+  FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints,
+  triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only
+  syntax is accepted.\n\nSYMPTOM / STARTING STATE: Alice and Bob each requested time off for night-1 within
+  the same second. Each request checked 'is someone else still on call?', saw yes, and saved. Nobody was
+  left. Each transaction was valid on its own snapshot: this is write skew.\n\nOBJECTIVE: Enforce 'at
+  least one doctor on call per shift' in the database so two concurrent requests cannot both break it.\nTask:
+  The application checks the rule in code (SELECT COUNT(*) ... then UPDATE). Under snapshot isolation
+  two requests can both pass the check. Add database-side guards in solution.sql so the RULE holds no
+  matter how requests interleave:\n\n  A shift must always keep at least one doctor with on_call = 1,
+  if it has one now.\n\nThat covers UPDATE (setting on_call = 0, or moving the doctor to another shift)
+  and DELETE of an on-call doctor. Turning someone on, adding doctors, changing off-call rows and touching
+  other shifts must keep working. Shift night-3 has Gina off call: Frank is the only one on call there,
+  so he cannot leave.\n\n(On PostgreSQL you would use SERIALIZABLE isolation or a lock on the shift row;
+  a trigger is the portable, always-on version.)\n\nschema.sql is read-only and applied before your script.
+  Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.\n\nVERIFY:
+  Check Solution applies your script to a fresh database and runs visible and hidden tests against the
+  result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour,
+  not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.\n\nLIMITATIONS:
+  SQLite serialises writers, so the interleaving is replayed in order; PostgreSQL SERIALIZABLE (SSI) or
+  explicit locking are the engine-level alternatives and are not executed here."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: recognise write skew: two valid snapshot transactions that together break an invariant'
-initial_state: 'Alice and Bob each requested time off for night-1 within the same second. Each request checked ''is
-  someone else still on call?'', saw yes, and saved. Nobody was left. Each transaction was valid on its own snapshot:
-  this is write skew. solution.sql contains the starting point; the tests fail until you finish it.'
+initial_state: 'Alice and Bob each requested time off for night-1 within the same second. Each request
+  checked ''is someone else still on call?'', saw yes, and saved. Nobody was left. Each transaction was
+  valid on its own snapshot: this is write skew. solution.sql contains the starting point; the tests fail
+  until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Replay the incident: both requests count the other doctor as ''still on call'' because neither
-    has committed yet. The check and the write are not one atomic step.'
+  content: 'ORIENT - Replay the incident: both requests count the other doctor as ''still on call'' because
+    neither has committed yet. The check and the write are not one atomic step.'
 - order: 2
   cost: 10
-  content: APPROACH - When you cannot control how clients interleave, move the rule into the database where it is
-    evaluated at write time, against the rows as they are right then.
+  content: APPROACH - When you cannot control how clients interleave, move the rule into the database
+    where it is evaluated at write time, against the rows as they are right then.
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - A BEFORE UPDATE trigger can look at the other rows of the shift: SELECT COUNT(*) FROM roster
-    WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id.'
+  content: 'WHICH TOOL - A BEFORE UPDATE trigger can look at the other rows of the shift: SELECT COUNT(*)
+    FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id.'
 - order: 4
   cost: 40
-  content: NARROW DOWN - The rule can also be broken by DELETE and by moving a doctor to another shift. Guard those
-    paths too, and only fire when the row being changed is currently on call.
+  content: NARROW DOWN - The rule can also be broken by DELETE and by moving a doctor to another shift.
+    Guard those paths too, and only fire when the row being changed is currently on call.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - SELECT RAISE(ABORT, '...') WHERE (count of the others) < 1;  inside a trigger body aborts
-    the statement.
-summary: Enforce 'at least one doctor on call per shift' in the database so two concurrent requests cannot both
-  break it.
+  content: NEAR-SOLUTION - SELECT RAISE(ABORT, '...') WHERE (count of the others) < 1;  inside a trigger
+    body aborts the statement.
+summary: Enforce 'at least one doctor on call per shift' in the database so two concurrent requests cannot
+  both break it.
 estimated_minutes: 30
 xp_reward: 200
 prerequisites:
@@ -71,8 +82,8 @@ what_you_will_learn:
 - Enforce a cross-row invariant in the database
 - Cover every write path that can break it (update, move, delete)
 limitations:
-- SQLite serialises writers, so the interleaving is replayed in order; PostgreSQL SERIALIZABLE (SSI) or explicit
-  locking are the engine-level alternatives and are not executed here.
+- SQLite serialises writers, so the interleaving is replayed in order; PostgreSQL SERIALIZABLE (SSI) or
+  explicit locking are the engine-level alternatives and are not executed here.
 environment:
   nodes:
   - role: primary
@@ -89,14 +100,14 @@ tasks:
 - id: task_1
   title: Both doctors went off call at once and the ward was empty
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
   commands_run: []
@@ -106,156 +117,95 @@ coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  instructions: |
-    The application checks the rule in code (SELECT COUNT(*) ... then UPDATE). Under snapshot isolation two requests can both pass the check. Add database-side guards in solution.sql so the RULE holds no matter how requests interleave:
-
-      A shift must always keep at least one doctor with on_call = 1, if it has one now.
-
-    That covers UPDATE (setting on_call = 0, or moving the doctor to another shift) and DELETE of an on-call doctor. Turning someone on, adding doctors, changing off-call rows and touching other shifts must keep working. Shift night-3 has Gina off call: Frank is the only one on call there, so he cannot leave.
-
-    (On PostgreSQL you would use SERIALIZABLE isolation or a lock on the shift row; a trigger is the portable, always-on version.)
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  instructions: "The application checks the rule in code (SELECT COUNT(*) ... then UPDATE). Under snapshot
+    isolation two requests can both pass the check. Add database-side guards in solution.sql so the RULE
+    holds no matter how requests interleave:\n\n  A shift must always keep at least one doctor with on_call
+    = 1, if it has one now.\n\nThat covers UPDATE (setting on_call = 0, or moving the doctor to another
+    shift) and DELETE of an on-call doctor. Turning someone on, adding doctors, changing off-call rows
+    and touching other shifts must keep working. Shift night-3 has Gina off call: Frank is the only one
+    on call there, so he cannot leave.\n\n(On PostgreSQL you would use SERIALIZABLE isolation or a lock
+    on the shift row; a trigger is the portable, always-on version.)\n\nschema.sql is read-only and applied
+    before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution
+    to grade it.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE roster (id INTEGER PRIMARY KEY, shift TEXT NOT NULL, doctor TEXT NOT NULL, on_call INTEGER NOT NULL DEFAULT 1 CHECK (on_call IN (0, 1)));
-      INSERT INTO roster(shift, doctor, on_call) VALUES
-       ('night-1', 'Alice', 1), ('night-1', 'Bob', 1),
-       ('night-2', 'Carol', 1), ('night-2', 'Dan', 1), ('night-2', 'Eve', 1),
-       ('night-3', 'Frank', 1), ('night-3', 'Gina', 0);
+    content: "CREATE TABLE roster (id INTEGER PRIMARY KEY, shift TEXT NOT NULL, doctor TEXT NOT NULL,
+      on_call INTEGER NOT NULL DEFAULT 1 CHECK (on_call IN (0, 1)));\nINSERT INTO roster(shift, doctor,
+      on_call) VALUES\n ('night-1', 'Alice', 1), ('night-1', 'Bob', 1),\n ('night-2', 'Carol', 1), ('night-2',
+      'Dan', 1), ('night-2', 'Eve', 1),\n ('night-3', 'Frank', 1), ('night-3', 'Gina', 0);\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- roster exists (see schema.sql). Add the guard(s).
+    content: '-- roster exists (see schema.sql). Add the guard(s).
+
+      '
     readonly: false
   visible_tests:
   - name: one of two doctors can go off call
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")
-      assert scalar("SELECT on_call FROM roster WHERE doctor = 'Alice'") == 0
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE roster SET on_call
+      = 0 WHERE doctor = 'Alice'\")\nassert scalar(\"SELECT on_call FROM roster WHERE doctor = 'Alice'\")
+      == 0\n"
   - name: the second request for the same shift is rejected
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")   # request 1
-      assert raises("UPDATE roster SET on_call = 0 WHERE doctor = 'Bob'")   # request 2 would empty the shift
-      assert scalar("SELECT SUM(on_call) FROM roster WHERE shift = 'night-1'") == 1
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE roster SET on_call
+      = 0 WHERE doctor = 'Alice'\")   # request 1\nassert raises(\"UPDATE roster SET on_call = 0 WHERE
+      doctor = 'Bob'\")   # request 2 would empty the shift\nassert scalar(\"SELECT SUM(on_call) FROM
+      roster WHERE shift = 'night-1'\") == 1\n"
   hidden_tests:
   - name: a shift with three keeps two requests
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Carol'")
-      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Dan'")
-      assert raises("UPDATE roster SET on_call = 0 WHERE doctor = 'Eve'")
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE roster SET on_call
+      = 0 WHERE doctor = 'Carol'\")\ndb.execute(\"UPDATE roster SET on_call = 0 WHERE doctor = 'Dan'\")\nassert
+      raises(\"UPDATE roster SET on_call = 0 WHERE doctor = 'Eve'\")\n"
   - name: the only doctor on call cannot leave even if others are off
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert raises("UPDATE roster SET on_call = 0 WHERE doctor = 'Frank'")
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert raises(\"UPDATE roster SET on_call
+      = 0 WHERE doctor = 'Frank'\")\n"
   - name: deleting the last on-call doctor is rejected too
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert raises("DELETE FROM roster WHERE doctor = 'Frank'")
-      db.execute("DELETE FROM roster WHERE doctor = 'Gina'")  # off call: free to go
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert raises(\"DELETE FROM roster WHERE
+      doctor = 'Frank'\")\ndb.execute(\"DELETE FROM roster WHERE doctor = 'Gina'\")  # off call: free
+      to go\n"
   - name: moving the last doctor to another shift is rejected
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert raises("UPDATE roster SET shift = 'night-2' WHERE doctor = 'Frank'")
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert raises(\"UPDATE roster SET shift
+      = 'night-2' WHERE doctor = 'Frank'\")\n"
   - name: someone can come back on call and then the other may leave
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")
-      db.execute("UPDATE roster SET on_call = 1 WHERE doctor = 'Alice'")
-      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Bob'")
-      assert scalar("SELECT SUM(on_call) FROM roster WHERE shift = 'night-1'") == 1
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE roster SET on_call
+      = 0 WHERE doctor = 'Alice'\")\ndb.execute(\"UPDATE roster SET on_call = 1 WHERE doctor = 'Alice'\")\ndb.execute(\"UPDATE
+      roster SET on_call = 0 WHERE doctor = 'Bob'\")\nassert scalar(\"SELECT SUM(on_call) FROM roster
+      WHERE shift = 'night-1'\") == 1\n"
   - name: other shifts are independent and inserts work
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Alice'")
-      db.execute("UPDATE roster SET on_call = 0 WHERE doctor = 'Carol'")
-      db.execute("INSERT INTO roster(shift, doctor, on_call) VALUES ('night-4', 'Hana', 0)")
-      assert scalar('SELECT COUNT(*) FROM roster') == 8
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE roster SET on_call
+      = 0 WHERE doctor = 'Alice'\")\ndb.execute(\"UPDATE roster SET on_call = 0 WHERE doctor = 'Carol'\")\ndb.execute(\"INSERT
+      INTO roster(shift, doctor, on_call) VALUES ('night-4', 'Hana', 0)\")\nassert scalar('SELECT COUNT(*)
+      FROM roster') == 8\n"
   - name: the roster data is untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT doctor, on_call FROM roster ORDER BY id') == [('Alice',1),('Bob',1),('Carol',1),('Dan',1),('Eve',1),('Frank',1),('Gina',0)]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT doctor, on_call FROM
+      roster ORDER BY id') == [('Alice',1),('Bob',1),('Carol',1),('Dan',1),('Eve',1),('Frank',1),('Gina',0)]\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
-
-  CREATE TRIGGER roster_keep_one_on_call_upd BEFORE UPDATE ON roster
-  WHEN OLD.on_call = 1 AND (NEW.on_call = 0 OR NEW.shift <> OLD.shift)
-  BEGIN
-    SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
-    WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
-  END;
-
-  CREATE TRIGGER roster_keep_one_on_call_del BEFORE DELETE ON roster
-  WHEN OLD.on_call = 1
-  BEGIN
-    SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')
-    WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;
-  END;
+solution_explanation: "One correct solution (others pass too: the grader tests behaviour):\n\nCREATE TRIGGER
+  roster_keep_one_on_call_upd BEFORE UPDATE ON roster\nWHEN OLD.on_call = 1 AND (NEW.on_call = 0 OR NEW.shift
+  <> OLD.shift)\nBEGIN\n  SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')\n  WHERE
+  (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;\nEND;\n\nCREATE
+  TRIGGER roster_keep_one_on_call_del BEFORE DELETE ON roster\nWHEN OLD.on_call = 1\nBEGIN\n  SELECT RAISE(ABORT,
+  'a shift must keep at least one doctor on call')\n  WHERE (SELECT COUNT(*) FROM roster WHERE shift =
+  OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;\nEND;\n\nReference solution (solution.sql):\nCREATE
+  TRIGGER roster_keep_one_on_call_upd BEFORE UPDATE ON roster\nWHEN OLD.on_call = 1 AND (NEW.on_call =
+  0 OR NEW.shift <> OLD.shift)\nBEGIN\n  SELECT RAISE(ABORT, 'a shift must keep at least one doctor on
+  call')\n  WHERE (SELECT COUNT(*) FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id)
+  < 1;\nEND;\n\nCREATE TRIGGER roster_keep_one_on_call_del BEFORE DELETE ON roster\nWHEN OLD.on_call =
+  1\nBEGIN\n  SELECT RAISE(ABORT, 'a shift must keep at least one doctor on call')\n  WHERE (SELECT COUNT(*)
+  FROM roster WHERE shift = OLD.shift AND on_call = 1 AND id <> OLD.id) < 1;\nEND;"

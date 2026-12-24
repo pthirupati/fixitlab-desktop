@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import shlex
 import json
 import time
 from typing import Any
@@ -2036,19 +2037,21 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         return {"ok": True, "message": "Lock released", "output": "Terraform state lock has been force-unlocked!"}
 
     if action == "aws_cli":
-        cmd = (payload.get("command") or "").strip()
-        from apps.labs.provisioner.simulation.simulation_modules import _handle_aws_cli_local
+        # The same AWS command line as the lab terminal, over this session's AWS console account.
+        from apps.labs.provisioner.simulation.aws_cli import run
+        from apps.labs.provisioner.simulation.rhel_shell import RHELShell
 
-        low = cmd.lower()
-        if low.startswith("aws sts get-caller-identity"):
-            return {"ok": True, "output": _handle_aws_cli_local(cmd)}
-        if any(x in low for x in (
-            "s3 ls", "s3api", "ec2 describe", "iam list", "iam get-user",
-            "eks list", "eks describe", "lambda list", "cloudwatch describe",
-            "logs describe", "autoscaling describe",
-        )):
-            return {"ok": True, "output": _handle_aws_cli_local(cmd)}
-        return {"ok": True, "output": _handle_aws_cli_local(cmd)}
+        cmd = (payload.get("command") or "").strip()
+        try:
+            parts = shlex.split(cmd)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        if parts[:1] != ["aws"]:
+            return {"ok": False, "error": "Type an aws command"}
+        shell = RHELShell()
+        shell.state.session_id, shell.state.scenario_slug = str(session_id), slug
+        out = run(shell, parts)
+        return {"ok": out.code == 0, "output": str(out), "rc": out.code, **({"error": str(out)} if out.code else {})}
 
     ensure_v2(state)
     v2 = apply_v2_action(state, action, payload)

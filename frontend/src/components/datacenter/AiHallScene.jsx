@@ -1,416 +1,99 @@
 /* eslint-disable react/no-unknown-property -- react-three-fiber elements */
+// Canvas, first-person walker, doors and interaction of the AI datacenter.
 import { useEffect, useMemo, useRef } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { ContextWatch } from './glRecovery'
 import { applyLook, isTypingTarget } from './hallControls'
-import {
-  CABLE_COLOR, CHASSIS, DESK, EYE, NET_GEAR, PLANT, RACK, RACKS, ROOMS, U, WALLS,
-  cablePath, inspectPose, partBox, portLocal, serverCenter, serverHeight, walkStep,
-} from './aiHallLayout'
+import { Box, usable } from './aiHallKit'
+import { Core, Level, Outside } from './aiHallBuilding'
+import { Cables, Devices, Leds, Plant, Racks, ServiceLift } from './aiHallDevices'
+import { DOORS, EYE, FLOOR_H, areaAt, inspectPose, levelOf, walkStep } from './aiHallLayout'
 
 const LOOK = { sensitivity: 0.0042, yScale: 1, invertY: false }
+const LOCKED_LOOK = { sensitivity: 0.0022, yScale: 1, invertY: false }
 const CLICK_SLOP = 5
+const REACH = 6
+const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
 
-/** Click that was not the end of a look-around drag. */
-const pick = (fn) => (e) => {
-  e.stopPropagation()
-  if (e.delta > CLICK_SLOP) return
-  fn()
-}
-
-function useCanvasTexture(draw, w, h, key) {
-  const tex = useMemo(() => {
-    const c = document.createElement('canvas')
-    c.width = w
-    c.height = h
-    draw(c.getContext('2d'), w, h)
-    const t = new THREE.CanvasTexture(c)
-    t.colorSpace = THREE.SRGBColorSpace
-    t.anisotropy = 4
-    return t
-  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => tex.dispose(), [tex])
-  return tex
-}
-
-function Sign({ text, position, rotation = [0, 0, 0], width = 1, color = '#e2e8f0', bg = '#0f172a' }) {
-  const tex = useCanvasTexture((g, w, h) => {
-    g.fillStyle = bg
-    g.fillRect(0, 0, w, h)
-    g.fillStyle = color
-    g.textAlign = 'center'
-    g.textBaseline = 'middle'
-    let px = 64
-    do { g.font = `600 ${px}px system-ui, sans-serif`; px -= 4 } while (g.measureText(text).width > w - 24 && px > 20)
-    g.fillText(text, w / 2, h / 2)
-  }, 512, 96, `${text}|${color}|${bg}`)
-  return (
-    <mesh position={position} rotation={rotation}>
-      <planeGeometry args={[width, width * (96 / 512)]} />
-      <meshBasicMaterial map={tex} toneMapped={false} />
-    </mesh>
-  )
-}
-
-function Box({ args, color, position, metal = 0.35, rough = 0.6, emissive, glow = 1, ...rest }) {
-  return (
-    <mesh position={position} {...rest}>
-      <boxGeometry args={args} />
-      <meshStandardMaterial color={color} metalness={metal} roughness={rough} emissive={emissive || '#000000'} emissiveIntensity={glow} />
-    </mesh>
-  )
-}
-
-const Led = ({ position, color, size = 0.012 }) => (
-  <mesh position={position}>
-    <boxGeometry args={[size, size, size]} />
-    <meshBasicMaterial color={color} toneMapped={false} />
-  </mesh>
-)
-
-function Rotor({ spin, radius, blades = 5, position, rotation }) {
-  const ref = useRef(null)
-  useFrame((_, dt) => { if (spin && ref.current) ref.current.rotation.z += Math.min(dt, 0.05) * 14 })
-  return (
-    <group position={position} rotation={rotation}>
-      <mesh><ringGeometry args={[radius * 0.95, radius * 1.1, 24]} /><meshBasicMaterial color="#0b0f16" /></mesh>
-      <group ref={ref}>
-        {Array.from({ length: blades }, (_, i) => (
-          <mesh key={i} rotation={[0, 0, (i * Math.PI * 2) / blades]} position={[0, 0, 0.002]}>
-            <planeGeometry args={[radius * 1.8, radius * 0.28]} />
-            <meshStandardMaterial color="#64748b" side={THREE.DoubleSide} />
-          </mesh>
-        ))}
-      </group>
-    </group>
-  )
-}
-
-const PART_COLOR = { gpu: '#3f4a5a', cpu: '#9aa5b4', dimm: '#1f7a4a', drive: '#57606e', nic: '#2f855a', psu: '#7b8494', fan: '#1c222d' }
-
-/** One replaceable part, with its recognisable shape. Removed parts leave an empty, clickable slot. */
-function Part({ part, box, powered, selected, onPick }) {
-  const [w, h, d] = box.size
-  const failed = part.health !== 'ok'
-  const click = pick(onPick)
-  if (!part.present) {
-    return (
-      <group position={box.pos}>
-        <mesh onClick={click} position={[0, -h / 2 + 0.006, 0]}>
-          <boxGeometry args={[w, 0.008, d]} />
-          <meshBasicMaterial color={selected ? '#38bdf8' : '#f97316'} wireframe />
-        </mesh>
-      </group>
-    )
+/** Nearest usable thing along the ray; a wall or cabinet in front of it blocks the way. */
+export function pickTarget(raycaster, scene) {
+  for (const hit of raycaster.intersectObjects(scene.children, true)) {
+    let node = hit.object
+    let seen = true
+    for (let n = node; n; n = n.parent) if (!n.visible) seen = false
+    if (!seen || hit.object.material?.opacity < 0.5) continue
+    for (; node; node = node.parent) if (node.userData?.act) return { ...node.userData, distance: hit.distance }
+    return null
   }
-  return (
-    <group position={box.pos}>
-      <mesh onClick={click}>
-        <boxGeometry args={box.size} />
-        <meshStandardMaterial color={selected ? '#38bdf8' : failed ? '#7f1d1d' : PART_COLOR[part.kind]}
-          metalness={0.6} roughness={0.45} emissive={selected ? '#0c4a6e' : failed ? '#dc2626' : '#000000'} emissiveIntensity={failed ? 0.55 : 0.6} />
-      </mesh>
-      {part.kind === 'gpu' && Array.from({ length: 7 }, (_, i) => (
-        <Box key={i} args={[0.005, 0.018, d * 0.92]} color="#b8c0cc" metal={0.8} rough={0.3} position={[-w / 2 + 0.012 + i * (w - 0.024) / 6, h / 2 + 0.009, 0]} />
-      ))}
-      {part.kind === 'cpu' && <Box args={[w * 0.7, 0.012, d * 0.7]} color="#d4af37" metal={0.9} rough={0.25} position={[0, h / 2 + 0.006, 0]} />}
-      {part.kind === 'dimm' && <Box args={[w * 1.05, 0.006, d * 0.9]} color="#111827" position={[0, h / 2 + 0.003, 0]} />}
-      {part.kind === 'fan' && <Rotor spin={powered && !failed} radius={w * 0.42} position={[0, h / 2 + 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]} />}
-      {(part.kind === 'drive' || part.kind === 'psu' || part.kind === 'nic') && (
-        <>
-          <Box args={[w * 0.55, 0.006, 0.012]} color="#111827" position={[0, h / 2 + 0.003, part.kind === 'drive' ? d / 2 - 0.012 : -d / 2 + 0.012]} />
-          <Led position={[w * 0.32, h / 2 + 0.006, 0]} color={failed ? '#ef4444' : powered ? '#22c55e' : '#334155'} size={0.009} />
-        </>
-      )}
-    </group>
-  )
+  return null
 }
 
-const statusColor = (s) => {
-  if (s.status === 'no-power') return '#334155'
-  if (s.status === 'off') return '#64748b'
-  if (s.status === 'post-failed' || s.parts.some((p) => !p.present || p.health !== 'ok')) return '#f59e0b'
-  return s.throttling ? '#f97316' : '#22c55e'
-}
-
-const BEZEL = { NVIDIA: '#8a7440', Dell: '#20242c', AMD: '#2a1d20' }
-
-function Bezel({ server, height }) {
-  const tex = useCanvasTexture((g, w, h) => {
-    g.fillStyle = BEZEL[server.vendor] || '#222'
-    g.fillRect(0, 0, w, h)
-    g.fillStyle = 'rgba(0,0,0,0.45)'
-    for (let y = 6; y < h - 6; y += 9) for (let x = 6 + ((y / 9) % 2) * 5; x < w - 6; x += 10) g.fillRect(x, y, 5, 5)
-    g.fillStyle = '#0b0f16'
-    g.fillRect(12, h - 46, 330, 36)
-    g.fillStyle = '#f8fafc'
-    g.font = '600 22px system-ui, sans-serif'
-    g.fillText(`${server.vendor}  ${server.id}`, 22, h - 21)
-  }, 512, 160, server.id)
-  return (
-    <mesh position={[0, 0, CHASSIS.d / 2 + 0.006]}>
-      <planeGeometry args={[CHASSIS.w, height]} />
-      <meshStandardMaterial map={tex} roughness={0.55} metalness={0.3} />
-    </mesh>
-  )
-}
-
-function Server({ server, pulled, selection, onSelect }) {
-  const height = serverHeight(server)
-  const pos = serverCenter(server, pulled)
-  const powered = server.power === 'on'
-  const selPart = selection?.server === server.id ? selection.part : null
-  const wall = 0.008
-  const choose = () => onSelect({ server: server.id })
-  return (
-    <group position={pos}>
-      <Box args={[CHASSIS.w, wall, CHASSIS.d]} color="#8b95a5" metal={0.75} position={[0, -height / 2, 0]} onClick={pick(choose)} />
-      {[-1, 1].map((s) => (
-        <Box key={s} args={[wall, height, CHASSIS.d]} color="#6b7483" metal={0.7} position={[s * CHASSIS.w / 2, 0, 0]} onClick={pick(choose)} />
-      ))}
-      {!pulled && (
-        <>
-          <Box args={[CHASSIS.w, height, wall]} color="#3b4350" position={[0, 0, CHASSIS.d / 2 - 0.004]} onClick={pick(choose)} />
-          <group onClick={pick(choose)}><Bezel server={server} height={height} /></group>
-          <Led position={[CHASSIS.w / 2 - 0.03, height / 2 - 0.03, CHASSIS.d / 2 + 0.014]} color={statusColor(server)} size={0.02} />
-        </>
-      )}
-      {/* Lid covers boards and cards; hot-swap bays stay reachable. */}
-      {!server.lid_open && (
-        <group onClick={pick(choose)}>
-          <Box args={[CHASSIS.w - wall, wall, 0.53]} color="#aab2bf" metal={0.8} rough={0.35} position={[0, height / 2, -0.055]} />
-          {pulled && <Sign text="Lid closed" width={0.24} position={[0, height / 2 + 0.006, -0.055]} rotation={[-Math.PI / 2, 0, 0]} />}
-        </group>
-      )}
-      {pulled && (
-        <>
-          <Box args={[CHASSIS.w - 0.02, 0.004, 0.55]} color="#14532d" position={[0, -height / 2 + 0.007, -0.04]} />
-          <Led position={[CHASSIS.w / 2 - 0.02, -height / 2 + 0.03, CHASSIS.d / 2 - 0.01]} color={statusColor(server)} size={0.018} />
-        </>
-      )}
-      {/* Rear: port blocks */}
-      <group>
-        {server.cables.map((c) => {
-          const sel = selection?.server === server.id && selection.cable === c.id
-          return (
-            <Box key={c.id} args={[0.045, 0.035, 0.02]} color={sel ? '#38bdf8' : c.connected ? CABLE_COLOR(c) : '#0b0f16'}
-              position={portLocal(c, height)} onClick={pick(() => onSelect({ server: server.id, cable: c.id }))} />
-          )
-        })}
-      </group>
-      {pulled && server.parts.map((p) => (
-        <Part key={p.id} part={p} box={partBox(p, height)} powered={powered} selected={selPart === p.id}
-          onPick={() => onSelect({ server: server.id, part: p.id })} />
-      ))}
-      {!pulled && server.parts.filter((p) => p.kind === 'psu').map((p) => {
-        const b = partBox(p, height)
-        return (
-          <Part key={p.id} part={p} box={{ pos: [b.pos[0], b.pos[1], -CHASSIS.d / 2 + 0.05], size: [0.068, 0.07, 0.09] }}
-            powered={powered} selected={selPart === p.id} onPick={() => onSelect({ server: server.id, part: p.id })} />
-        )
-      })}
-    </group>
-  )
-}
-
-function Cable({ server, cable, pulled, selected, low, onSelect }) {
-  const points = cablePath(server, cable, pulled)
-  const key = `${cable.connected}|${pulled}|${low}`
-  const geo = useMemo(() => {
-    const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)), false, 'catmullrom', 0.1)
-    const radius = cable.type === 'power' ? 0.011 : cable.type === 'infiniband' ? 0.008 : 0.005
-    return new THREE.TubeGeometry(curve, low ? 24 : 72, radius, low ? 4 : 7, false)
-  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => geo.dispose(), [geo])
-  const end = cable.connected ? null : points[points.length - 1]
-  const click = pick(() => onSelect({ server: server.id, cable: cable.id }))
-  return (
-    <group>
-      <mesh geometry={geo} onClick={click}>
-        <meshStandardMaterial color={selected ? '#38bdf8' : CABLE_COLOR(cable)} roughness={0.55}
-          emissive={selected ? '#0369a1' : '#000000'} />
-      </mesh>
-      {end && <Box args={[0.05, 0.035, 0.07]} color="#f97316" emissive="#7c2d12" position={end} onClick={click} />}
-    </group>
-  )
-}
-
-function Rack({ rack, hall }) {
-  // Blanking panels on the front of the GPU racks wherever no server is mounted.
-  const used = hall.servers.filter((s) => s.rack === rack.id).map((s) => [s.u, s.u + Math.round(serverHeight(s) / U)])
-  const posts = [[-1, -1], [-1, 1], [1, -1], [1, 1]]
-  const pdus = hall.pdus.filter((p) => p.rack === rack.id)
-  return (
-    <group position={[rack.x, 0, rack.z]}>
-      {posts.map(([sx, sz]) => (
-        <Box key={`${sx}${sz}`} args={[0.035, RACK.h, 0.035]} color="#141922" metal={0.7}
-          position={[sx * (RACK.w / 2 - 0.018), RACK.h / 2, sz * (RACK.d / 2 - 0.018)]} />
-      ))}
-      <Box args={[RACK.w, 0.05, RACK.d]} color="#141922" position={[0, RACK.h, 0]} />
-      <Box args={[RACK.w, 0.08, RACK.d]} color="#141922" position={[0, 0.04, 0]} />
-      {[-1, 1].map((s) => <Box key={s} args={[0.012, RACK.h - 0.1, RACK.d - 0.06]} color="#1c2330" position={[s * RACK.w / 2, RACK.h / 2, 0]} />)}
-      <Sign text={`Rack ${rack.id}`} width={0.4} position={[0, RACK.h + 0.09, RACK.d / 2]} />
-      {pdus.map((p) => {
-        const live = p.on && hall.ups.find((u) => u.feed === p.feed)?.online
-        const x = (p.feed === 'A' ? -1 : 1) * 0.285
-        return (
-          <group key={p.id}>
-            <Box args={[0.05, 1.7, 0.05]} color={p.feed === 'A' ? '#5b1a1a' : '#1a2a5b'} position={[x, 0.98, -RACK.d / 2 - 0.02]} />
-            <Led position={[x, 1.86, -RACK.d / 2 - 0.05]} color={live ? '#22c55e' : '#ef4444'} size={0.025} />
-          </group>
-        )
-      })}
-      {rack.gpu && Array.from({ length: 14 }, (_, i) => i * 3 + 1).filter((u) => used.every(([a, b]) => u + 3 <= a || u >= b)).map((u) => (
-        <group key={u} position={[0, RACK.base + (u + 0.5) * U, RACK.d / 2 - 0.05]}>
-          <Box args={[CHASSIS.w + 0.03, U * 2.9, 0.012]} color="#262e3d" position={[0, 0, 0]} />
-          <Box args={[0.3, 0.006, 0.004]} color="#0b0f16" position={[0, 0, 0.008]} />
-        </group>
-      ))}
-      {!rack.gpu && Array.from({ length: 12 }, (_, i) => (
-        <group key={i} position={[0, 0.22 + i * U * 3.4, 0]}>
-          <Box args={[CHASSIS.w, U * 2.6, 0.8]} color={i % 4 === 3 ? '#2b3444' : '#222a36'} position={[0, 0, 0]} />
-          <Led position={[0.19, 0, 0.406]} color="#22c55e" />
-          <Led position={[0.16, 0, 0.406]} color="#38bdf8" />
-          <Led position={[-0.19, 0, -0.406]} color="#f59e0b" />
-        </group>
-      ))}
-    </group>
-  )
-}
-
-function Plant({ hall, onSelect, selection }) {
-  const units = [
-    ...hall.ups.map((u) => ({ ...u, on: u.online, kind: 'ups' })),
-    ...hall.pdus.map((u) => ({ ...u, kind: 'pdu' })),
-    ...hall.cracs.map((u) => ({ ...u, on: u.running, kind: 'crac' })),
-  ]
-  return units.map((u) => {
-    const p = PLANT[u.id]
-    if (!p) return null
-    const y = p.y ?? p.h / 2
-    const sel = selection?.unit === u.id
-    const front = u.kind === 'crac' ? [0, 0, p.d / 2] : [p.w / 2, 0, 0]
-    const rot = u.kind === 'crac' ? [0, 0, 0] : [0, Math.PI / 2, 0]
-    return (
-      <group key={u.id} position={[p.x, y, p.z]} onClick={pick(() => onSelect({ unit: u.id }))}>
-        <Box args={[p.w, p.h, p.d]} color={sel ? '#0e4f73' : u.kind === 'crac' ? '#cbd5e1' : '#374151'} position={[0, 0, 0]} />
-        <Led position={[front[0] + (u.kind === 'crac' ? 0.8 : 0.02), p.h / 2 - 0.12, front[2] + (u.kind === 'crac' ? 0.02 : 0)]} color={u.on ? '#22c55e' : '#ef4444'} size={0.05} />
-        {u.kind === 'crac' && [-0.45, 0.45].map((x) => <Rotor key={x} spin={u.on} radius={0.36} blades={7} position={[x, 0.25, p.d / 2 + 0.012]} />)}
-        <Sign text={`${u.id}  ${u.on ? 'ON' : 'OFF'}`} width={u.kind === 'pdu' ? 0.46 : 0.8} color={u.on ? '#86efac' : '#fca5a5'}
-          position={[front[0] + (u.kind === 'crac' ? 0 : 0.012), p.h / 2 + 0.14, front[2] + (u.kind === 'crac' ? 0.012 : 0)]} rotation={rot} />
-      </group>
-    )
-  })
-}
-
-function NetworkRoom({ hall }) {
-  const ports = {
-    'ib-leaf': hall.servers.flatMap((s) => ['ib0', 'ib1', 'ib2', 'ib3'].map((n) => s.links[n])),
-    mgmt: hall.servers.map((s) => s.links.eno1),
-    oob: hall.servers.map((s) => s.bmc_reachable),
-  }
-  return (
-    <group>
-      {NET_GEAR.map((g) => (
-        <group key={g.id} position={[g.x, 0, g.z]}>
-          <Box args={[0.7, 2, 0.9]} color="#161c27" position={[0, 1, 0]} />
-          <Box args={[0.6, 0.18, 0.02]} color="#2b3444" position={[0, 1.45, 0.46]} />
-          {ports[g.id].map((up, i) => <Led key={i} position={[-0.26 + (i % 12) * 0.047, 1.47 - Math.floor(i / 12) * 0.05, 0.475]} color={up ? '#22c55e' : '#ef4444'} size={0.022} />)}
-          <Sign text={g.label} width={0.68} position={[0, 2.15, 0.45]} />
-        </group>
-      ))}
-      <Box args={[0.1, 1.6, 2.4]} color="#1f2937" position={[11.9, 1.3, 1]} />
-      {Array.from({ length: 48 }, (_, i) => <Led key={i} position={[11.83, 0.75 + Math.floor(i / 12) * 0.3, 0 + (i % 12) * 0.17]} color={i % 5 ? '#facc15' : '#38bdf8'} size={0.04} />)}
-      <Sign text="Meet-me frame (carrier fibre)" width={1.8} position={[11.82, 2.3, 1]} rotation={[0, -Math.PI / 2, 0]} />
-      <Box args={[6, 0.04, 0.45]} color="#475569" position={[3.5, 2.48, -2.9]} />
-      <Box args={[3.6, 0.04, 0.45]} color="#475569" position={[8.4, 2.48, -4]} />
-    </group>
-  )
-}
-
-function Building({ hall, onWorkstation }) {
-  const hot = hall.inlet_c >= 30
-  const floor = useCanvasTexture((g, w, h) => {
-    g.fillStyle = '#8b93a1'
-    g.fillRect(0, 0, w, h)
-    g.strokeStyle = '#5b6372'
-    g.lineWidth = 6
-    g.strokeRect(0, 0, w, h)
-    g.fillStyle = '#6b7280'
-    for (let x = 24; x < w; x += 24) for (let y = 24; y < h; y += 24) g.fillRect(x, y, 3, 3)
-  }, 128, 128, 'floor')
-  floor.wrapS = floor.wrapT = THREE.RepeatWrapping
-  floor.repeat.set(40, 32)
-  return (
-    <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -1.5]}>
-        <planeGeometry args={[24, 19]} />
-        <meshStandardMaterial map={floor} roughness={0.8} />
-      </mesh>
-      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 3.2, -1.5]}>
-        <planeGeometry args={[24, 19]} />
-        <meshStandardMaterial color="#1a202b" roughness={1} />
-      </mesh>
-      {WALLS.map((w, i) => <Box key={i} args={[w.w, 3.2, w.d]} color={hot ? '#c9b5ad' : '#b8c0cc'} rough={0.9} metal={0} position={[w.x, 1.6, w.z]} />)}
-      {[-9, -3, 3, 9].flatMap((x) => [-4, 0, 4].map((z) => (
-        <mesh key={`${x}${z}`} position={[x, 3.18, z]} rotation={[Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[1.8, 0.18]} />
-          <meshBasicMaterial color="#f8fafc" toneMapped={false} />
-        </mesh>
-      )))}
-      {/* cold aisle tiles */}
-      {Array.from({ length: 9 }, (_, i) => (
-        <mesh key={i} rotation={[-Math.PI / 2, 0, 0]} position={[-2.4 + i * 0.6, 0.004, -1.15]}>
-          <planeGeometry args={[0.55, 0.55]} />
-          <meshBasicMaterial color={hot ? '#7f1d1d' : '#1e3a5f'} />
-        </mesh>
-      ))}
-      <Sign text={`Inlet ${hall.inlet_c} °C`} width={1.3} position={[0, 2.75, -2]} color={hot ? '#fca5a5' : '#7dd3fc'} />
-      <Sign text="Network / meet-me room  →" width={1.5} position={[5.92, 2.4, 0]} rotation={[0, -Math.PI / 2, 0]} />
-      <Sign text="←  Power room" width={1.2} position={[-5.92, 2.4, 0]} rotation={[0, Math.PI / 2, 0]} />
-      <Sign text="Cooling room" width={1.2} position={[0, 2.4, -5.92]} />
-      <Sign text="Workstation" width={1.2} position={[0, 2.4, 3.92]} rotation={[0, Math.PI, 0]} />
-      {/* desk */}
-      <group position={[DESK.x, 0, DESK.z]} onClick={pick(onWorkstation)}>
-        <Box args={[DESK.w, 0.05, DESK.d]} color="#7c5a3a" position={[0, 0.76, 0]} />
-        {[-1, 1].map((s) => <Box key={s} args={[0.06, 0.74, DESK.d - 0.1]} color="#111827" position={[s * (DESK.w / 2 - 0.1), 0.37, 0]} />)}
-        {[-0.65, 0, 0.65].map((x) => (
-          <group key={x} position={[x, 1.08, 0.2]}>
-            <Box args={[0.6, 0.38, 0.03]} color="#0b0f16" position={[0, 0, 0]} />
-            <Sign text={x ? (x < 0 ? '$ ssh 10.40.0.11' : 'BMC console') : 'Click to sit down'} width={0.55} position={[0, 0, -0.017]} rotation={[0, Math.PI, 0]} color="#4ade80" bg="#020617" />
-          </group>
-        ))}
-        <Box args={[0.5, 0.02, 0.18]} color="#1f2937" position={[0, 0.8, -0.18]} />
-      </group>
-    </group>
-  )
-}
-
-/** First-person camera: WASD/arrows to walk, drag to look. With `focus` set the camera
- *  glides to the inspection pose instead. */
-function Rig({ focus, teleport, enabled }) {
+/** Walking, looking, using. The pose lives in `player` so the HUD and map can read it. */
+function Rig({ player, focus, walking, lift, onExitFocus, onPlace, onHover, onStep, onLiftDone }) {
   const gl = useThree((s) => s.gl)
   const camera = useThree((s) => s.camera)
-  const state = useRef({ ...ROOMS.hall.pose })
+  const scene = useThree((s) => s.scene)
   const keys = useRef(new Set())
+  const props = useRef({})
+  props.current = { focus, walking, onExitFocus, onHover }
   const look = useMemo(() => new THREE.Vector3(), [])
   const goal = useMemo(() => new THREE.Vector3(), [])
+  const ray = useMemo(() => new THREE.Raycaster(), [])
+  const mouse = useMemo(() => new THREE.Vector2(), [])
+  const state = useRef({ place: '', hover: '', nextHover: 0, stride: 0 })
+  const locked = () => document.pointerLockElement === gl.domElement
 
-  useEffect(() => { if (teleport.n) state.current = { ...ROOMS[teleport.room].pose } }, [teleport])
+  const target = () => {
+    ray.setFromCamera(locked() ? new THREE.Vector2(0, 0) : mouse, camera)
+    ray.far = REACH
+    return pickTarget(ray, scene)
+  }
 
   useEffect(() => {
     const el = gl.domElement
     let last = null
-    const down = (e) => { if (e.button === 0 || e.button === 2) last = [e.clientX, e.clientY] }
+    let travelled = 0
+    const point = (e) => {
+      const r = el.getBoundingClientRect()
+      mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
+    }
+    const down = (e) => { if (e.button === 0 || e.button === 2) { last = [e.clientX, e.clientY]; travelled = 0 } }
     const move = (e) => {
-      if (!last) return
-      const next = applyLook(state.current, -(e.clientX - last[0]), -(e.clientY - last[1]), LOOK)
-      Object.assign(state.current, next)
+      if (document.pointerLockElement === el) {
+        if (props.current.walking) Object.assign(player.current, applyLook(player.current, e.movementX, e.movementY, LOCKED_LOOK))
+        return
+      }
+      point(e)
+      if (!last || props.current.focus) return
+      travelled += Math.abs(e.clientX - last[0]) + Math.abs(e.clientY - last[1])
+      Object.assign(player.current, applyLook(player.current, -(e.clientX - last[0]), -(e.clientY - last[1]), LOOK))
       last = [e.clientX, e.clientY]
     }
-    const up = () => { last = null }
-    const kd = (e) => { if (!isTypingTarget(e.target) && !e.metaKey && !e.ctrlKey) keys.current.add(e.code) }
+    const interact = () => {
+      const hit = target()
+      hit?.act?.()
+      return Boolean(hit)
+    }
+    const up = (e) => {
+      const click = last && e.button === 0 && e.target === el && travelled <= CLICK_SLOP
+      last = null
+      if (!click) return
+      if (document.pointerLockElement !== el) point(e)
+      // Clicking something uses it; clicking empty space captures the mouse to look around.
+      if (!interact() && !props.current.focus && document.pointerLockElement !== el) {
+        try { el.requestPointerLock?.()?.catch?.(() => {}) } catch { /* drag-to-look still works */ }
+      }
+    }
+    const kd = (e) => {
+      if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || !props.current.walking) return
+      if (e.code === 'KeyE' && !e.repeat) { interact(); return }
+      if (MOVE_KEYS.includes(e.code)) {
+        e.preventDefault()
+        if (props.current.focus) props.current.onExitFocus() // walking away always leaves the close-up
+      }
+      keys.current.add(e.code)
+    }
     const ku = (e) => keys.current.delete(e.code)
     const blur = () => { keys.current.clear(); last = null }
     el.addEventListener('pointerdown', down)
@@ -420,6 +103,7 @@ function Rig({ focus, teleport, enabled }) {
     window.addEventListener('keyup', ku)
     window.addEventListener('blur', blur)
     return () => {
+      if (document.pointerLockElement === el) document.exitPointerLock?.()
       el.removeEventListener('pointerdown', down)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
@@ -427,37 +111,113 @@ function Rig({ focus, teleport, enabled }) {
       window.removeEventListener('keyup', ku)
       window.removeEventListener('blur', blur)
     }
-  }, [gl])
+  }, [gl]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useFrame((_, rawDt) => {
+  useEffect(() => {
+    if (!walking && document.pointerLockElement === gl.domElement) document.exitPointerLock?.()
+    if (!walking) keys.current.clear()
+  }, [walking, gl])
+
+  useFrame(({ clock }, rawDt) => {
     const dt = Math.min(rawDt, 0.1)
+    const p = player.current
     const s = state.current
-    if (focus) {
-      camera.position.lerp(goal.fromArray(focus.pos), 1 - Math.exp(-dt * 8))
-      camera.lookAt(look.fromArray(focus.look))
-      return
-    }
-    if (enabled) {
+    let bob = 0
+    if (lift.current) {
+      const l = lift.current
+      l.t = Math.min(1, l.t + dt / 3)
+      p.y = l.from + (l.to - l.from) * (l.t * l.t * (3 - 2 * l.t))
+      if (l.t >= 1) { lift.current = null; onLiftDone() }
+    } else if (walking && !focus) {
       const k = keys.current
       const fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0)
       const side = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0)
-      s.yaw += ((k.has('ArrowLeft') ? 1 : 0) - (k.has('ArrowRight') ? 1 : 0)) * dt * 2
+      p.yaw += ((k.has('ArrowLeft') ? 1 : 0) - (k.has('ArrowRight') ? 1 : 0)) * dt * 2
       if (fwd || side) {
-        const speed = (k.has('ShiftLeft') ? 3.6 : 1.9) * dt / Math.hypot(fwd, side)
-        const sin = Math.sin(s.yaw)
-        const cos = Math.cos(s.yaw)
-        const p = walkStep(s, (-sin * fwd + cos * side) * speed, (-cos * fwd - sin * side) * speed)
-        s.x = p.x
-        s.z = p.z
+        const run = k.has('ShiftLeft') || k.has('ShiftRight')
+        const speed = (run ? 4.2 : 2.2) * dt / Math.hypot(fwd, side)
+        const sin = Math.sin(p.yaw)
+        const cos = Math.cos(p.yaw)
+        const next = walkStep(p, (-sin * fwd + cos * side) * speed, (-cos * fwd - sin * side) * speed, p.badge)
+        const moved = Math.hypot(next.x - p.x, next.z - p.z)
+        Object.assign(p, next)
+        const before = Math.floor(s.stride / 0.75)
+        s.stride += moved
+        if (Math.floor(s.stride / 0.75) !== before) onStep()
+        bob = Math.sin((s.stride / 0.75) * Math.PI * 2) * 0.022
       }
     }
-    camera.position.set(s.x, EYE, s.z)
-    camera.rotation.set(s.pitch, s.yaw, 0, 'YXZ')
+    if (focus) {
+      camera.position.lerp(goal.fromArray(focus.pos), 1 - Math.exp(-dt * 8))
+      camera.lookAt(look.fromArray(focus.look))
+    } else {
+      camera.position.set(p.x, p.y + EYE + bob, p.z)
+      camera.rotation.set(p.pitch, p.yaw, 0, 'YXZ')
+    }
+    const place = areaAt(p.x, p.z, p.y)
+    if (place !== s.place) { s.place = place; onPlace(place) }
+    if (clock.elapsedTime >= s.nextHover) {
+      s.nextHover = clock.elapsedTime + 0.15
+      const label = walking ? target()?.label || '' : ''
+      if (label !== s.hover) { s.hover = label; onHover(label) }
+    }
   })
   return null
 }
 
-/** Counts frames for the on-screen FPS readout and the automated soak. */
+/** Sliding doors open as you approach; badge doors only once the badge is issued. */
+function Door({ door, player, badge, onDoor }) {
+  const left = useRef(null)
+  const right = useRef(null)
+  const state = useRef({ open: 0, near: false })
+  const y = door.level * FLOOR_H
+  useFrame((_, dt) => {
+    const p = player.current
+    const s = state.current
+    const near = levelOf(p.y) === door.level && Math.hypot(p.x - door.x, p.z - door.z) < 2.1
+    const allowed = badge || !door.badge
+    if (near !== s.near) { s.near = near; if (near) onDoor(allowed ? 'door' : 'denied') }
+    const want = near && allowed ? 1 : 0
+    s.open += Math.sign(want - s.open) * Math.min(Math.abs(want - s.open), dt * 2.4)
+    const shift = door.w / 4 + s.open * (door.w / 2 - 0.05)
+    if (left.current) left.current.position.x = -shift
+    if (right.current) right.current.position.x = shift
+  })
+  const color = door.glass ? '#7dd3fc' : '#64748b'
+  return (
+    <group position={[door.x, y, door.z]} rotation={[0, door.axis === 'x' ? 0 : Math.PI / 2, 0]}
+      {...usable(door.badge && !badge ? 'Locked: collect your badge at reception' : '', door.badge && !badge ? () => onDoor('denied') : null)}>
+      {[left, right].map((ref, i) => (
+        <group key={i} ref={ref} position={[(i ? 1 : -1) * door.w / 4, 0, 0]}>
+          <Box size={[door.w / 2 - 0.01, 2.4, 0.05]} color={color} metal={0.7} rough={0.3} opacity={door.glass ? 0.3 : 1} at={[0, 1.2, 0]} />
+          <Box size={[0.04, 0.4, 0.09]} color="#e2e8f0" metal={0.9} at={[(i ? -1 : 1) * (door.w / 4 - 0.1), 1.15, 0]} />
+        </group>
+      ))}
+      <Box size={[door.w + 0.16, 0.12, 0.2]} color="#1f2937" at={[0, 2.46, 0]} />
+      <Box size={[door.w, door.level ? 0.9 : 1.45, 0.14]} color={door.level ? '#c3cbd6' : '#d6d3cd'} metal={0} rough={0.9}
+        at={[0, 2.52 + (door.level ? 0.45 : 0.72), 0]} />
+      {door.badge && [-1, 1].map((side) => (
+        <group key={side} position={[door.w / 2 + 0.18, 1.2, side * 0.11]}>
+          <Box size={[0.1, 0.16, 0.04]} color="#111827" at={[0, 0, 0]} />
+          <Box size={[0.03, 0.02, 0.01]} color={badge ? '#22c55e' : '#ef4444'} basic at={[0, 0.05, side * 0.024]} />
+        </group>
+      ))}
+    </group>
+  )
+}
+
+/** Shows only the floor you are on (both while climbing), so half the building is never drawn. */
+function Floors({ player, levels, outside }) {
+  useFrame(() => {
+    const p = player.current
+    // the stairwell is open to both floors
+    const between = (p.x > 8 && p.z < 1 && (levelOf(p.y) === 0 || p.x < 10.6)) || (p.y > 0.05 && p.y < FLOOR_H - 0.05)
+    levels.forEach((ref, i) => { if (ref.current) ref.current.visible = between || levelOf(p.y) === i })
+    if (outside.current) outside.current.visible = !between && levelOf(p.y) === 0 && p.z > 3.5
+  })
+  return null
+}
+
 function FrameMeter({ onFps }) {
   const acc = useRef({ n: 0, t: 0 })
   useFrame((_, dt) => {
@@ -470,39 +230,46 @@ function FrameMeter({ onFps }) {
 }
 
 export default function AiHallScene({
-  hall, selection, view, teleport, low, walking, glKey, onSelect, onWorkstation, onContextLost, onContextRestored, onFps,
+  hall, player, lift, selection, view, low, walking, glKey, onSelect, onExitFocus, onBadge, onDesk, onStore,
+  onTickets, onLift, onLiftDone, onPlace, onHover, onStep, onDoor, onContextLost, onContextRestored, onFps,
 }) {
-  const selected = hall.servers.find((s) => s.id === selection?.server)
+  const selected = hall.devices.find((d) => d.id === selection?.device)
   const focus = selected && view !== 'walk' ? inspectPose(selected, view) : null
   const pulledId = focus && view === 'service' ? selected.id : null
+  const ground = useRef(null)
+  const upper = useRef(null)
+  const outside = useRef(null)
+  const actions = { hall, onBadge, onDesk, onStore, onTickets }
   return (
     <Canvas key={glKey} dpr={low ? 1 : [1, 1.5]} gl={{ antialias: !low, powerPreference: 'high-performance' }}
-      camera={{ fov: 62, near: 0.05, far: 40, position: [0, EYE, 2] }}>
+      camera={{ fov: 68, near: 0.05, far: 90, position: [0, EYE, 19.5] }}>
       <ContextWatch onLost={onContextLost} onRestored={onContextRestored} />
-      <color attach="background" args={['#0b0e14']} />
-      <hemisphereLight args={['#e2e8f0', '#334155', 1.5]} />
-      <directionalLight position={[3, 6, 4]} intensity={1.4} />
-      {!low && <directionalLight position={[-5, 4, -6]} intensity={0.7} color="#bcd4ff" />}
-      <Rig focus={focus} teleport={teleport} enabled={walking} />
+      <color attach="background" args={['#9cc4e4']} />
+      <fog attach="fog" args={['#9cc4e4', 30, 75]} />
+      <hemisphereLight args={['#f1f5f9', '#3b4252', 1.45]} />
+      <directionalLight position={[6, 14, 18]} intensity={1.25} />
+      {!low && <directionalLight position={[-8, 9, -10]} intensity={0.6} color="#bcd4ff" />}
+      <Rig player={player} focus={focus} walking={walking} lift={lift} onExitFocus={onExitFocus} onPlace={onPlace}
+        onHover={onHover} onStep={onStep} onLiftDone={onLiftDone} />
+      <Floors player={player} levels={[ground, upper]} outside={outside} />
       <FrameMeter onFps={onFps} />
-      <Building hall={hall} onWorkstation={onWorkstation} />
-      {RACKS.map((r) => <Rack key={r.id} rack={r} hall={hall} />)}
-      {hall.servers.map((s) => (
-        <Server key={s.id} server={s} pulled={s.id === pulledId} selection={selection} onSelect={onSelect} />
-      ))}
-      {pulledId && (
-        <group position={[serverCenter(selected, true)[0], 0, serverCenter(selected, true)[2]]}>
-          <Box args={[0.52, 0.04, 0.8]} color="#f59e0b" position={[0, 0.83, 0]} />
-          <Box args={[0.08, 0.82, 0.08]} color="#374151" position={[0, 0.41, 0]} />
-          <Box args={[0.6, 0.06, 0.7]} color="#374151" position={[0, 0.05, 0]} />
-        </group>
-      )}
-      {hall.servers.flatMap((s) => (s.id === pulledId ? [] : s.cables.map((c) => (
-        <Cable key={`${s.id}-${c.id}`} server={s} cable={c} pulled={false} low={low} onSelect={onSelect}
-          selected={selection?.server === s.id && selection.cable === c.id} />
-      ))))}
-      <NetworkRoom hall={hall} />
-      <Plant hall={hall} onSelect={onSelect} selection={selection} />
+      <group ref={outside}><Outside /></group>
+      <Core onLift={onLift} />
+      <group ref={ground}>
+        <Level level={0} {...actions} />
+        <Plant hall={hall} level={0} onSelect={onSelect} selection={selection} />
+        {DOORS.filter((d) => d.level === 0).map((d) => <Door key={d.id} door={d} player={player} badge={hall.badge} onDoor={onDoor} />)}
+      </group>
+      <group ref={upper}>
+        <Level level={1} {...actions} />
+        <Plant hall={hall} level={1} onSelect={onSelect} selection={selection} />
+        {DOORS.filter((d) => d.level === 1).map((d) => <Door key={d.id} door={d} player={player} badge={hall.badge} onDoor={onDoor} />)}
+        <Racks hall={hall} />
+        <Devices hall={hall} pulledId={pulledId} selection={selection} onSelect={onSelect} />
+        {pulledId && <ServiceLift device={selected} />}
+        <Cables hall={hall} pulledId={pulledId} selection={selection} onSelect={onSelect} low={low} />
+        <Leds hall={hall} />
+      </group>
     </Canvas>
   )
 }

@@ -217,6 +217,10 @@ class Command(BaseCommand):
                 continue
             if tech_filter and tech_dir.lower() not in tech_filter:
                 continue
+            # scenarios/shared holds helper scripts, not labs: it must not become an empty technology card.
+            if not any(os.path.isfile(os.path.join(tech_path, d, "scenario.yaml")) for d in os.listdir(tech_path)):
+                Technology.objects.filter(slug=tech_dir, scenarios__isnull=True).update(is_active=False)
+                continue
 
             technology = self._load_technology(tech_dir, tech_path)
 
@@ -297,6 +301,7 @@ class Command(BaseCommand):
                         "description": data.get("description", ""),
                         "objectives": data.get("objectives", []),
                         "initial_state": data.get("initial_state", ""),
+                        "solution_explanation": data.get("solution_explanation", "") or "",
                         "validation_script": validation_script,
                         "docker_image": f"fixitlab/scenario-{data.get('slug', scenario_dir)}:latest",
                         "time_limit": data.get("time_limit", 600),
@@ -343,6 +348,9 @@ class Command(BaseCommand):
                     },
                 )
 
+                # A lab that now has fewer hints must not keep the old extra ones after an update.
+                Hint.objects.filter(scenario=scenario).exclude(
+                    order__in=[h["order"] for h in data.get("hints", [])]).delete()
                 for hint_data in data.get("hints", []):
                     Hint.objects.update_or_create(
                         scenario=scenario,

@@ -1,5 +1,5 @@
-title: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index
-  behind
+title: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID
+  index behind
 slug: pg-create-index-concurrently-invalid-leftover
 technology: postgresql
 category: Fix
@@ -12,50 +12,68 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: |-
-  CONTEXT: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
-
-  SYMPTOM / STARTING STATE: The deploy script wraps its statements in BEGIN ... COMMIT and fails with ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block. An earlier attempt died and left idx_orders_customer_tmp marked invalid: it is maintained on every write but never used by queries.
-
-  OBJECTIVE: Run CREATE INDEX CONCURRENTLY outside a transaction block, and drop the invalid index a failed concurrent build left behind.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+description: "CONTEXT: The migration that adds an index on the busy table fails, and last night's attempt
+  left an INVALID index behind. A team runs this PostgreSQL workload and has raised a ticket; the on-call
+  engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect
+  layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM,
+  pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf
+  files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication
+  slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences
+  (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster
+  settings) are modelled rules. There is no real MVCC, WAL, planner or network.\n\nSYMPTOM / STARTING
+  STATE: The deploy script wraps its statements in BEGIN ... COMMIT and fails with ERROR: CREATE INDEX
+  CONCURRENTLY cannot run inside a transaction block. An earlier attempt died and left idx_orders_customer_tmp
+  marked invalid: it is maintained on every write but never used by queries.\n\nOBJECTIVE: Run CREATE
+  INDEX CONCURRENTLY outside a transaction block, and drop the invalid index a failed concurrent build
+  left behind.\nTask: The starter solution.sql is the failing migration. SELECT indexname, indisvalid
+  FROM pg_index; lists the invalid leftover.\n\nAfter your script:\n  - the index idx_orders_customer
+  exists on orders(customer_id) and was built with CREATE INDEX CONCURRENTLY (no table lock: the stand-in
+  records your statements);\n  - no invalid index remains (drop the leftover, with DROP INDEX CONCURRENTLY);\n
+  \ - the script left no open transaction, and the 5,000 orders are untouched.\n\nschema.sql is read-only
+  and applied before your script. Edit solution.sql, use Run to see what each statement returns, then
+  Check Solution to grade it.\n\nThis lab runs on the PostgreSQL dialect layer (a stand-in on SQLite,
+  see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape
+  work against a modelled server. Use the SQL Console tab to explore interactively.\n\nVERIFY: Check Solution
+  applies your script to a fresh database and runs visible and hidden tests against the result (rows,
+  constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording,
+  and a shortcut such as deleting data or dropping a constraint fails the tests.\n\nLIMITATIONS: This
+  is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds)
+  and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or
+  SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: know why CREATE INDEX CONCURRENTLY cannot run inside a transaction block'
-initial_state: 'The deploy script wraps its statements in BEGIN ... COMMIT and fails with ERROR: CREATE INDEX CONCURRENTLY
-  cannot run inside a transaction block. An earlier attempt died and left idx_orders_customer_tmp marked invalid:
-  it is maintained on every write but never used by queries. solution.sql contains the starting point; the tests
-  fail until you finish it.'
+initial_state: 'The deploy script wraps its statements in BEGIN ... COMMIT and fails with ERROR: CREATE
+  INDEX CONCURRENTLY cannot run inside a transaction block. An earlier attempt died and left idx_orders_customer_tmp
+  marked invalid: it is maintained on every write but never used by queries. solution.sql contains the
+  starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Run the starter script: ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block.
-    The concurrent build uses several transactions of its own, so it refuses to start inside yours.'
+  content: 'ORIENT - Run the starter script: ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction
+    block. The concurrent build uses several transactions of its own, so it refuses to start inside yours.'
 - order: 2
   cost: 10
   content: APPROACH - Remove the BEGIN; and COMMIT; lines and run CREATE INDEX CONCURRENTLY idx_orders_customer
     ON orders (customer_id); as a standalone statement.
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - SELECT indexname, indisvalid FROM pg_index; shows idx_orders_customer_tmp with indisvalid
-    = false: a failed concurrent build leaves an invalid index that still slows every INSERT and UPDATE.'
+  content: 'WHICH TOOL - SELECT indexname, indisvalid FROM pg_index; shows idx_orders_customer_tmp with
+    indisvalid = false: a failed concurrent build leaves an invalid index that still slows every INSERT
+    and UPDATE.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - Drop it without blocking writes: DROP INDEX CONCURRENTLY idx_orders_customer_tmp; (also
-    not allowed inside a transaction block).'
+  content: 'NARROW DOWN - Drop it without blocking writes: DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
+    (also not allowed inside a transaction block).'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - Order: DROP INDEX CONCURRENTLY idx_orders_customer_tmp; CREATE INDEX CONCURRENTLY idx_orders_customer
-    ON orders (customer_id); then check SELECT * FROM pg_index WHERE NOT indisvalid; is empty. Write the statements
-    in solution.sql and use Run to check each one.'
-summary: Run CREATE INDEX CONCURRENTLY outside a transaction block, and drop the invalid index a failed concurrent
-  build left behind.
+  content: 'NEAR-SOLUTION - Order: DROP INDEX CONCURRENTLY idx_orders_customer_tmp; CREATE INDEX CONCURRENTLY
+    idx_orders_customer ON orders (customer_id); then check SELECT * FROM pg_index WHERE NOT indisvalid;
+    is empty. Write the statements in solution.sql and use Run to check each one.'
+summary: Run CREATE INDEX CONCURRENTLY outside a transaction block, and drop the invalid index a failed
+  concurrent build left behind.
 estimated_minutes: 20
 xp_reward: 170
 prerequisites:
@@ -76,10 +94,10 @@ what_you_will_learn:
 limitations:
 - 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
   are modelled, not real.'
-- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
-  from SQLite's planner without costs.
-- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
-  syntax error.
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan
+  derived from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected
+  with PostgreSQL's syntax error.
 environment:
   nodes:
   - role: primary
@@ -94,22 +112,20 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index
-    behind
+  title: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID
+    index behind
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
-  - CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
+  commands_run: []
   reference_docs: postgresql-dba-zero-hero
 coding_mode: true
 coding_spec:
@@ -117,125 +133,94 @@ coding_spec:
   entrypoint: solution.sql
   kind: fix
   dialect: postgresql
-  instructions: |
-    The starter solution.sql is the failing migration. SELECT indexname, indisvalid FROM pg_index; lists the invalid leftover.
-
-    After your script:
-      - the index idx_orders_customer exists on orders(customer_id) and was built with CREATE INDEX CONCURRENTLY (no table lock: the stand-in records your statements);
-      - no invalid index remains (drop the leftover, with DROP INDEX CONCURRENTLY);
-      - the script left no open transaction, and the 5,000 orders are untouched.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
-
-    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+  instructions: "The starter solution.sql is the failing migration. SELECT indexname, indisvalid FROM
+    pg_index; lists the invalid leftover.\n\nAfter your script:\n  - the index idx_orders_customer exists
+    on orders(customer_id) and was built with CREATE INDEX CONCURRENTLY (no table lock: the stand-in records
+    your statements);\n  - no invalid index remains (drop the leftover, with DROP INDEX CONCURRENTLY);\n
+    \ - the script left no open transaction, and the 5,000 orders are untouched.\n\nschema.sql is read-only
+    and applied before your script. Edit solution.sql, use Run to see what each statement returns, then
+    Check Solution to grade it.\n\nThis lab runs on the PostgreSQL dialect layer (a stand-in on SQLite,
+    see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape
+    work against a modelled server. Use the SQL Console tab to explore interactively.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, status TEXT NOT NULL, total_cents INTEGER NOT NULL);
-      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 5000) SELECT n, 1 + (n * 7919) % 500, CASE WHEN n % 3 = 0 THEN 'open' ELSE 'paid' END, 500 + (n * 31) % 9000 FROM seq;
+    content: 'CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, status TEXT NOT
+      NULL, total_cents INTEGER NOT NULL);
+
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 5000)
+      SELECT n, 1 + (n * 7919) % 500, CASE WHEN n % 3 = 0 THEN ''open'' ELSE ''paid'' END, 500 + (n *
+      31) % 9000 FROM seq;
+
       CREATE INDEX idx_orders_customer_tmp ON orders (customer_id);
-      INSERT INTO __lab.invalid_idx VALUES ('idx_orders_customer_tmp');
-      LAB LOG 'ERROR:  deadlock detected while building index "idx_orders_customer_tmp" concurrently; the index was left INVALID';
+
+      INSERT INTO __lab.invalid_idx VALUES (''idx_orders_customer_tmp'');
+
+      LAB LOG ''ERROR:  deadlock detected while building index "idx_orders_customer_tmp" concurrently;
+      the index was left INVALID'';
+
+      '
     readonly: true
   - path: solution.sql
-    content: |
-      BEGIN;
+    content: 'BEGIN;
+
       CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
+
       COMMIT;
+
+      '
     readonly: false
   visible_tests:
   - name: the index exists
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'idx_orders_customer'")[0][0] == 1
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows(\"SELECT COUNT(*) FROM pg_indexes
+      WHERE indexname = 'idx_orders_customer'\")[0][0] == 1\n"
   - name: no invalid index is left
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM pg_index WHERE NOT indisvalid')[0][0] == 0
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT COUNT(*) FROM pg_index
+      WHERE NOT indisvalid')[0][0] == 0\n"
   hidden_tests:
   - name: the index covers customer_id
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert [r[1] for r in rows("SELECT 0, name FROM pragma_index_info('idx_orders_customer')")] == ['customer_id']
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert [r[1] for r in rows(\"SELECT 0,
+      name FROM pragma_index_info('idx_orders_customer')\")] == ['customer_id']\n"
   - name: the leftover was dropped
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'idx_orders_customer_tmp'")[0][0] == 0
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows(\"SELECT COUNT(*) FROM pg_indexes
+      WHERE indexname = 'idx_orders_customer_tmp'\")[0][0] == 0\n"
   - name: it was built concurrently
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert any('CREATE INDEX CONCURRENTLY' in h.upper() for h in engine.history), engine.history[-4:]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert any('CREATE INDEX CONCURRENTLY'
+      in h.upper() for h in engine.history), engine.history[-4:]\n"
   - name: no transaction was left open
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert engine.xact is False and not db.in_transaction
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert engine.xact is False and not db.in_transaction\n"
   - name: the data is untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM orders')[0][0] == 5000
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT COUNT(*) FROM orders')[0][0]
+      == 5000\n"
   - name: the leftover was dropped without a table lock
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert any('DROP INDEX CONCURRENTLY' in h.upper() for h in engine.history), engine.history[-6:]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert any('DROP INDEX CONCURRENTLY'
+      in h.upper() for h in engine.history), engine.history[-6:]\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
+solution_explanation: 'One correct solution (others pass too: the grader tests behaviour):
+
 
   DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
+
   CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
+
+
+  Reference solution (solution.sql):
+
+  DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
+
+  CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);'

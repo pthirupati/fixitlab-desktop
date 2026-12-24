@@ -507,6 +507,7 @@ PHRASES = {
         "mentioned": ["You mentioned {term}, good.", "I noted the point about {term}.", "Okay, you'd use {term}."],
         "unsure": ["That's completely fine.", "No problem at all.", "That's okay, it happens."],
         "next": ["Let's move on.", "Next one.", "Here's another.", "Let me ask you something different."],
+        "about_term": ["You mentioned {term}. What would you look for there, and what would you do next?", "Tell me more about {term}. How have you used it to narrow a problem down?"],
         "probe": ["Let me dig a little deeper.", "A follow-up on that.", "Staying with that for a moment."],
         "more": ["Could you say a bit more? Walk me through what you would actually do.",
                  "Tell me a little more. An example would help."],
@@ -534,6 +535,7 @@ PHRASES = {
         "mentioned": ["आपने {term} का ज़िक्र किया, अच्छा।", "{term} वाली बात ठीक लगी।"],
         "unsure": ["कोई बात नहीं।", "बिल्कुल ठीक है।", "कोई problem नहीं।"],
         "next": ["चलिए आगे बढ़ते हैं।", "अगला सवाल।", "अब एक और।", "अब कुछ अलग पूछते हैं।"],
+        "about_term": ["आपने {term} की बात की। वहाँ आप क्या देखेंगे, और उसके बाद क्या करेंगे?", "{term} के बारे में थोड़ा और बताइए। इससे आप problem कैसे पकड़ते हैं?"],
         "probe": ["इसी पर थोड़ा और।", "इसी से जुड़ा एक सवाल।", "थोड़ा गहराई में चलते हैं।"],
         "more": ["थोड़ा और बताइए। आप असल में क्या क्या करेंगे?", "इसे थोड़ा खुलकर समझाइए, कोई example दीजिए।"],
         "take_time": ["जी, आराम से सोच लीजिए।", "कोई जल्दी नहीं है।", "ज़रूर, समय लीजिए।"],
@@ -559,6 +561,7 @@ PHRASES = {
         "mentioned": ["మీరు {term} గురించి చెప్పారు, బాగుంది.", "{term} గురించి చెప్పిన విషయం బాగుంది."],
         "unsure": ["ఫరవాలేదు.", "పర్వాలేదు, అది సహజమే.", "ఏమీ ఇబ్బంది లేదు."],
         "next": ["ముందుకు వెళ్దాం.", "తర్వాతి ప్రశ్న.", "ఇంకొక ప్రశ్న.", "ఇప్పుడు వేరే విషయం అడుగుతాను."],
+        "about_term": ["మీరు {term} గురించి చెప్పారు. అక్కడ ఏమి చూస్తారు, తర్వాత ఏమి చేస్తారు?", "{term} గురించి ఇంకొంచెం చెప్పండి. దానితో సమస్యను ఎలా పట్టుకుంటారు?"],
         "probe": ["దీనిపైనే ఇంకొంచెం.", "దీనికి సంబంధించిన ఒక ప్రశ్న.", "కొంచెం లోతుగా చూద్దాం."],
         "more": ["ఇంకొంచెం వివరంగా చెప్పండి. నిజంగా మీరు ఏమేమి చేస్తారు?", "ఒక example తో ఇంకొంచెం చెప్పండి."],
         "take_time": ["సరే, నిదానంగా ఆలోచించండి.", "తొందర ఏమీ లేదు.", "తప్పకుండా, సమయం తీసుకోండి."],
@@ -575,13 +578,15 @@ PHRASES = {
 
 # What the candidate says when they are not answering. Matched in short utterances only.
 INTENTS = {
-    "repeat": r"repeat|say (that|it) again|come again|pardon|one more time|didn'?t (catch|hear)|दोबारा|फिर से (बोल|पूछ|कह|बता)|रिपीट|"
+    "repeat": r"(can|could|would) you (please )?repeat|repeat (the |that |your )?(question|that\b|please|it again)|^\W*(please )?repeat\b|"
+              r"say (that|it) again|come again|pardon|one more time|didn'?t (catch|hear)|दोबारा|फिर से (बोल|पूछ|कह|बता)|रिपीट|"
               r"మళ్ళీ|మళ్లీ|రిపీట్|వినపడలేదు|వినిపించలేదు",
     "rephrase": r"rephrase|what do you mean|don'?t (understand|follow|get)|another way|simpler|clarify|"
                 r"समझ (नहीं|में नहीं)|क्या मतलब|आसान|అర్థం కాలేదు|అర్థం కాలే|అంటే ఏమిటి|సులభంగా",
     "think": r"let me think|give me (a )?(moment|minute|second)|one (moment|second|minute)|hold on|thinking|"
              r"सोचने|सोचता|सोचती|एक मिनट|एक सेकंड|रुकिए|ఆలోచి|ఒక్క నిమిషం|ఒక నిమిషం|ఆగండి",
-    "unsure": r"don'?t know|do not know|no idea|not sure|never (used|worked)|skip|pass\b|next question|"
+    "unsure": r"don'?t know|do not know|no idea|not sure|never (used|worked)|^\W*(please )?skip\b|skip (this|it|the question)|"
+              r"^\W*(i'?ll |i will )?pass\b|next question|"
               r"पता नहीं|नहीं पता|मालूम नहीं|अगला सवाल|छोड़|తెలియదు|తెలీదు|ఐడియా లేదు|తర్వాతి ప్రశ్న|వదిలేయ",
     "no": r"^\W*(no\b|nope|nothing|that'?s all|that is all|i'?m good|नहीं|बस|కాదు|లేదు|లేవు|వద్దు|అంతే)",
 }

@@ -52,6 +52,7 @@ function installAudioContext({ level = 0 } = {}) {
         fftSize: 256,
         frequencyBinCount: 128,
         getByteFrequencyData: (arr) => { arr.fill(byteAvg) },
+        getFloatTimeDomainData: (arr) => { arr.fill(level) },
       }
     }
     close() {}
@@ -236,5 +237,33 @@ describe('listenLive server STT path', () => {
     await act(async () => { release(); await settled })
     expect(result.current.isTranscribing).toBe(false)
     expect((await settled).transcript).toBe('late words')
+  })
+})
+
+describe('listenLive(): whole-answer recognition', () => {
+  it('recognises the finished answer from one recording when it was split into pieces', async () => {
+    installMediaRecorder()
+    installAudioContext()
+    const uploads = []
+    globalThis.fetch = vi.fn((url) => {
+      if (!String(url).includes('transcribe')) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(
+          String(url).includes('stt') ? { uses_server_stt: true, segmented_stt: true } : {},
+        ) })
+      }
+      uploads.push(url)
+      const transcript = uploads.length === 1 ? 'I would restart' : 'I would restart the service.'
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ transcript, confidence: 0.9 }) })
+    })
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useInterviewVoice())
+    await act(async () => { await vi.advanceTimersByTimeAsync(5) })
+    let turn
+    await act(async () => { turn = result.current.listenLive({ getAudioTracks: () => [], getVideoTracks: () => [] }, {}) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(9500) })   // one forced piece
+    await act(async () => { result.current.stopListening() })
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect((await turn).transcript).toBe('I would restart the service.')
+    vi.useRealTimers()
   })
 })

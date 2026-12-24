@@ -11,52 +11,82 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: |-
-  CONTEXT: A table keyed by (site, day) stores every row twice: once in the table, once in the unique index. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+description: 'CONTEXT: A table keyed by (site, day) stores every row twice: once in the table, once in
+  the unique index. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you)
+  fixes it in the SQL editor.
 
-  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3, SQLite 3.37 or newer in the sandbox). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
 
-  SYMPTOM / STARTING STATE: daily_stats has a surrogate id nobody uses and a UNIQUE index on (site, day) that duplicates the data. Lookups by (site, day) go through the index and then the table. A late import also added a few rows for days that already exist; the key must absorb those by summing hits.
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python''s sqlite3, SQLite 3.37 or newer in the
+  sandbox). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries
+  against the result.
 
-  OBJECTIVE: Rebuild daily_stats as a WITHOUT ROWID table whose primary key is (site, day), keep every day's hits, and drop the redundant index.
 
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+  SYMPTOM / STARTING STATE: daily_stats has a surrogate id nobody uses and a UNIQUE index on (site, day)
+  that duplicates the data. Lookups by (site, day) go through the index and then the table. A late import
+  also added a few rows for days that already exist; the key must absorb those by summing hits.
 
-  LIMITATIONS: Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports 'memory').
+
+  OBJECTIVE: Rebuild daily_stats as a WITHOUT ROWID table whose primary key is (site, day), keep every
+  day''s hits, and drop the redundant index.
+
+  Task: Rebuild daily_stats as a WITHOUT ROWID table: PRIMARY KEY (site, day), columns site, day, hits
+  (the surrogate id goes away). Keep all data; the old table may contain several rows for the same (site,
+  day) after the late import below, which must be merged by summing hits.
+
+
+  The fixture already has the old table and its unique index. The late import is in the table late_import(site,
+  day, hits). Merge it: after your script daily_stats holds one row per (site, day) with hits = old hits
+  + late hits, `SELECT hits FROM daily_stats WHERE site = ? AND day = ?` uses the PRIMARY KEY (no separate
+  index), and the table has no secondary index.
+
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each
+  statement returns, then Check Solution to grade it.
+
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against
+  the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour,
+  not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+
+  LIMITATIONS: Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode
+  reports ''memory'').'
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: know when a WITHOUT ROWID table with a composite key saves space and lookups'
-initial_state: daily_stats has a surrogate id nobody uses and a UNIQUE index on (site, day) that duplicates the
-  data. Lookups by (site, day) go through the index and then the table. A late import also added a few rows for
-  days that already exist; the key must absorb those by summing hits. solution.sql contains the starting point;
-  the tests fail until you finish it.
+initial_state: daily_stats has a surrogate id nobody uses and a UNIQUE index on (site, day) that duplicates
+  the data. Lookups by (site, day) go through the index and then the table. A late import also added a
+  few rows for days that already exist; the key must absorb those by summing hits. solution.sql contains
+  the starting point; the tests fail until you finish it.
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Two problems: the surrogate id is unused, and the UNIQUE index stores (site, day) a second
-    time. A WITHOUT ROWID table stores rows in the primary-key B-tree itself, so the key and the data are one structure.'
+  content: 'ORIENT - Two problems: the surrogate id is unused, and the UNIQUE index stores (site, day)
+    a second time. A WITHOUT ROWID table stores rows in the primary-key B-tree itself, so the key and
+    the data are one structure.'
 - order: 2
   cost: 10
-  content: APPROACH - CREATE TABLE daily_stats_new (site TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER NOT NULL,
-    PRIMARY KEY (site, day)) WITHOUT ROWID;
+  content: APPROACH - CREATE TABLE daily_stats_new (site TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER
+    NOT NULL, PRIMARY KEY (site, day)) WITHOUT ROWID;
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Combine the old rows and the late import in one statement, summing duplicates: INSERT INTO
-    daily_stats_new SELECT site, day, SUM(hits) FROM (SELECT site, day, hits FROM daily_stats UNION ALL SELECT site,
-    day, hits FROM late_import) GROUP BY site, day;'
+  content: 'WHICH TOOL - Combine the old rows and the late import in one statement, summing duplicates:
+    INSERT INTO daily_stats_new SELECT site, day, SUM(hits) FROM (SELECT site, day, hits FROM daily_stats
+    UNION ALL SELECT site, day, hits FROM late_import) GROUP BY site, day;'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - Use UNION ALL, not UNION: UNION would drop a late row whose hits equals an existing one.
-    Then DROP TABLE daily_stats; ALTER TABLE daily_stats_new RENAME TO daily_stats; (the old unique index goes with
-    the old table).'
+  content: 'NARROW DOWN - Use UNION ALL, not UNION: UNION would drop a late row whose hits equals an existing
+    one. Then DROP TABLE daily_stats; ALTER TABLE daily_stats_new RENAME TO daily_stats; (the old unique
+    index goes with the old table).'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - Verify: EXPLAIN QUERY PLAN SELECT hits FROM daily_stats WHERE site=''site1'' AND day=''2026-01-01'';
-    should say SEARCH daily_stats USING PRIMARY KEY (site=? AND day=?), and PRAGMA index_list(daily_stats) shows
-    only the pk. Write the statements in solution.sql and use Run to check each one.'
-summary: Rebuild daily_stats as a WITHOUT ROWID table whose primary key is (site, day), keep every day's hits, and
-  drop the redundant index.
+  content: 'NEAR-SOLUTION - Verify: EXPLAIN QUERY PLAN SELECT hits FROM daily_stats WHERE site=''site1''
+    AND day=''2026-01-01''; should say SEARCH daily_stats USING PRIMARY KEY (site=? AND day=?), and PRAGMA
+    index_list(daily_stats) shows only the pk. Write the statements in solution.sql and use Run to check
+    each one.'
+summary: Rebuild daily_stats as a WITHOUT ROWID table whose primary key is (site, day), keep every day's
+  hits, and drop the redundant index.
 estimated_minutes: 25
 xp_reward: 170
 prerequisites:
@@ -75,7 +105,8 @@ what_you_will_learn:
 - Merge duplicate keys by aggregating with UNION ALL
 - Rebuild a table safely with CREATE, INSERT SELECT, DROP and RENAME
 limitations:
-- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports ''memory'').'
+- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports
+  ''memory'').'
 environment:
   nodes:
   - role: primary
@@ -92,144 +123,120 @@ tasks:
 - id: task_1
   title: 'A table keyed by (site, day) stores every row twice: once in the table, once in the unique index'
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - CREATE TABLE daily_stats_new (site TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER NOT NULL, PRIMARY KEY (site,
-  - INSERT INTO daily_stats_new SELECT site, day, SUM(hits) FROM (SELECT site, day, hits FROM daily_stats UNION
-    AL
-  - DROP TABLE daily_stats;
-  - ALTER TABLE daily_stats_new RENAME TO daily_stats;
+  commands_run: []
   reference_docs: sqlite-embedded-zero-hero
 coding_mode: true
 coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  instructions: |
-    Rebuild daily_stats as a WITHOUT ROWID table: PRIMARY KEY (site, day), columns site, day, hits (the surrogate id goes away). Keep all data; the old table may contain several rows for the same (site, day) after the late import below, which must be merged by summing hits.
+  instructions: 'Rebuild daily_stats as a WITHOUT ROWID table: PRIMARY KEY (site, day), columns site,
+    day, hits (the surrogate id goes away). Keep all data; the old table may contain several rows for
+    the same (site, day) after the late import below, which must be merged by summing hits.
 
-    The fixture already has the old table and its unique index. The late import is in the table late_import(site, day, hits). Merge it: after your script daily_stats holds one row per (site, day) with hits = old hits + late hits, `SELECT hits FROM daily_stats WHERE site = ? AND day = ?` uses the PRIMARY KEY (no separate index), and the table has no secondary index.
 
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+    The fixture already has the old table and its unique index. The late import is in the table late_import(site,
+    day, hits). Merge it: after your script daily_stats holds one row per (site, day) with hits = old
+    hits + late hits, `SELECT hits FROM daily_stats WHERE site = ? AND day = ?` uses the PRIMARY KEY (no
+    separate index), and the table has no secondary index.
+
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each
+    statement returns, then Check Solution to grade it.
+
+    '
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE daily_stats (id INTEGER PRIMARY KEY, site TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER NOT NULL);
-      CREATE UNIQUE INDEX idx_daily_site_day ON daily_stats (site, day);
-      INSERT INTO daily_stats (site, day, hits) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2000)
-        SELECT 'site' || (n % 40), '2026-' || substr('0' || (1 + (n / 40) % 12), -2) || '-' || substr('0' || (1 + (n / 480) % 28), -2), n % 977 FROM seq GROUP BY 2, 3;
-      CREATE TABLE late_import (site TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER NOT NULL);
-      INSERT INTO late_import SELECT site, day, hits FROM daily_stats WHERE id % 50 = 0;
-      INSERT INTO late_import VALUES ('site_new', '2026-10-01', 7);
+    content: "CREATE TABLE daily_stats (id INTEGER PRIMARY KEY, site TEXT NOT NULL, day TEXT NOT NULL,
+      hits INTEGER NOT NULL);\nCREATE UNIQUE INDEX idx_daily_site_day ON daily_stats (site, day);\nINSERT
+      INTO daily_stats (site, day, hits) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM
+      seq WHERE n < 2000)\n  SELECT 'site' || (n % 40), '2026-' || substr('0' || (1 + (n / 40) % 12),
+      -2) || '-' || substr('0' || (1 + (n / 480) % 28), -2), n % 977 FROM seq GROUP BY 2, 3;\nCREATE TABLE
+      late_import (site TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER NOT NULL);\nINSERT INTO late_import
+      SELECT site, day, hits FROM daily_stats WHERE id % 50 = 0;\nINSERT INTO late_import VALUES ('site_new',
+      '2026-10-01', 7);\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- CREATE TABLE daily_stats_new (...) WITHOUT ROWID;
+    content: '-- CREATE TABLE daily_stats_new (...) WITHOUT ROWID;
+
       -- copy the old rows, add late_import, swap the names
+
+      '
     readonly: false
   visible_tests:
   - name: the table is WITHOUT ROWID with the composite key
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      s = scalar("SELECT sql FROM sqlite_master WHERE name = 'daily_stats'").upper()
-      assert 'WITHOUT ROWID' in s and 'PRIMARY KEY (SITE, DAY)' in s.replace('  ', ' '), s
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ns = scalar(\"SELECT sql FROM sqlite_master
+      WHERE name = 'daily_stats'\").upper()\nassert 'WITHOUT ROWID' in s and 'PRIMARY KEY (SITE, DAY)'
+      in s.replace('  ', ' '), s\n"
   - name: the lookup uses the primary key
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT hits FROM daily_stats WHERE site = 'site1' AND day = '2026-01-01'")
-      assert 'PRIMARY KEY' in p, p
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\np = plan(\"SELECT hits FROM daily_stats
+      WHERE site = 'site1' AND day = '2026-01-01'\")\nassert 'PRIMARY KEY' in p, p\n"
   hidden_tests:
   - name: the late import was added to the existing days
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      late = rows('SELECT site, day, hits FROM late_import ORDER BY site, day')
-      assert len(late) > 10, len(late)
-      for s_, d_, h_ in late:
-          got = rows('SELECT hits FROM daily_stats WHERE site = ? AND day = ?', (s_, d_))
-          assert len(got) == 1, (s_, d_, got)
-          if s_ == 'site_new':
-              assert got == [(7,)]
-          else:
-              assert got[0][0] == 2 * h_, (s_, d_, got, h_)
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nlate = rows('SELECT site, day, hits FROM
+      late_import ORDER BY site, day')\nassert len(late) > 10, len(late)\nfor s_, d_, h_ in late:\n    got
+      = rows('SELECT hits FROM daily_stats WHERE site = ? AND day = ?', (s_, d_))\n    assert len(got)
+      == 1, (s_, d_, got)\n    if s_ == 'site_new':\n        assert got == [(7,)]\n    else:\n        assert
+      got[0][0] == 2 * h_, (s_, d_, got, h_)\n"
   - name: one row per (site, day)
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM daily_stats') == scalar('SELECT COUNT(*) FROM (SELECT DISTINCT site, day FROM daily_stats)')
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar('SELECT COUNT(*) FROM daily_stats')
+      == scalar('SELECT COUNT(*) FROM (SELECT DISTINCT site, day FROM daily_stats)')\n"
   - name: no secondary index remains
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert [r for r in rows('PRAGMA index_list(daily_stats)') if r[3] != 'pk'] == []
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert [r for r in rows('PRAGMA index_list(daily_stats)')
+      if r[3] != 'pk'] == []\n"
   - name: no surrogate id column
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert [r[1] for r in rows('PRAGMA table_info(daily_stats)')] == ['site', 'day', 'hits']
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert [r[1] for r in rows('PRAGMA table_info(daily_stats)')]
+      == ['site', 'day', 'hits']\n"
   - name: hits were summed, not overwritten
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT SUM(hits) FROM daily_stats') == 973528
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar('SELECT SUM(hits) FROM
+      daily_stats') == 973528\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
+solution_explanation: 'One correct solution (others pass too: the grader tests behaviour):
 
-  CREATE TABLE daily_stats_new (site TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER NOT NULL, PRIMARY KEY (site, day)) WITHOUT ROWID;
-  INSERT INTO daily_stats_new SELECT site, day, SUM(hits) FROM (SELECT site, day, hits FROM daily_stats UNION ALL SELECT site, day, hits FROM late_import) GROUP BY site, day;
+
+  CREATE TABLE daily_stats_new (site TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER NOT NULL, PRIMARY
+  KEY (site, day)) WITHOUT ROWID;
+
+  INSERT INTO daily_stats_new SELECT site, day, SUM(hits) FROM (SELECT site, day, hits FROM daily_stats
+  UNION ALL SELECT site, day, hits FROM late_import) GROUP BY site, day;
+
   DROP TABLE daily_stats;
+
   ALTER TABLE daily_stats_new RENAME TO daily_stats;
+
+
+  Reference solution (solution.sql):
+
+  CREATE TABLE daily_stats_new (site TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER NOT NULL, PRIMARY
+  KEY (site, day)) WITHOUT ROWID;
+
+  INSERT INTO daily_stats_new SELECT site, day, SUM(hits) FROM (SELECT site, day, hits FROM daily_stats
+  UNION ALL SELECT site, day, hits FROM late_import) GROUP BY site, day;
+
+  DROP TABLE daily_stats;
+
+  ALTER TABLE daily_stats_new RENAME TO daily_stats;'

@@ -11,49 +11,70 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: High
-description: |-
-  CONTEXT: Every request to orders hangs since a migration started: find the session at the root of the queue. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
-
-  SYMPTOM / STARTING STATE: Seven sessions are waiting on orders: the Flyway migration (pid 81, ALTER TABLE ADD COLUMN) and six application reads (pids 90 to 95). The migration cannot take its lock and, while it waits, every new read queues behind it.
-
-  OBJECTIVE: Follow pg_blocking_pids from the stuck readers to the migration to the idle transaction at the root, terminate only the root, and bound future migrations with lock_timeout.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+description: "CONTEXT: Every request to orders hangs since a migration started: find the session at the
+  root of the queue. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer
+  (you) fixes it in the SQL editor.\n\nENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer
+  running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM,
+  pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf
+  files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication
+  slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences
+  (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster
+  settings) are modelled rules. There is no real MVCC, WAL, planner or network.\n\nSYMPTOM / STARTING
+  STATE: Seven sessions are waiting on orders: the Flyway migration (pid 81, ALTER TABLE ADD COLUMN) and
+  six application reads (pids 90 to 95). The migration cannot take its lock and, while it waits, every
+  new read queues behind it.\n\nOBJECTIVE: Follow pg_blocking_pids from the stuck readers to the migration
+  to the idle transaction at the root, terminate only the root, and bound future migrations with lock_timeout.\nTask:
+  SELECT pid, state, wait_event_type, pg_blocking_pids(pid) AS blocked_by, query FROM pg_stat_activity;
+  \ and  SELECT * FROM pg_locks;\n\nAfter your script:\n  - the ROOT of the chain (the session that holds
+  a lock and is waiting for nothing) is terminated, and only that one;\n  - the migration ran: migration_log
+  is 'applied', its session (81) and the six readers (90 to 95) still exist, now idle;\n  - no lock is
+  waiting any more;\n  - future migrations cannot queue the whole application: the migrator role has lock_timeout
+  between 1 second and 30 seconds (ALTER ROLE ... SET).\n\nschema.sql is read-only and applied before
+  your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade
+  it.\n\nThis lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin
+  statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled
+  server. Use the SQL Console tab to explore interactively.\n\nVERIFY: Check Solution applies your script
+  to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes,
+  query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such
+  as deleting data or dropping a constraint fails the tests.\n\nLIMITATIONS: This is a PostgreSQL dialect
+  layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real.
+  Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan
+  derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks,
+  AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: walk a blocking chain with pg_blocking_pids to its root'
-initial_state: 'Seven sessions are waiting on orders: the Flyway migration (pid 81, ALTER TABLE ADD COLUMN) and
-  six application reads (pids 90 to 95). The migration cannot take its lock and, while it waits, every new read
-  queues behind it. solution.sql contains the starting point; the tests fail until you finish it.'
+initial_state: 'Seven sessions are waiting on orders: the Flyway migration (pid 81, ALTER TABLE ADD COLUMN)
+  and six application reads (pids 90 to 95). The migration cannot take its lock and, while it waits, every
+  new read queues behind it. solution.sql contains the starting point; the tests fail until you finish
+  it.'
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - SELECT pid, state, pg_blocking_pids(pid) FROM pg_stat_activity; the six readers (90-95) are
-    blocked by 81, and 81 is blocked by 77. Who is blocked by nobody?
+  content: ORIENT - SELECT pid, state, pg_blocking_pids(pid) FROM pg_stat_activity; the six readers (90-95)
+    are blocked by 81, and 81 is blocked by 77. Who is blocked by nobody?
 - order: 2
   cost: 10
-  content: APPROACH - pid 77 is 'idle in transaction' for 3 hours holding an AccessShareLock on orders. The ALTER
-    needs AccessExclusiveLock so it waits for 77, and PostgreSQL queues later readers behind the waiting ALTER.
+  content: APPROACH - pid 77 is 'idle in transaction' for 3 hours holding an AccessShareLock on orders.
+    The ALTER needs AccessExclusiveLock so it waits for 77, and PostgreSQL queues later readers behind
+    the waiting ALTER.
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Terminating 81 (the migration) frees the readers but throws the migration away and leaves
-    77 in place: the next attempt queues again. Terminating readers does nothing. The root is 77: SELECT pg_terminate_backend(77);'
+  content: 'WHICH TOOL - Terminating 81 (the migration) frees the readers but throws the migration away
+    and leaves 77 in place: the next attempt queues again. Terminating readers does nothing. The root
+    is 77: SELECT pg_terminate_backend(77);'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - pg_cancel_backend(77) would do nothing: an idle-in-transaction session has no running
-    query to cancel.'
+  content: 'NARROW DOWN - pg_cancel_backend(77) would do nothing: an idle-in-transaction session has no
+    running query to cancel.'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - Then bound the next migration: ALTER ROLE migrator SET lock_timeout = ''5s''; (the migration
-    fails fast instead of queueing everyone). Verify with SELECT * FROM pg_locks; Write the statements in solution.sql
-    and use Run to check each one.'
-summary: Follow pg_blocking_pids from the stuck readers to the migration to the idle transaction at the root, terminate
-  only the root, and bound future migrations with lock_timeout.
+  content: 'NEAR-SOLUTION - Then bound the next migration: ALTER ROLE migrator SET lock_timeout = ''5s'';
+    (the migration fails fast instead of queueing everyone). Verify with SELECT * FROM pg_locks; Write
+    the statements in solution.sql and use Run to check each one.'
+summary: Follow pg_blocking_pids from the stuck readers to the migration to the idle transaction at the
+  root, terminate only the root, and bound future migrations with lock_timeout.
 estimated_minutes: 30
 xp_reward: 250
 prerequisites:
@@ -75,10 +96,10 @@ what_you_will_learn:
 limitations:
 - 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
   are modelled, not real.'
-- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
-  from SQLite's planner without costs.
-- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
-  syntax error.
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan
+  derived from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected
+  with PostgreSQL's syntax error.
 environment:
   nodes:
   - role: primary
@@ -93,21 +114,20 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Every request to orders hangs since a migration started: find the session at the root of the queue'
+  title: 'Every request to orders hangs since a migration started: find the session at the root of the
+    queue'
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - SELECT pg_terminate_backend(77);
-  - ALTER ROLE migrator SET lock_timeout = '5s';
+  commands_run: []
   reference_docs: postgresql-dba-zero-hero
 coding_mode: true
 coding_spec:
@@ -115,133 +135,100 @@ coding_spec:
   entrypoint: solution.sql
   kind: fix
   dialect: postgresql
-  instructions: |
-    SELECT pid, state, wait_event_type, pg_blocking_pids(pid) AS blocked_by, query FROM pg_stat_activity;  and  SELECT * FROM pg_locks;
-
-    After your script:
-      - the ROOT of the chain (the session that holds a lock and is waiting for nothing) is terminated, and only that one;
-      - the migration ran: migration_log is 'applied', its session (81) and the six readers (90 to 95) still exist, now idle;
-      - no lock is waiting any more;
-      - future migrations cannot queue the whole application: the migrator role has lock_timeout between 1 second and 30 seconds (ALTER ROLE ... SET).
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
-
-    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+  instructions: "SELECT pid, state, wait_event_type, pg_blocking_pids(pid) AS blocked_by, query FROM pg_stat_activity;
+    \ and  SELECT * FROM pg_locks;\n\nAfter your script:\n  - the ROOT of the chain (the session that
+    holds a lock and is waiting for nothing) is terminated, and only that one;\n  - the migration ran:
+    migration_log is 'applied', its session (81) and the six readers (90 to 95) still exist, now idle;\n
+    \ - no lock is waiting any more;\n  - future migrations cannot queue the whole application: the migrator
+    role has lock_timeout between 1 second and 30 seconds (ALTER ROLE ... SET).\n\nschema.sql is read-only
+    and applied before your script. Edit solution.sql, use Run to see what each statement returns, then
+    Check Solution to grade it.\n\nThis lab runs on the PostgreSQL dialect layer (a stand-in on SQLite,
+    see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape
+    work against a modelled server. Use the SQL Console tab to explore interactively.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT);
-      INSERT INTO orders VALUES (1, 'open'), (2, 'paid');
-      CREATE TABLE migration_log (id INTEGER PRIMARY KEY, step TEXT, state TEXT);
-      INSERT INTO migration_log VALUES (1, 'ALTER TABLE orders ADD COLUMN currency text', 'blocked');
-      INSERT INTO pg_catalog.pg_roles (rolname, rolcanlogin) VALUES ('app', 1), ('migrator', 1);
-      INSERT INTO pg_catalog.pg_stat_activity (datname, pid, usename, application_name, client_addr, backend_start, xact_start, query_start, state, wait_event_type, wait_event, backend_xmin, query) VALUES
-        ('lab', 77, 'app',      'orders-api', '10.0.1.17', now() - interval '4 hours',  now() - interval '3 hours',   now() - interval '3 hours',   'idle in transaction', NULL,   NULL,       100, 'SELECT * FROM orders WHERE id = 1'),
-        ('lab', 81, 'migrator', 'flyway',     '10.0.2.9',  now() - interval '20 minutes', now() - interval '14 minutes', now() - interval '14 minutes', 'active',              'Lock', 'relation', NULL, 'ALTER TABLE orders ADD COLUMN currency text');
-      INSERT INTO pg_catalog.pg_stat_activity (datname, pid, usename, application_name, client_addr, state, wait_event_type, wait_event, query, query_start) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 6)
-        SELECT 'lab', 89 + n, 'app', 'orders-api', '10.0.1.' || (20 + n), 'active', 'Lock', 'relation', 'SELECT * FROM orders WHERE id = ' || n, now() - interval '13 minutes' FROM seq;
-      INSERT INTO pg_catalog.pg_locks (locktype, relation, pid, mode, granted) VALUES ('relation', 'orders', 77, 'AccessShareLock', 1), ('relation', 'orders', 81, 'AccessExclusiveLock', 0);
-      INSERT INTO pg_catalog.pg_locks (locktype, relation, pid, mode, granted) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 6) SELECT 'relation', 'orders', 89 + n, 'AccessShareLock', 0 FROM seq;
-      CREATE TEMP TRIGGER root_blocker_gone AFTER DELETE ON pg_catalog.pg_stat_activity WHEN OLD.pid = 77
-      BEGIN
-        DELETE FROM pg_catalog.pg_locks;
-        UPDATE pg_catalog.pg_stat_activity SET state = 'idle', wait_event_type = NULL, wait_event = NULL WHERE pid >= 81;
-        UPDATE main.migration_log SET state = 'applied';
-      END;
-      CREATE TEMP TRIGGER ddl_gone AFTER DELETE ON pg_catalog.pg_stat_activity WHEN OLD.pid = 81
-      BEGIN
-        DELETE FROM pg_catalog.pg_locks WHERE pid = 81 OR (pid >= 90 AND pid <= 95);
-        UPDATE pg_catalog.pg_stat_activity SET state = 'idle', wait_event_type = NULL, wait_event = NULL WHERE pid >= 90 AND pid <= 95;
-        UPDATE main.migration_log SET state = 'cancelled';
-      END;
+    content: "CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT);\nINSERT INTO orders VALUES (1,
+      'open'), (2, 'paid');\nCREATE TABLE migration_log (id INTEGER PRIMARY KEY, step TEXT, state TEXT);\nINSERT
+      INTO migration_log VALUES (1, 'ALTER TABLE orders ADD COLUMN currency text', 'blocked');\nINSERT
+      INTO pg_catalog.pg_roles (rolname, rolcanlogin) VALUES ('app', 1), ('migrator', 1);\nINSERT INTO
+      pg_catalog.pg_stat_activity (datname, pid, usename, application_name, client_addr, backend_start,
+      xact_start, query_start, state, wait_event_type, wait_event, backend_xmin, query) VALUES\n  ('lab',
+      77, 'app',      'orders-api', '10.0.1.17', now() - interval '4 hours',  now() - interval '3 hours',
+      \  now() - interval '3 hours',   'idle in transaction', NULL,   NULL,       100, 'SELECT * FROM
+      orders WHERE id = 1'),\n  ('lab', 81, 'migrator', 'flyway',     '10.0.2.9',  now() - interval '20
+      minutes', now() - interval '14 minutes', now() - interval '14 minutes', 'active',              'Lock',
+      'relation', NULL, 'ALTER TABLE orders ADD COLUMN currency text');\nINSERT INTO pg_catalog.pg_stat_activity
+      (datname, pid, usename, application_name, client_addr, state, wait_event_type, wait_event, query,
+      query_start) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 6)\n  SELECT
+      'lab', 89 + n, 'app', 'orders-api', '10.0.1.' || (20 + n), 'active', 'Lock', 'relation', 'SELECT
+      * FROM orders WHERE id = ' || n, now() - interval '13 minutes' FROM seq;\nINSERT INTO pg_catalog.pg_locks
+      (locktype, relation, pid, mode, granted) VALUES ('relation', 'orders', 77, 'AccessShareLock', 1),
+      ('relation', 'orders', 81, 'AccessExclusiveLock', 0);\nINSERT INTO pg_catalog.pg_locks (locktype,
+      relation, pid, mode, granted) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE
+      n < 6) SELECT 'relation', 'orders', 89 + n, 'AccessShareLock', 0 FROM seq;\nCREATE TEMP TRIGGER
+      root_blocker_gone AFTER DELETE ON pg_catalog.pg_stat_activity WHEN OLD.pid = 77\nBEGIN\n  DELETE
+      FROM pg_catalog.pg_locks;\n  UPDATE pg_catalog.pg_stat_activity SET state = 'idle', wait_event_type
+      = NULL, wait_event = NULL WHERE pid >= 81;\n  UPDATE main.migration_log SET state = 'applied';\nEND;\nCREATE
+      TEMP TRIGGER ddl_gone AFTER DELETE ON pg_catalog.pg_stat_activity WHEN OLD.pid = 81\nBEGIN\n  DELETE
+      FROM pg_catalog.pg_locks WHERE pid = 81 OR (pid >= 90 AND pid <= 95);\n  UPDATE pg_catalog.pg_stat_activity
+      SET state = 'idle', wait_event_type = NULL, wait_event = NULL WHERE pid >= 90 AND pid <= 95;\n  UPDATE
+      main.migration_log SET state = 'cancelled';\nEND;\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- SELECT pid, state, wait_event_type, pg_blocking_pids(pid) AS blocked_by, query FROM pg_stat_activity ORDER BY pid;
+    content: '-- SELECT pid, state, wait_event_type, pg_blocking_pids(pid) AS blocked_by, query FROM pg_stat_activity
+      ORDER BY pid;
+
+      '
     readonly: false
   visible_tests:
   - name: no lock is waiting any more
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM pg_locks WHERE NOT granted')[0][0] == 0
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT COUNT(*) FROM pg_locks
+      WHERE NOT granted')[0][0] == 0\n"
   - name: the migration was applied
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT state FROM migration_log')[0][0] == 'applied'
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT state FROM migration_log')[0][0]
+      == 'applied'\n"
   hidden_tests:
   - name: the root blocker is gone
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM pg_stat_activity WHERE pid = 77')[0][0] == 0
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT COUNT(*) FROM pg_stat_activity
+      WHERE pid = 77')[0][0] == 0\n"
   - name: the migration and the readers survived
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM pg_stat_activity WHERE pid = 81 OR (pid >= 90 AND pid <= 95)')[0][0] == 7
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT COUNT(*) FROM pg_stat_activity
+      WHERE pid = 81 OR (pid >= 90 AND pid <= 95)')[0][0] == 7\n"
   - name: nobody is blocked by anybody
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql('SELECT pg_blocking_pids(90)')[0][0] == '{}' and sql('SELECT pg_blocking_pids(81)')[0][0] == '{}'
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert sql('SELECT pg_blocking_pids(90)')[0][0]
+      == '{}' and sql('SELECT pg_blocking_pids(81)')[0][0] == '{}'\n"
   - name: migrator has a lock timeout
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = rows("SELECT value FROM __lab.role_settings WHERE role = 'migrator' AND name = 'lock_timeout'")
-      assert r and 1000 <= int(r[0][0]) <= 30000, r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = rows(\"SELECT value FROM __lab.role_settings
+      WHERE role = 'migrator' AND name = 'lock_timeout'\")\nassert r and 1000 <= int(r[0][0]) <= 30000,
+      r\n"
   - name: app role settings untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT COUNT(*) FROM __lab.role_settings WHERE role = 'app'")[0][0] == 0
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows(\"SELECT COUNT(*) FROM __lab.role_settings
+      WHERE role = 'app'\")[0][0] == 0\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
+solution_explanation: 'One correct solution (others pass too: the grader tests behaviour):
+
 
   SELECT pg_terminate_backend(77);
-  ALTER ROLE migrator SET lock_timeout = '5s';
+
+  ALTER ROLE migrator SET lock_timeout = ''5s'';
+
+
+  Reference solution (solution.sql):
+
+  SELECT pg_terminate_backend(77);
+
+  ALTER ROLE migrator SET lock_timeout = ''5s'';'

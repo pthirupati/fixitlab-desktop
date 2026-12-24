@@ -16,8 +16,11 @@ no real hardware behind it.
 from __future__ import annotations
 
 import copy
+import functools
 import json
+import threading
 import time
+from collections import defaultdict
 
 from django.core.cache import cache
 
@@ -905,6 +908,21 @@ def _sync_power(session_id: str, server_id: str, power_state: str) -> None:
         pass
 
 
+# Every call is a load-modify-save of the whole session. Without this, the 5 s live scrape running next to
+# a learner's action could save the older copy over it and silently undo the action (one process: desktop).
+_session_locks: dict = defaultdict(threading.RLock)
+
+
+def _one_at_a_time(fn):
+    @functools.wraps(fn)
+    def locked(session_id, *args, **kwargs):
+        with _session_locks[str(session_id)]:
+            return fn(session_id, *args, **kwargs)
+
+    return locked
+
+
+@_one_at_a_time
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     from apps.vmware_sim.datacenter_digital_twin import enrich_server, campus_rooms, campus_assets
     entry = _ensure(session_id, scenario_slug)
@@ -1040,7 +1058,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
         state["hardware_catalog"] = full_catalog()
     state["hardware_catalog"]["cable_catalog"] = CABLE_CATALOG
     from apps.vmware_sim import datacenter_ai_hall as ai_hall
-    state.setdefault("ai_hall_model", ai_hall.new_hall())
+    ai_hall.ensure(state)
     _save(session_id, entry)
     _sync_identity(session_id, state)
     state_copy = copy.deepcopy(state)
@@ -1095,6 +1113,7 @@ _REPLACE_ACTIONS = {
 }
 
 
+@_one_at_a_time
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(session_id)
@@ -1106,8 +1125,11 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     # The AI GPU hall is a self-contained area: it shares the session but none of the graded floor state.
     if action.startswith("aihall_"):
         from apps.vmware_sim import datacenter_ai_hall as ai_hall
-        result = ai_hall.apply(state.setdefault("ai_hall_model", ai_hall.new_hall()), action, payload)
+        hall = ai_hall.ensure(state)
+        result = ai_hall.apply(hall, action, payload)
         if result.get("ok"):
+            # Only the hall changed, so only the hall goes back (the whole floor is several times larger).
+            result["ai_hall"] = ai_hall.view(hall)
             _save(session_id, entry)
         return result
 

@@ -7,34 +7,7 @@
 // recording at natural pauses and transcribes each piece while the candidate is still
 // finishing; at end-of-turn only the unsent tail (usually nothing) is left to decode.
 //
-// Pure helpers, no DOM/React: the hook feeds them mic levels and recorder blobs.
-
-/**
- * Decides when to cut a segment: after real speech, once the mic has been quiet for
- * `pauseMs`, and the segment is at least `minSegMs` long (very short pieces transcribe badly).
- * Cuts never happen mid-speech, so no word is split.
- */
-export function createSegmentCutter({ pauseMs = 450, minSegMs = 2500 } = {}) {
-  let segStart = 0
-  let speechSince = false
-  let quietSince = null
-  return {
-    reset(now) { segStart = now; speechSince = false; quietSince = null },
-    /** @param {number} now ms @param {'speech'|'quiet'|'mid'} state @returns {boolean} true = cut here */
-    observe(now, state) {
-      if (state === 'speech') { speechSince = true; quietSince = null; return false }
-      if (state !== 'quiet') { quietSince = null; return false }
-      if (quietSince == null) quietSince = now
-      if (speechSince && now - quietSince >= pauseMs && now - segStart >= minSegMs) {
-        segStart = now; speechSince = false; quietSince = null
-        return true
-      }
-      return false
-    },
-    /** True when audio since the last cut contains speech (so the tail is worth sending). */
-    hasPendingSpeech: () => speechSince,
-  }
-}
+// Pure helpers, no DOM/React. Where to cut is decided by ./vad.
 
 /**
  * Transcribes segments strictly in order, one request at a time (keeps the transcript in
@@ -47,7 +20,7 @@ export function createSegmentQueue({ transcribe, contextChars = 160 }) {
   const results = []
   let acc = ''
   return {
-    push(blob, mime) {
+    push(blob, mime, onDone) {
       const idx = results.length
       results.push({ status: 'pending' })
       chain = chain.then(async () => {
@@ -56,8 +29,10 @@ export function createSegmentQueue({ transcribe, contextChars = 160 }) {
           const text = (r?.transcript || r?.filtered_text || '').trim()
           results[idx] = { status: 'ok', text, result: r }
           if (text) acc = `${acc} ${text}`.trim()
+          onDone?.(text)
         } catch (err) {
           results[idx] = { status: 'error', err }
+          onDone?.('')
         }
       })
       return idx

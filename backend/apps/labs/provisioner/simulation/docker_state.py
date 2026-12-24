@@ -222,6 +222,9 @@ class DockerState:
     def run(self, image: str, name: str = "", detach: bool = False,
             ports: str = "", command: str = "") -> str:
         if not self.find_image(image):
+            from .catalogs import docker_image_exists, docker_pull_error
+            if not docker_image_exists(image):
+                return docker_pull_error(image)
             # pull-on-run
             repo, tag = (image.rsplit(":", 1) + ["latest"])[:2] if ":" not in image else image.rsplit(":", 1)
             self.images.append(self._image(repo, tag, random.randint(20, 400), 5))
@@ -313,6 +316,11 @@ class DockerState:
             repo, tag = image, "latest"
         if self.find_image(f"{repo}:{tag}"):
             return f"Status: Image is up to date for {repo}:{tag}"
+        from .catalogs import docker_image_exists
+        if not docker_image_exists(image):
+            from .lw_core import CmdOut
+            return CmdOut(f"Error response from daemon: pull access denied for {repo}, repository does not exist or may require "
+                          "'docker login': denied: requested access to the resource is denied", 1)
         self.images.append(self._image(repo, tag, random.randint(20, 400), 2))
         return (f"{tag}: Pulling from library/{repo}\n"
                 f"Digest: sha256:{_short_id()}{_short_id()}\n"

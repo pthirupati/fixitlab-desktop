@@ -12,64 +12,64 @@ is_free: false
 infrastructure_type: docker
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Policy SEC-114 moves sshd to 2222/tcp and closes port 22. /root/SSH-PORT-CHANGE.txt has the
-  policy. Do it so a reboot keeps it: sshd must start on the new port with SELinux enforcing, and the firewall must
-  allow 2222/tcp (not 22) both at runtime and permanently.
+description: 'CONTEXT: Policy SEC-114 moves sshd to 2222/tcp and closes port 22. /root/SSH-PORT-CHANGE.txt
+  has the policy. Do it so a reboot keeps it: sshd must start on the new port with SELinux enforcing,
+  and the firewall must allow 2222/tcp (not 22) both at runtime and permanently.
 
 
-  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
-  a real server; there is no other machine to log in to.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that
+  behaves like a real server; there is no other machine to log in to.
 
 
-  SYMPTOM: sshd listens on 22. After editing the port, `systemctl restart sshd` fails with `Permission denied` on
-  the bind even though the config is valid.
+  SYMPTOM: sshd listens on 22. After editing the port, `systemctl restart sshd` fails with `Permission
+  denied` on the bind even though the config is valid.
 
 
-  OBJECTIVE: Change the sshd port and make every layer agree: configuration, SELinux port label, permanent firewall
-  rules and a restart that sticks.
+  OBJECTIVE: Change the sshd port and make every layer agree: configuration, SELinux port label, permanent
+  firewall rules and a restart that sticks.
 
 
-  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
-  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
-  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
-  string.
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit
+  files, permissions, disk accounting, firewall zones, labels ...), and the collateral-damage constraint
+  must still hold. The checklist updates as you work and each task can be checked on its own. Nothing
+  is graded by looking for a marker or a magic string.
 
 
-  LIMITATIONS: sshd configuration is parsed (Include, first value wins, a common keyword subset); the daemon''s
-  bind is checked against SELinux port labels only. No connection is made to port 2222: reachability is the firewall
-  zone state plus the running sshd''s applied port. firewalld zones, services, ports and rich rules are modelled;
-  nftables output and ipsets are not.'
+  LIMITATIONS: sshd configuration is parsed (Include, first value wins, a common keyword subset); the
+  daemon''s bind is checked against SELinux port labels only. No connection is made to port 2222: reachability
+  is the firewall zone state plus the running sshd''s applied port. firewalld zones, services, ports and
+  rich rules are modelled; nftables output and ipsets are not.'
 objectives:
 - Set the new port in sshd_config and validate with sshd -t
 - Label 2222/tcp as ssh_port_t so sshd_t may bind it
 - Restart sshd and confirm it runs on 2222
 - Open 2222/tcp and remove the ssh service in the permanent and runtime firewall
-initial_state: sshd listens on 22. After editing the port, `systemctl restart sshd` fails with `Permission denied`
-  on the bind even though the config is valid.
+initial_state: sshd listens on 22. After editing the port, `systemctl restart sshd` fails with `Permission
+  denied` on the bind even though the config is valid.
 hints:
 - order: 1
   cost: 0
-  content: '`sshd -T | grep -i ^port` shows the port sshd would use. Edit /etc/ssh/sshd_config (the stock `#Port
-    22` line is a comment) and always run `sshd -t` before restarting.'
+  content: '`sshd -T | grep -i ^port` shows the port sshd would use. Edit /etc/ssh/sshd_config (the stock
+    `#Port 22` line is a comment) and always run `sshd -t` before restarting.'
 - order: 2
   cost: 10
-  content: 'If the restart fails, read `journalctl -u sshd` (Bind to port 2222 ... Permission denied) and `ausearch
-    -m avc`: sshd_t is denied name_bind on an unreserved_port_t port.'
+  content: 'If the restart fails, read `journalctl -u sshd` (Bind to port 2222 ... Permission denied)
+    and `ausearch -m avc`: sshd_t is denied name_bind on an unreserved_port_t port.'
 - order: 3
   cost: 25
-  content: '`semanage port -l | grep ssh` shows ssh_port_t ports. Add yours with `semanage port -a -t ssh_port_t
-    -p tcp 2222`; no restorecon or setenforce 0 is needed.'
+  content: '`semanage port -l | grep ssh` shows ssh_port_t ports. Add yours with `semanage port -a -t
+    ssh_port_t -p tcp 2222`; no restorecon or setenforce 0 is needed.'
 - order: 4
   cost: 40
   content: 'firewalld: `firewall-cmd --permanent --add-port=2222/tcp`, `firewall-cmd --permanent --remove-service=ssh`,
     then `firewall-cmd --reload` so runtime equals permanent.'
 - order: 5
   cost: 60
-  content: sed -i 's/^#Port 22/Port 2222/' /etc/ssh/sshd_config; sshd -t; semanage port -a -t ssh_port_t -p tcp
-    2222; firewall-cmd --permanent --add-port=2222/tcp; firewall-cmd --permanent --remove-service=ssh; firewall-cmd
-    --reload; systemctl restart sshd.
-summary: 'Change the sshd port and make every layer agree: configuration, SELinux port label, permanent firewall
-  rules and a restart that sticks.'
+  content: sed -i 's/^#Port 22/Port 2222/' /etc/ssh/sshd_config; sshd -t; semanage port -a -t ssh_port_t
+    -p tcp 2222; firewall-cmd --permanent --add-port=2222/tcp; firewall-cmd --permanent --remove-service=ssh;
+    firewall-cmd --reload; systemctl restart sshd.
+summary: 'Change the sshd port and make every layer agree: configuration, SELinux port label, permanent
+  firewall rules and a restart that sticks.'
 estimated_minutes: 30
 xp_reward: 300
 prerequisites:
@@ -108,21 +108,26 @@ environment:
 tasks:
 - id: task_1
   title: 'Move sshd to 2222/tcp: SELinux, firewalld and the Restart That Fails'
-  description: 'Change the sshd port and make every layer agree: configuration, SELinux port label, permanent firewall
-    rules and a restart that sticks.'
-  background: sshd listens on 22. After editing the port, `systemctl restart sshd` fails with `Permission denied`
-    on the bind even though the config is valid.
+  description: 'Change the sshd port and make every layer agree: configuration, SELinux port label, permanent
+    firewall rules and a restart that sticks.'
+  background: sshd listens on 22. After editing the port, `systemctl restart sshd` fails with `Permission
+    denied` on the bind even though the config is valid.
   validation:
     type: custom_script
     script: check.sh
     error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: Port 2222 in sshd_config, semanage port -a -t ssh_port_t -p tcp 2222, firewall-cmd --permanent --add-port=2222/tcp
-    and --remove-service=ssh then --reload, systemctl restart sshd.
+  summary: Port 2222 in sshd_config, semanage port -a -t ssh_port_t -p tcp 2222, firewall-cmd --permanent
+    --add-port=2222/tcp and --remove-service=ssh then --reload, systemctl restart sshd.
   files_changed: []
   commands_run:
-  - Port 2222 in sshd_config, semanage port -a -t ssh_port_t -p tcp 2222, firewall-cmd --permanent --add-port=2222/tcp
-    and --remove-service=ssh then --reload, systemctl restart sshd.
+  - sed -i 's/^#Port 22/Port 2222/' /etc/ssh/sshd_config
+  - sshd -t
+  - semanage port -a -t ssh_port_t -p tcp 2222
+  - firewall-cmd --permanent --add-port=2222/tcp
+  - firewall-cmd --permanent --remove-service=ssh
+  - firewall-cmd --reload
+  - systemctl restart sshd
   reference_docs: rhel-linux-zero-hero
 guided_mode:
   authored: true
@@ -133,36 +138,56 @@ guided_mode:
     command: '# task:t1'
     next_on: task_check
     title: sshd_config sets Port 2222 and sshd -t passes
-    instruction: sshd_config sets Port 2222 and sshd -t passes. Work in the terminal, then press Check this task;
-      the check reads the live state of the host.
+    instruction: sshd_config sets Port 2222 and sshd -t passes. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
     expected_output: sshd_config sets Port 2222 and sshd -t passes
   - step: 2
     task: t2
     command: '# task:t2'
     next_on: task_check
     title: Port 2222/tcp is labelled ssh_port_t
-    instruction: Port 2222/tcp is labelled ssh_port_t. Work in the terminal, then press Check this task; the check
-      reads the live state of the host.
+    instruction: Port 2222/tcp is labelled ssh_port_t. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
     expected_output: Port 2222/tcp is labelled ssh_port_t
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
     title: sshd is running and listening on 2222
-    instruction: sshd is running and listening on 2222. Work in the terminal, then press Check this task; the check
-      reads the live state of the host.
+    instruction: sshd is running and listening on 2222. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
     expected_output: sshd is running and listening on 2222
   - step: 4
     task: t4
     command: '# task:t4'
     next_on: task_check
     title: firewalld allows 2222/tcp and not ssh, at runtime and permanently
-    instruction: firewalld allows 2222/tcp and not ssh, at runtime and permanently. Work in the terminal, then press
-      Check this task; the check reads the live state of the host.
+    instruction: firewalld allows 2222/tcp and not ssh, at runtime and permanently. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
     expected_output: firewalld allows 2222/tcp and not ssh, at runtime and permanently
 limitations:
-- sshd configuration is parsed (Include, first value wins, a common keyword subset); the daemon's bind is checked
-  against SELinux port labels only.
-- 'No connection is made to port 2222: reachability is the firewall zone state plus the running sshd''s applied
-  port.'
+- sshd configuration is parsed (Include, first value wins, a common keyword subset); the daemon's bind
+  is checked against SELinux port labels only.
+- 'No connection is made to port 2222: reachability is the firewall zone state plus the running sshd''s
+  applied port.'
 - firewalld zones, services, ports and rich rules are modelled; nftables output and ipsets are not.
+solution_explanation: 'Reference solution: Port 2222 in sshd_config, semanage port -a -t ssh_port_t -p
+  tcp 2222, firewall-cmd --permanent --add-port=2222/tcp and --remove-service=ssh then --reload, systemctl
+  restart sshd.
+
+
+  Commands:
+
+  1. sed -i ''s/^#Port 22/Port 2222/'' /etc/ssh/sshd_config
+
+  2. sshd -t
+
+  3. semanage port -a -t ssh_port_t -p tcp 2222
+
+  4. firewall-cmd --permanent --add-port=2222/tcp
+
+  5. firewall-cmd --permanent --remove-service=ssh
+
+  6. firewall-cmd --reload
+
+  7. systemctl restart sshd'

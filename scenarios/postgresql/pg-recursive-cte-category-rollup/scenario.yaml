@@ -2,39 +2,15 @@ title: Merge Counts and Roll Them Up a Category Tree
 slug: pg-recursive-cte-category-rollup
 technology: postgresql
 category: Fix
-description: 'CONTEXT: A team operating PostgreSQL has raised a ticket for `Merge Counts and Roll Them
-  Up a Category Tree`. A customer-facing workflow is degraded and the on-call engineer (you) must diagnose
-  and resolve it. Business impact: reduced service reliability and blocked users until the underlying
-  state is repaired.
-
-  ENVIRONMENT: You are working in FixitLab''s offline PostgreSQL cluster. The architecture is a single
-  lab-primary node exposing psql, pg_hba.conf, roles, and WAL; treat it as the production host for this
-  incident. All tools run locally — no paid APIs or external cloud calls are required.
-
-  SYMPTOM / STARTING STATE: A category tree must merge fresh counts from an `incoming` table then report,
-  per category, its own count plus all descendants''. The starter uses a plain INSERT that collides on
-  existing ids and a flat sum that ignores descendants. Fix the UPSERT and add a recursive subtree rollup.
-
-  OBJECTIVE: Express an idempotent UPSERT (INSERT ... ON CONFLICT DO UPDATE) for existing rows; Insert
-  genuinely new categories without clobbering existing parent links; Walk a self-referencing tree with
-  a recursive CTE. Acceptance criteria: the change is minimal and reversible, and success means all hidden
-  tests pass.
-
-  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
-  already on the host. Make the smallest configuration change that moves the system toward the objective
-  (edit the relevant psql, pg_hba.conf, roles, and WAL), changing one thing at a time. Check your work
-  continuously against the objective — success means all hidden tests pass.
-
-  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
-  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
-  once.
-
-  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
-  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
-  Never stack unverified changes.
-
-  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
-  marker files — the checker validates real system state.'
+description: "CONTEXT: Ticket: Merge Counts and Roll Them Up a Category Tree.\n\nTASK: Fix solution(conn).
+  It must do two steps against the given connection:\n  1. Merge the `incoming(id, direct_count)` rows
+  into `categories(id, parent_id, direct_count)`.\n     For an id that already exists, UPDATE its direct_count
+  (keep its parent_id). For a new id,\n     INSERT it as a root (parent_id NULL). Do not create duplicate
+  rows and do not error on conflict.\n  2. Return (id, total_count) for EVERY category, where total_count
+  is that category's own\n     direct_count PLUS the direct_count of all its descendants (children, grandchildren,
+  ...).\n     Order by id ascending.\nThe conn argument is a fresh sqlite3 connection. `categories` has
+  a PRIMARY KEY on id.\nCalling solution twice on the same connection must give the same answer (it is
+  idempotent)."
 difficulty: hard
 scenario_type: fix
 lab_mode: simulation
@@ -53,147 +29,127 @@ objectives:
 initial_state: A category tree must merge fresh counts from an `incoming` table then report, per category,
   its own count plus all descendants'. The starter uses a plain INSERT that collides on existing ids and
   a flat sum that ignores descendants. Fix the UPSERT and add a recursive subtree rollup.
-solution_explanation: 'Two independent fixes. (1) Merge: a plain INSERT violates the primary key for categories
-  that already
-
-  exist. INSERT ... ON CONFLICT(id) DO UPDATE SET direct_count = excluded.direct_count makes the write
-
-  idempotent — existing rows are updated in place (keeping their parent_id), and only truly new ids are
-
-  inserted. Splitting the statement into "ids that already exist" (upsert, preserving parent_id) and "ids
-
-  that do not" (insert as a new root) avoids ever overwriting a known parent link with NULL.
-
-  (2) Rollup: a flat SUM(direct_count) GROUP BY id only sees one row. To total a whole subtree you need
-  a
-
-  recursive CTE that, starting from each category as its own root, repeatedly joins children via
-
-  parent_id = node_id, then SUMs direct_count over every node reached from each root.
-
-  '
+solution_explanation: "Two independent fixes. (1) Merge: a plain INSERT violates the primary key for categories
+  that already\nexist. INSERT ... ON CONFLICT(id) DO UPDATE SET direct_count = excluded.direct_count makes
+  the write\nidempotent — existing rows are updated in place (keeping their parent_id), and only truly
+  new ids are\ninserted. Splitting the statement into \"ids that already exist\" (upsert, preserving parent_id)
+  and \"ids\nthat do not\" (insert as a new root) avoids ever overwriting a known parent link with NULL.\n(2)
+  Rollup: a flat SUM(direct_count) GROUP BY id only sees one row. To total a whole subtree you need a\nrecursive
+  CTE that, starting from each category as its own root, repeatedly joins children via\nparent_id = node_id,
+  then SUMs direct_count over every node reached from each root.\n\nReference solution (solution.py):\n\ndef
+  solution(conn):\n    conn.execute(\"INSERT INTO categories (id, parent_id, direct_count) SELECT id,
+  NULL, direct_count FROM incoming WHERE true \"\n                 \"ON CONFLICT(id) DO UPDATE SET direct_count
+  = excluded.direct_count\")\n    return conn.execute(\"WITH RECURSIVE t(root, id) AS (SELECT id, id FROM
+  categories UNION ALL SELECT t.root, c.id FROM t \"\n                        \"JOIN categories c ON c.parent_id
+  = t.id) SELECT t.root, SUM(c.direct_count) FROM t \"\n                        \"JOIN categories c ON
+  c.id = t.id GROUP BY t.root ORDER BY t.root\").fetchall()"
 coding_spec:
   language: python
   entrypoint: solution.py
   kind: fix
-  instructions: "Fix solution(conn). It must do two steps against the given connection:\n  1. Merge the\
-    \ `incoming(id, direct_count)` rows into `categories(id, parent_id, direct_count)`.\n     For an id\
-    \ that already exists, UPDATE its direct_count (keep its parent_id). For a new id,\n     INSERT it\
-    \ as a root (parent_id NULL). Do not create duplicate rows and do not error on conflict.\n  2. Return\
-    \ (id, total_count) for EVERY category, where total_count is that category's own\n     direct_count\
-    \ PLUS the direct_count of all its descendants (children, grandchildren, ...).\n     Order by id ascending.\n\
-    The conn argument is a fresh sqlite3 connection. `categories` has a PRIMARY KEY on id.\nCalling solution\
-    \ twice on the same connection must give the same answer (it is idempotent).\nClick Run to try it,\
-    \ then Check Solution to grade against all tests.\n"
+  instructions: "Fix solution(conn). It must do two steps against the given connection:\n  1. Merge the
+    `incoming(id, direct_count)` rows into `categories(id, parent_id, direct_count)`.\n     For an id
+    that already exists, UPDATE its direct_count (keep its parent_id). For a new id,\n     INSERT it as
+    a root (parent_id NULL). Do not create duplicate rows and do not error on conflict.\n  2. Return (id,
+    total_count) for EVERY category, where total_count is that category's own\n     direct_count PLUS
+    the direct_count of all its descendants (children, grandchildren, ...).\n     Order by id ascending.\nThe
+    conn argument is a fresh sqlite3 connection. `categories` has a PRIMARY KEY on id.\nCalling solution
+    twice on the same connection must give the same answer (it is idempotent).\nClick Run to try it, then
+    Check Solution to grade against all tests.\n"
   files:
   - path: solution.py
-    content: "import sqlite3\n\ndef solution(conn):\n    # BUG 1: a plain INSERT collides on the primary\
-      \ key for categories that\n    # already exist, raising IntegrityError instead of updating them.\n\
-      \    conn.execute(\n        \"\"\"\n        INSERT INTO categories (id, parent_id, direct_count)\n\
-      \        SELECT i.id, NULL, i.direct_count\n        FROM incoming i\n        \"\"\"\n    )\n\n \
-      \   # BUG 2: this sums only each category's OWN direct_count; it never walks\n    # the tree, so\
-      \ parents do not include their descendants' counts.\n    return conn.execute(\n        \"\"\"\n\
-      \        SELECT id, SUM(direct_count) AS total_count\n        FROM categories\n        GROUP BY\
-      \ id\n        ORDER BY id\n        \"\"\"\n    ).fetchall()\n"
+    content: "import sqlite3\n\ndef solution(conn):\n    # BUG 1: a plain INSERT collides on the primary
+      key for categories that\n    # already exist, raising IntegrityError instead of updating them.\n
+      \   conn.execute(\n        \"\"\"\n        INSERT INTO categories (id, parent_id, direct_count)\n
+      \       SELECT i.id, NULL, i.direct_count\n        FROM incoming i\n        \"\"\"\n    )\n\n    #
+      BUG 2: this sums only each category's OWN direct_count; it never walks\n    # the tree, so parents
+      do not include their descendants' counts.\n    return conn.execute(\n        \"\"\"\n        SELECT
+      id, SUM(direct_count) AS total_count\n        FROM categories\n        GROUP BY id\n        ORDER
+      BY id\n        \"\"\"\n    ).fetchall()\n"
     readonly: false
   visible_tests:
   - name: counts roll up the tree
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ categories (id INTEGER PRIMARY KEY, parent_id INTEGER, direct_count INTEGER);\"\n    \"CREATE\
-      \ TABLE incoming (id INTEGER PRIMARY KEY, direct_count INTEGER);\"\n    \"INSERT INTO categories\
-      \ (id, parent_id, direct_count) VALUES (1,NULL,0),(2,1,0),(3,1,0),(4,2,0);\"\n    \"INSERT INTO\
-      \ incoming (id, direct_count) VALUES (1,5),(2,3),(3,7),(4,2);\"\n)\nassert solution(conn) == [(1,\
-      \ 17), (2, 5), (3, 7), (4, 2)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      categories (id INTEGER PRIMARY KEY, parent_id INTEGER, direct_count INTEGER);\"\n    \"CREATE TABLE
+      incoming (id INTEGER PRIMARY KEY, direct_count INTEGER);\"\n    \"INSERT INTO categories (id, parent_id,
+      direct_count) VALUES (1,NULL,0),(2,1,0),(3,1,0),(4,2,0);\"\n    \"INSERT INTO incoming (id, direct_count)
+      VALUES (1,5),(2,3),(3,7),(4,2);\"\n)\nassert solution(conn) == [(1, 17), (2, 5), (3, 7), (4, 2)],
+      solution(conn)\n"
   - name: upsert updates in place without duplicating
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ categories (id INTEGER PRIMARY KEY, parent_id INTEGER, direct_count INTEGER);\"\n    \"CREATE\
-      \ TABLE incoming (id INTEGER PRIMARY KEY, direct_count INTEGER);\"\n    \"INSERT INTO categories\
-      \ (id, parent_id, direct_count) VALUES (1,NULL,0),(2,1,0),(3,1,0),(4,2,0);\"\n    \"INSERT INTO\
-      \ incoming (id, direct_count) VALUES (2,3);\"\n)\nsolution(conn)\nassert conn.execute(\"SELECT COUNT(*)\
-      \ FROM categories WHERE id=2\").fetchone()[0] == 1\nassert conn.execute(\"SELECT parent_id FROM\
-      \ categories WHERE id=2\").fetchone()[0] == 1\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      categories (id INTEGER PRIMARY KEY, parent_id INTEGER, direct_count INTEGER);\"\n    \"CREATE TABLE
+      incoming (id INTEGER PRIMARY KEY, direct_count INTEGER);\"\n    \"INSERT INTO categories (id, parent_id,
+      direct_count) VALUES (1,NULL,0),(2,1,0),(3,1,0),(4,2,0);\"\n    \"INSERT INTO incoming (id, direct_count)
+      VALUES (2,3);\"\n)\nsolution(conn)\nassert conn.execute(\"SELECT COUNT(*) FROM categories WHERE
+      id=2\").fetchone()[0] == 1\nassert conn.execute(\"SELECT parent_id FROM categories WHERE id=2\").fetchone()[0]
+      == 1\n"
   hidden_tests:
   - name: deeper subtree with a new leaf
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ categories (id INTEGER PRIMARY KEY, parent_id INTEGER, direct_count INTEGER);\"\n    \"CREATE\
-      \ TABLE incoming (id INTEGER PRIMARY KEY, direct_count INTEGER);\"\n    \"INSERT INTO categories\
-      \ (id, parent_id, direct_count) VALUES (1,NULL,0),(2,1,0),(3,1,0),(4,2,0),(5,4,0);\"\n    \"INSERT\
-      \ INTO incoming (id, direct_count) VALUES (1,1),(2,1),(3,1),(4,1),(5,9);\"\n)\nassert solution(conn)\
-      \ == [(1, 13), (2, 11), (3, 1), (4, 10), (5, 9)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      categories (id INTEGER PRIMARY KEY, parent_id INTEGER, direct_count INTEGER);\"\n    \"CREATE TABLE
+      incoming (id INTEGER PRIMARY KEY, direct_count INTEGER);\"\n    \"INSERT INTO categories (id, parent_id,
+      direct_count) VALUES (1,NULL,0),(2,1,0),(3,1,0),(4,2,0),(5,4,0);\"\n    \"INSERT INTO incoming (id,
+      direct_count) VALUES (1,1),(2,1),(3,1),(4,1),(5,9);\"\n)\nassert solution(conn) == [(1, 13), (2,
+      11), (3, 1), (4, 10), (5, 9)], solution(conn)\n"
   - name: categories absent from incoming keep their count
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ categories (id INTEGER PRIMARY KEY, parent_id INTEGER, direct_count INTEGER);\"\n    \"CREATE\
-      \ TABLE incoming (id INTEGER PRIMARY KEY, direct_count INTEGER);\"\n    \"INSERT INTO categories\
-      \ VALUES (1,NULL,4),(2,1,6);\"\n    \"INSERT INTO incoming VALUES (2,10);\"\n)\nassert solution(conn)\
-      \ == [(1, 14), (2, 10)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      categories (id INTEGER PRIMARY KEY, parent_id INTEGER, direct_count INTEGER);\"\n    \"CREATE TABLE
+      incoming (id INTEGER PRIMARY KEY, direct_count INTEGER);\"\n    \"INSERT INTO categories VALUES
+      (1,NULL,4),(2,1,6);\"\n    \"INSERT INTO incoming VALUES (2,10);\"\n)\nassert solution(conn) ==
+      [(1, 14), (2, 10)], solution(conn)\n"
   - name: brand-new root category from incoming
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ categories (id INTEGER PRIMARY KEY, parent_id INTEGER, direct_count INTEGER);\"\n    \"CREATE\
-      \ TABLE incoming (id INTEGER PRIMARY KEY, direct_count INTEGER);\"\n    \"INSERT INTO categories\
-      \ VALUES (1,NULL,2);\"\n    \"INSERT INTO incoming VALUES (1,2),(99,8);\"\n)\nassert solution(conn)\
-      \ == [(1, 2), (99, 8)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      categories (id INTEGER PRIMARY KEY, parent_id INTEGER, direct_count INTEGER);\"\n    \"CREATE TABLE
+      incoming (id INTEGER PRIMARY KEY, direct_count INTEGER);\"\n    \"INSERT INTO categories VALUES
+      (1,NULL,2);\"\n    \"INSERT INTO incoming VALUES (1,2),(99,8);\"\n)\nassert solution(conn) == [(1,
+      2), (99, 8)], solution(conn)\n"
   - name: single-node tree
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ categories (id INTEGER PRIMARY KEY, parent_id INTEGER, direct_count INTEGER);\"\n    \"CREATE\
-      \ TABLE incoming (id INTEGER PRIMARY KEY, direct_count INTEGER);\"\n    \"INSERT INTO categories\
-      \ VALUES (1,NULL,0);\"\n    \"INSERT INTO incoming VALUES (1,42);\"\n)\nassert solution(conn) ==\
-      \ [(1, 42)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      categories (id INTEGER PRIMARY KEY, parent_id INTEGER, direct_count INTEGER);\"\n    \"CREATE TABLE
+      incoming (id INTEGER PRIMARY KEY, direct_count INTEGER);\"\n    \"INSERT INTO categories VALUES
+      (1,NULL,0);\"\n    \"INSERT INTO incoming VALUES (1,42);\"\n)\nassert solution(conn) == [(1, 42)],
+      solution(conn)\n"
   - name: idempotent on repeated calls
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ categories (id INTEGER PRIMARY KEY, parent_id INTEGER, direct_count INTEGER);\"\n    \"CREATE\
-      \ TABLE incoming (id INTEGER PRIMARY KEY, direct_count INTEGER);\"\n    \"INSERT INTO categories\
-      \ (id, parent_id, direct_count) VALUES (1,NULL,0),(2,1,0),(3,1,0),(4,2,0);\"\n    \"INSERT INTO\
-      \ incoming (id, direct_count) VALUES (1,5),(2,3),(3,7),(4,2);\"\n)\nfirst = solution(conn)\nsecond\
-      \ = solution(conn)\nassert first == second == [(1, 17), (2, 5), (3, 7), (4, 2)], (first, second)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      categories (id INTEGER PRIMARY KEY, parent_id INTEGER, direct_count INTEGER);\"\n    \"CREATE TABLE
+      incoming (id INTEGER PRIMARY KEY, direct_count INTEGER);\"\n    \"INSERT INTO categories (id, parent_id,
+      direct_count) VALUES (1,NULL,0),(2,1,0),(3,1,0),(4,2,0);\"\n    \"INSERT INTO incoming (id, direct_count)
+      VALUES (1,5),(2,3),(3,7),(4,2);\"\n)\nfirst = solution(conn)\nsecond = solution(conn)\nassert first
+      == second == [(1, 17), (2, 5), (3, 7), (4, 2)], (first, second)\n"
   timeout: 8
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — what to observe and why:
-
-    Do not touch anything yet. First observe the symptom: merge counts and roll them up a category tree
-    is not behaving as the scenario objectives require. This lab is about merge counts and roll them up
-    a category tree — how merge counts and roll them up a category tree behaves in a PostgreSQL environment.
-    Read the objectives and the current state, and note precisely what looks wrong versus healthy before
-    you form any theory.'
+  content: "Read the task closely:\nFix solution(conn). It must do two steps against the given connection:\n
+    \ 1. Merge the `incoming(id, direct_count)` rows into `categories(id, parent_id, direct_count)`.\n
+    \    For an id that already exists, UPDATE its direct_count (keep its parent_id). For a new id,\n
+    \    INSERT it as a root (parent_id NULL). Do not create duplicate rows and do not error on conflict.\n
+    \ 2. Return (id, total_count) for ..."
 - order: 2
   cost: 10
-  content: 'APPROACH — the troubleshooting method:
-
-    Work from evidence, not guesses. For merge counts and roll them up a category tree problems the reliable
-    method is: (1) reproduce/observe the failure, (2) narrow from the whole system down to the one component
-    that owns the symptom, (3) change exactly one thing, (4) re-check. Fix the underlying misconfiguration
-    you identified (not just the noisy log line), changing one thing at a time.'
+  content: "Press Run and study the first failing check. A passing answer satisfies:\nimport sqlite3\nconn
+    = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE categories (id INTEGER PRIMARY
+    KEY, parent_id INTEGER, direct_count INTEGER);\"\n    \"CREATE TABLE incoming (id INTEGER PRIMARY
+    KEY, direct_count INTEGER);\"\n    \"INSERT INTO categories (id, parent_id, direct_count)"
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — the diagnostic command(s):
-
-    Open `solution.py`, read the instructions, and run the visible tests to see which assertion fails
-    first.'
+  content: 'The starter already has code: find the line that disagrees with the example and change only
+    that. Hidden checks also cover: deeper subtree with a new leaf, categories absent from incoming keep
+    their count, brand-new root category from incoming.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN — isolate the subsystem:
+  content: 'One line of a working answer:
 
-    1. From the evidence above, decide which single part of merge counts and roll them up a category tree
-    is at fault.
-
-    2. Re-run the most relevant of psql, pg_hba.conf, roles, and WAL focused on just that part to confirm
-    it.
-
-    3. State a one-line hypothesis: the smallest change that would move the state from ''merge counts
-    and roll them up a category tree is not behaving as the scenario objectives require'' toward ''all
-    hidden tests pass''.'
+    conn.execute("INSERT INTO categories (id, parent_id, direct_count) SELECT id, NULL, direct_count FROM
+    incoming WHERE true "'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
-
-    1. Edit `solution.py` with the smallest correct change.
-
-    2. Re-run visible tests, then Check Solution (includes hidden tests).
-
-    3. Confirm every test passes.
-
-    WHY: coding labs grade against hidden test cases, not marker files.'
+  content: "Reference solution (solution.py):\n\ndef solution(conn):\n    conn.execute(\"INSERT INTO categories
+    (id, parent_id, direct_count) SELECT id, NULL, direct_count FROM incoming WHERE true \"\n                 \"ON
+    CONFLICT(id) DO UPDATE SET direct_count = excluded.direct_count\")\n    return conn.execute(\"WITH
+    RECURSIVE t(root, id) AS (SELECT id, id FROM categories UNION ALL SELECT t.root, c.id FROM t \"\n
+    \                       \"JOIN categories c ON c.parent_id = t.id) SELECT t.root, SUM(c.direct_count)
+    FROM t \"\n                        \"JOIN categories c ON c.id = t.id GROUP BY t.root ORDER BY t.root\").fetchall()"
 summary: Complete the merge counts and roll them up a category tree postgresql lab and verify success
   with the checker
 estimated_minutes: 30
@@ -238,7 +194,8 @@ tasks:
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: The solution passes all hidden tests by implementing the required behavior in code.
-  files_changed: []
+  summary: Edit solution.py so that every visible and hidden check passes.
+  files_changed:
+  - solution.py
   commands_run: []
   reference_docs: postgresql-fundamentals

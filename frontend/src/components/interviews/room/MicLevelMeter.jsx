@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { describeVoiceFailure } from '../../../hooks/interview/voiceFailure'
 import './room.css'
 
 /**
@@ -10,9 +11,11 @@ import './room.css'
 export default function MicLevelMeter({ stream, active = true, bars = 8, label = 'Microphone level', quietHintMs = 6000 }) {
   const barRefs = useRef([])
   const [silent, setSilent] = useState(false)
+  const [noSignal, setNoSignal] = useState(false)
 
   useEffect(() => {
     setSilent(false)
+    setNoSignal(false)
     const hasTrack = !!stream?.getAudioTracks?.().length
     if (!active || !hasTrack) {
       barRefs.current.forEach((el) => { if (el) el.className = '' })
@@ -31,6 +34,9 @@ export default function MicLevelMeter({ stream, active = true, bars = 8, label =
       analyser.fftSize = 256
       ctx.createMediaStreamSource(stream).connect(analyser)
       const data = new Uint8Array(analyser.frequencyBinCount)
+      const samples = analyser.getFloatTimeDomainData ? new Float32Array(analyser.fftSize) : null
+      let signalAt = performance.now()
+      let deadNow = false
       const tick = () => {
         analyser.getByteFrequencyData(data)
         let sum = 0
@@ -45,6 +51,13 @@ export default function MicLevelMeter({ stream, active = true, bars = 8, label =
           })
         }
         const now = performance.now()
+        // Any real microphone has some noise; exact zeros mean nothing is being delivered.
+        if (samples) {
+          analyser.getFloatTimeDomainData(samples)
+          if (samples.some((v) => v !== 0)) signalAt = now
+        }
+        const dead = !!samples && now - signalAt > 4000
+        if (dead !== deadNow) { deadNow = dead; setNoSignal(dead) }
         if (level > 0.03) loudAt = now
         const quiet = now - loudAt > quietHintMs
         if (quiet !== silentNow) { silentNow = quiet; setSilent(quiet) }
@@ -66,7 +79,8 @@ export default function MicLevelMeter({ stream, active = true, bars = 8, label =
         ))}
       </div>
       <p className="text-[10px] mt-1 min-h-[1rem] text-amber-300" role="status">
-        {silent ? 'No sound from this microphone yet. Speak, or pick another microphone.' : ''}
+        {noSignal ? describeVoiceFailure({ reason: 'no_signal' }).message
+          : silent ? 'No sound from this microphone yet. Speak, or pick another microphone.' : ''}
       </p>
     </div>
   )

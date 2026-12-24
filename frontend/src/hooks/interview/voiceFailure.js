@@ -41,6 +41,15 @@ export function describeVoiceFailure(input) {
       actions: [],
     }
   }
+  if (code === 'no_signal') {
+    return {
+      kind: 'no_signal', title: 'No sound is coming from the microphone',
+      message: 'The microphone is on but only silence arrives. Check that it is not muted. On a Mac, after '
+        + 'installing a new version: open System Settings > Privacy & Security > Microphone, remove FixItLab '
+        + 'from the list or turn it off and on, then quit and reopen FixItLab.',
+      actions: ['retry', 'device'],
+    }
+  }
   if (code === 'track_ended') {
     return {
       kind: 'disconnected', title: 'Microphone disconnected',

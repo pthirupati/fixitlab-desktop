@@ -194,7 +194,7 @@ class VmwareSeedTests(TestCase):
         self.assertTrue(set(vl.LABS) <= active)
         self.assertFalse([s for s in active if s.startswith("academy-vmware-")])
         retired = Scenario.objects.filter(technology__slug="vmware", is_active=False)
-        self.assertEqual(retired.count(), 111)
+        self.assertEqual(retired.count(), 112)
         for slug in vl.LABS:
             sc = Scenario.objects.get(slug=slug)
             self.assertGreaterEqual(len(sc.objectives or []), 3)

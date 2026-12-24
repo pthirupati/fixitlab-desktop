@@ -7,6 +7,7 @@ import { LabelWithHint } from '../../components/FieldHint'
 import { PageHeader } from '../../components/design'
 import ResumeScoreCard from '../../components/interviews/ResumeScoreCard'
 import { useFetch } from '../../hooks/useFetch'
+import { IS_DESKTOP } from '../../desktop/env'
 
 const LEVELS = [
   { id: 'junior', label: 'Junior (0–2 yrs)' },
@@ -241,7 +242,20 @@ export default function InterviewSetup() {
           ) : (
             <ResumeScoreCard score={null} />
           )}
-          {voices.length > 0 && (
+          {IS_DESKTOP && (
+            <label className="block">
+              <LabelWithHint
+                label="Interviewer"
+                hint="One interviewer for the whole interview. The voice is generated on this computer."
+                className="text-xs text-surface-400"
+              />
+              <select value={form.voice_id} onChange={e => set('voice_id', e.target.value)} className="input-field mt-1 w-full">
+                <option value="indian-female">Priya Sharma (woman)</option>
+                <option value="indian-male">Arjun Rao (man)</option>
+              </select>
+            </label>
+          )}
+          {!IS_DESKTOP && voices.length > 0 && (
             <label className="block">
               <LabelWithHint
                 label="Interviewer voice accent"

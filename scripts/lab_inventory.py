@@ -52,7 +52,7 @@ _STATE_READ = re.compile(r"\b(test|systemctl|stat|grep|cat|curl|kubectl|docker|s
 
 
 def _atoms(text: str) -> set[str]:
-    return {a.lower().strip("-./") for a in _ATOM.findall(text or "") if len(a.strip("-./")) >= 3}
+    return {a.lower().strip("-./") for a in _ATOM.findall((text or "").lower()) if len(a.strip("-./")) >= 3}
 
 
 def _norm_hint(content: str, title: str) -> str:
@@ -144,7 +144,11 @@ def load(runtime: dict | None = None) -> list[dict]:
         sol = y.get("solution") or ""
         sol_text = json.dumps(sol) if not isinstance(sol, str) else sol
         fix = (d / "fix.sh").read_text(errors="replace") if (d / "fix.sh").exists() else ""
-        grader_atoms = _atoms(check) | _atoms(sol_text) | _atoms(fix)
+        # comments are not grading logic, and the solution's field names and docs slug are not facts about the fault
+        graded = "\n".join(l for l in check.splitlines() if not l.strip().startswith("#"))
+        stated = sol if not isinstance(sol, dict) else json.dumps(
+            [sol.get(k) for k in ("summary", "files_changed", "commands_run")])
+        grader_atoms = _atoms(graded) | _atoms(str(stated)) | _atoms(fix)
         hint_atoms = _atoms(" ".join(str(h.get("content", "")) for h in hints))
         if hints and grader_atoms and not (grader_atoms & hint_atoms):
             flags.append("hints-ungrounded")

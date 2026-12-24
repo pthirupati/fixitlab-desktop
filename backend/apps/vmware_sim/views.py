@@ -1270,6 +1270,10 @@ class DatacenterSimActionView(APIView):
         action = request.data.get("action", "")
         payload = request.data.get("payload") or {}
         slug = session.scenario.slug if session.scenario_id else ""
+        if str(action).startswith("aihall_"):  # the walkable datacenter: answers with its own model only
+            datacenter_get_state(session_id, slug)
+            result = datacenter_apply_action(session_id, action, payload)
+            return Response(result, status=200 if result.get("ok") else 400)
         datacenter_get_state(session_id, slug)
         if _is_dcgpu_slug(slug) and _is_dcgpu_action(action):
             from . import dcgpu_engine

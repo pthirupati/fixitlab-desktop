@@ -96,12 +96,27 @@ LINES.update({
     "install-nvidia-driver-do": ["nvidia-smi", "lsmod | grep nvidia", "dnf install -y nvidia-driver", "modprobe nvidia", "nvidia-smi"],
 })
 
-# Graded only by a FIXED-OK line in a config file: there is no state to check, so these prove the path and not a repair.
-MARKER_ONLY = [
-    "create-flask-app-do", "sim-python-circular-import", "sim-python-django-migration", "sim-python-env-missing",
-    "sim-python-flask-500", "sim-python-memory-leak", "sim-python-pip-missing", "sim-python-syntax-error", "sim-python-venv-broken",
-]
-LINES.update({slug: [f"echo FIXED-OK >> /opt/fixitlab/academy/{slug}.conf"] for slug in MARKER_ONLY})
+# The Python project labs are repaired for real and graded by running the project.
+_FLASK_APP = ("cat > app.py <<'EOF'\nfrom flask import Flask\napp = Flask(__name__)\n\n@app.route('/')\ndef index():\n"
+              "    return 'hello'\nEOF")
+LINES.update({
+    "sim-python-syntax-error": ["python3 main.py", "sed -i 's/def total(prices)$/def total(prices):/' main.py", "python3 main.py"],
+    "sim-python-pip-missing": ["pip install -r requirements.txt", "python3 main.py"],
+    "sim-python-env-missing": ["export APP_API_KEY=$(cat /etc/app/api.key)", "python3 main.py"],
+    "sim-python-circular-import": [
+        "sed -i 's/^from orders import TAX_RATE/TAX_RATE = 0.2/' billing.py", "sed -i 's/^TAX_RATE = 0.2$//' orders.py",
+        "python3 main.py"],
+    "sim-python-flask-500": [
+        "sed -i 's/    user = USERS\\[user_id\\]/    user = USERS.get(user_id) or abort(404)/' app.py",
+        """sed -i 's/email=user\\["contact"\\]\\["email"\\]/email=user.get("contact", {}).get("email")/' app.py""",
+        "python3 app.py &", "curl -i http://localhost:5000/users/2"],
+    "sim-python-memory-leak": ["sed -i 's/_history.append(payload)/pass/' app.py", "python3 app.py"],
+    "sim-python-venv-broken": ["rm -rf .venv", "python3 -m venv .venv", ".venv/bin/pip install -r requirements.txt",
+                               ".venv/bin/python main.py"],
+    "sim-python-django-migration": ["python3 manage.py makemigrations", "python3 manage.py migrate", "python3 report.py"],
+    "create-flask-app-do": ["pip install flask", _FLASK_APP, "flask --app app run &", "curl http://localhost:5000/"],
+})
+MARKER_ONLY: list[str] = []
 
 
 def lines_for(slug: str):

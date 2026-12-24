@@ -11,50 +11,76 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: High
-description: |-
-  CONTEXT: The replica stopped on 'Duplicate entry 1042' and someone wants to skip it. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
-
-  SYMPTOM / STARTING STATE: SHOW REPLICA STATUS shows Replica_SQL_Running: No with Last_SQL_Errno 1062 (Duplicate entry '1042' for key 'accounts.PRIMARY'). A DBA typed an INSERT for id 1042 straight on the replica yesterday, then the same id arrived from the source. The replica is falling behind and the reporting team is reading stale data.
-
-  OBJECTIVE: Get a GTID replica running again without skipping a replicated transaction and without letting the errant write happen twice.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error.
+description: "CONTEXT: The replica stopped on 'Duplicate entry 1042' and someone wants to skip it. A team
+  runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT:
+  FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW
+  PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE,
+  ALTER USER, RESTART and the mysql client's shell escape (\\! tail -n 20 /var/log/mysql/error.log) act
+  on a modelled server: its processlist, variables, replica state and accounts are small tables whose
+  values are facts written for this lab, and the consequences (a killed blocker releases its waiters,
+  a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.\n\nSYMPTOM
+  / STARTING STATE: SHOW REPLICA STATUS shows Replica_SQL_Running: No with Last_SQL_Errno 1062 (Duplicate
+  entry '1042' for key 'accounts.PRIMARY'). A DBA typed an INSERT for id 1042 straight on the replica
+  yesterday, then the same id arrived from the source. The replica is falling behind and the reporting
+  team is reading stale data.\n\nOBJECTIVE: Get a GTID replica running again without skipping a replicated
+  transaction and without letting the errant write happen twice.\nTask: You are connected to the REPLICA
+  (db-replica). Investigate with SHOW REPLICA STATUS\\G, the accounts table and relay_log (the transactions
+  the SQL thread has not applied yet).\n\nWrite solution.sql so that, afterwards:\n  - both replication
+  threads run, Last_SQL_Errno is 0 and Seconds_Behind_Source is 0;\n  - the replicated transactions are
+  applied by the replica itself: accounts 1042, 1043 and 1044 hold the SOURCE's data (Dora, Eli, Fay),
+  created_by 'repl';\n  - rows 1, 2 and 3 are untouched and no other row was deleted;\n  - the replica
+  is read-only again (super_read_only ON, which also turns read_only ON) so nobody can write on it by
+  hand;\n  - gtid_mode is still ON (do not turn GTIDs off to get around the problem).\n\nThe Console tab
+  is a live session on the same lab: try the statements there before you put them in the script.\n\nschema.sql
+  is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns,
+  then Check Solution to grade it.\n\nThis lab runs on the MySQL dialect layer (a stand-in on SQLite,
+  see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape
+  work against a modelled server. Use the SQL Console tab to explore interactively.\n\nVERIFY: Check Solution
+  applies your script to a fresh database and runs visible and hidden tests against the result (rows,
+  constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording,
+  and a shortcut such as deleting data or dropping a constraint fails the tests.\n\nLIMITATIONS: This
+  is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log
+  and replication are modelled, not real. Only the statements the lab needs are modelled; everything else
+  answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs
+  to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's
+  syntax error."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: read SHOW REPLICA STATUS: which thread stopped and why'
-initial_state: 'SHOW REPLICA STATUS shows Replica_SQL_Running: No with Last_SQL_Errno 1062 (Duplicate entry ''1042''
-  for key ''accounts.PRIMARY''). A DBA typed an INSERT for id 1042 straight on the replica yesterday, then the same
-  id arrived from the source. The replica is falling behind and the reporting team is reading stale data. solution.sql
-  contains the starting point; the tests fail until you finish it.'
+initial_state: 'SHOW REPLICA STATUS shows Replica_SQL_Running: No with Last_SQL_Errno 1062 (Duplicate
+  entry ''1042'' for key ''accounts.PRIMARY''). A DBA typed an INSERT for id 1042 straight on the replica
+  yesterday, then the same id arrived from the source. The replica is falling behind and the reporting
+  team is reading stale data. solution.sql contains the starting point; the tests fail until you finish
+  it.'
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Run SHOW REPLICA STATUS\G and read Last_SQL_Error: which key, which table, which transaction?
-    Compare with SELECT * FROM accounts WHERE id = 1042 and SELECT * FROM relay_log.'
+  content: 'ORIENT - Run SHOW REPLICA STATUS\G and read Last_SQL_Error: which key, which table, which
+    transaction? Compare with SELECT * FROM accounts WHERE id = 1042 and SELECT * FROM relay_log.'
 - order: 2
   cost: 10
-  content: 'APPROACH - The row with id 1042 on the replica has created_by ''dba'': it is an errant write made on
-    the replica, not data from the source. The transaction the SQL thread wants to apply is the source''s.'
+  content: 'APPROACH - The row with id 1042 on the replica has created_by ''dba'': it is an errant write
+    made on the replica, not data from the source. The transaction the SQL thread wants to apply is the
+    source''s.'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - With gtid_mode ON, SET GLOBAL sql_replica_skip_counter is refused (error 1858) and skipping
-    would lose Dora''s transaction anyway. Remove the cause instead: DELETE FROM accounts WHERE id = 1042.'
+  content: 'WHICH TOOL - With gtid_mode ON, SET GLOBAL sql_replica_skip_counter is refused (error 1858)
+    and skipping would lose Dora''s transaction anyway. Remove the cause instead: DELETE FROM accounts
+    WHERE id = 1042.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - After the DELETE run START REPLICA (the SQL thread was stopped by the error), then SHOW
-    REPLICA STATUS\G again: Replica_SQL_Running Yes, Last_SQL_Errno 0, Seconds_Behind_Source 0.'
+  content: 'NARROW DOWN - After the DELETE run START REPLICA (the SQL thread was stopped by the error),
+    then SHOW REPLICA STATUS\G again: Replica_SQL_Running Yes, Last_SQL_Errno 0, Seconds_Behind_Source
+    0.'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - To stop it happening again make the replica read-only: SET GLOBAL super_read_only =
-    ON; (it also sets read_only). Order: STOP REPLICA; DELETE FROM accounts WHERE id = 1042; SET GLOBAL super_read_only
-    = ON; START REPLICA; Write the statements in solution.sql and use Run to check each one.'
-summary: Get a GTID replica running again without skipping a replicated transaction and without letting the errant
-  write happen twice.
+  content: 'NEAR-SOLUTION - To stop it happening again make the replica read-only: SET GLOBAL super_read_only
+    = ON; (it also sets read_only). Order: STOP REPLICA; DELETE FROM accounts WHERE id = 1042; SET GLOBAL
+    super_read_only = ON; START REPLICA; Write the statements in solution.sql and use Run to check each
+    one.'
+summary: Get a GTID replica running again without skipping a replicated transaction and without letting
+  the errant write happen twice.
 estimated_minutes: 30
 xp_reward: 220
 prerequisites:
@@ -73,12 +99,12 @@ what_you_will_learn:
 - Recognise an errant transaction and why GTID mode forbids sql_replica_skip_counter
 - Fix the cause, restart the SQL thread, then prevent a repeat with super_read_only
 limitations:
-- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
-  replication are modelled, not real.'
-- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
-  rejected as unsupported by the stand-in.
-- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
-  MySQL''s syntax error.'
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary
+  log and replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error
+  text or is rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected
+  with MySQL''s syntax error.'
 environment:
   nodes:
   - role: primary
@@ -95,22 +121,17 @@ tasks:
 - id: task_1
   title: The replica stopped on 'Duplicate entry 1042' and someone wants to skip it
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - STOP REPLICA;
-  - DELETE FROM accounts WHERE id = 1042;
-  - SET GLOBAL super_read_only = ON;
-  - START REPLICA;
-  - SHOW REPLICA STATUS\G
+  commands_run: []
   reference_docs: mysql-dba-zero-hero
 coding_mode: true
 coding_spec:
@@ -118,161 +139,130 @@ coding_spec:
   entrypoint: solution.sql
   kind: fix
   dialect: mysql
-  instructions: |
-    You are connected to the REPLICA (db-replica). Investigate with SHOW REPLICA STATUS\G, the accounts table and relay_log (the transactions the SQL thread has not applied yet).
-
-    Write solution.sql so that, afterwards:
-      - both replication threads run, Last_SQL_Errno is 0 and Seconds_Behind_Source is 0;
-      - the replicated transactions are applied by the replica itself: accounts 1042, 1043 and 1044 hold the SOURCE's data (Dora, Eli, Fay), created_by 'repl';
-      - rows 1, 2 and 3 are untouched and no other row was deleted;
-      - the replica is read-only again (super_read_only ON, which also turns read_only ON) so nobody can write on it by hand;
-      - gtid_mode is still ON (do not turn GTIDs off to get around the problem).
-
-    The Console tab is a live session on the same lab: try the statements there before you put them in the script.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
-
-    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+  instructions: "You are connected to the REPLICA (db-replica). Investigate with SHOW REPLICA STATUS\\G,
+    the accounts table and relay_log (the transactions the SQL thread has not applied yet).\n\nWrite solution.sql
+    so that, afterwards:\n  - both replication threads run, Last_SQL_Errno is 0 and Seconds_Behind_Source
+    is 0;\n  - the replicated transactions are applied by the replica itself: accounts 1042, 1043 and
+    1044 hold the SOURCE's data (Dora, Eli, Fay), created_by 'repl';\n  - rows 1, 2 and 3 are untouched
+    and no other row was deleted;\n  - the replica is read-only again (super_read_only ON, which also
+    turns read_only ON) so nobody can write on it by hand;\n  - gtid_mode is still ON (do not turn GTIDs
+    off to get around the problem).\n\nThe Console tab is a live session on the same lab: try the statements
+    there before you put them in the script.\n\nschema.sql is read-only and applied before your script.
+    Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.\n\nThis
+    lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such
+    as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use
+    the SQL Console tab to explore interactively.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE accounts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT, created_by TEXT DEFAULT 'app');
-      INSERT INTO accounts VALUES (1,'ann@x.com','Ann','app'),(2,'bo@x.com','Bo','app'),(3,'cy@x.com','Cy','app'),
-                                  (1042,'errant@x.com','typed by hand on the replica','dba');
-      CREATE TABLE relay_log (seq INTEGER PRIMARY KEY, id INTEGER, email TEXT, name TEXT, applied INTEGER DEFAULT 0);
-      INSERT INTO relay_log (seq, id, email, name) VALUES (1,1042,'dora@x.com','Dora'),(2,1043,'eli@x.com','Eli'),(3,1044,'fay@x.com','Fay');
-      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='ON' WHERE VARIABLE_NAME IN ('gtid_mode','enforce_gtid_consistency');
-      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='OFF' WHERE VARIABLE_NAME IN ('read_only','super_read_only');
-      INSERT INTO __lab.replica_status (Replica_IO_State, Source_Host, Source_User, Source_Port, Source_Log_File, Read_Source_Log_Pos, Relay_Log_File,
-          Replica_IO_Running, Replica_SQL_Running, Last_Errno, Last_Error, Seconds_Behind_Source, Last_SQL_Errno, Last_SQL_Error, Auto_Position, Executed_Gtid_Set, Retrieved_Gtid_Set)
-      VALUES ('Waiting for source to send event', 'db-primary', 'repl', 3306, 'binlog.000412', 8821, 'relay-bin.000009', 'Yes', 'No', 1062,
-          'Coordinator stopped because there were error(s) in the worker(s). The most recent failure being: Worker 1 failed executing transaction ''3e11fa47-71ca-11e1-9e33-c80aa9429562:1042'' at source log binlog.000412, end_log_pos 8790.',
-          NULL, 1062, 'Could not execute Write_rows event on table lab.accounts; Duplicate entry ''1042'' for key ''accounts.PRIMARY'', Error_code: 1062; handler error HA_ERR_FOUND_DUPP_KEY',
-          1, '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-1041', '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-1044');
-      CREATE TEMP TRIGGER replica_sql_conflict AFTER UPDATE OF Replica_SQL_Running ON __lab.replica_status
-      WHEN NEW.Replica_SQL_Running = 'Yes' AND OLD.Replica_SQL_Running = 'No'
-           AND EXISTS (SELECT 1 FROM main.relay_log r JOIN main.accounts a ON a.id = r.id WHERE r.applied = 0)
-      BEGIN
-        UPDATE __lab.replica_status SET Replica_SQL_Running = 'No', Last_Errno = 1062, Last_SQL_Errno = 1062, Seconds_Behind_Source = NULL,
-          Last_Error = 'Coordinator stopped because there were error(s) in the worker(s). The most recent failure being: Worker 1 failed executing transaction ''3e11fa47-71ca-11e1-9e33-c80aa9429562:1042'' at source log binlog.000412, end_log_pos 8790.',
-          Last_SQL_Error = 'Could not execute Write_rows event on table lab.accounts; Duplicate entry ''1042'' for key ''accounts.PRIMARY'', Error_code: 1062; handler error HA_ERR_FOUND_DUPP_KEY';
-      END;
-      CREATE TEMP TRIGGER replica_sql_apply AFTER UPDATE OF Replica_SQL_Running ON __lab.replica_status
-      WHEN NEW.Replica_SQL_Running = 'Yes' AND OLD.Replica_SQL_Running = 'No'
-           AND NOT EXISTS (SELECT 1 FROM main.relay_log r JOIN main.accounts a ON a.id = r.id WHERE r.applied = 0)
-      BEGIN
-        INSERT INTO main.accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
-        UPDATE main.relay_log SET applied = 1 WHERE applied = 0;
-        UPDATE __lab.replica_status SET Seconds_Behind_Source = 0, Last_Errno = 0, Last_Error = '', Last_SQL_Errno = 0, Last_SQL_Error = '',
-          Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-1044';
-      END;
+    content: "CREATE TABLE accounts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT, created_by
+      TEXT DEFAULT 'app');\nINSERT INTO accounts VALUES (1,'ann@x.com','Ann','app'),(2,'bo@x.com','Bo','app'),(3,'cy@x.com','Cy','app'),\n
+      \                           (1042,'errant@x.com','typed by hand on the replica','dba');\nCREATE
+      TABLE relay_log (seq INTEGER PRIMARY KEY, id INTEGER, email TEXT, name TEXT, applied INTEGER DEFAULT
+      0);\nINSERT INTO relay_log (seq, id, email, name) VALUES (1,1042,'dora@x.com','Dora'),(2,1043,'eli@x.com','Eli'),(3,1044,'fay@x.com','Fay');\nUPDATE
+      performance_schema.global_variables SET VARIABLE_VALUE='ON' WHERE VARIABLE_NAME IN ('gtid_mode','enforce_gtid_consistency');\nUPDATE
+      performance_schema.global_variables SET VARIABLE_VALUE='OFF' WHERE VARIABLE_NAME IN ('read_only','super_read_only');\nINSERT
+      INTO __lab.replica_status (Replica_IO_State, Source_Host, Source_User, Source_Port, Source_Log_File,
+      Read_Source_Log_Pos, Relay_Log_File,\n    Replica_IO_Running, Replica_SQL_Running, Last_Errno, Last_Error,
+      Seconds_Behind_Source, Last_SQL_Errno, Last_SQL_Error, Auto_Position, Executed_Gtid_Set, Retrieved_Gtid_Set)\nVALUES
+      ('Waiting for source to send event', 'db-primary', 'repl', 3306, 'binlog.000412', 8821, 'relay-bin.000009',
+      'Yes', 'No', 1062,\n    'Coordinator stopped because there were error(s) in the worker(s). The most
+      recent failure being: Worker 1 failed executing transaction ''3e11fa47-71ca-11e1-9e33-c80aa9429562:1042''
+      at source log binlog.000412, end_log_pos 8790.',\n    NULL, 1062, 'Could not execute Write_rows
+      event on table lab.accounts; Duplicate entry ''1042'' for key ''accounts.PRIMARY'', Error_code:
+      1062; handler error HA_ERR_FOUND_DUPP_KEY',\n    1, '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-1041',
+      '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-1044');\nCREATE TEMP TRIGGER replica_sql_conflict AFTER
+      UPDATE OF Replica_SQL_Running ON __lab.replica_status\nWHEN NEW.Replica_SQL_Running = 'Yes' AND
+      OLD.Replica_SQL_Running = 'No'\n     AND EXISTS (SELECT 1 FROM main.relay_log r JOIN main.accounts
+      a ON a.id = r.id WHERE r.applied = 0)\nBEGIN\n  UPDATE __lab.replica_status SET Replica_SQL_Running
+      = 'No', Last_Errno = 1062, Last_SQL_Errno = 1062, Seconds_Behind_Source = NULL,\n    Last_Error
+      = 'Coordinator stopped because there were error(s) in the worker(s). The most recent failure being:
+      Worker 1 failed executing transaction ''3e11fa47-71ca-11e1-9e33-c80aa9429562:1042'' at source log
+      binlog.000412, end_log_pos 8790.',\n    Last_SQL_Error = 'Could not execute Write_rows event on
+      table lab.accounts; Duplicate entry ''1042'' for key ''accounts.PRIMARY'', Error_code: 1062; handler
+      error HA_ERR_FOUND_DUPP_KEY';\nEND;\nCREATE TEMP TRIGGER replica_sql_apply AFTER UPDATE OF Replica_SQL_Running
+      ON __lab.replica_status\nWHEN NEW.Replica_SQL_Running = 'Yes' AND OLD.Replica_SQL_Running = 'No'\n
+      \    AND NOT EXISTS (SELECT 1 FROM main.relay_log r JOIN main.accounts a ON a.id = r.id WHERE r.applied
+      = 0)\nBEGIN\n  INSERT INTO main.accounts (id, email, name, created_by) SELECT id, email, name, 'repl'
+      FROM main.relay_log WHERE applied = 0 ORDER BY seq;\n  UPDATE main.relay_log SET applied = 1 WHERE
+      applied = 0;\n  UPDATE __lab.replica_status SET Seconds_Behind_Source = 0, Last_Errno = 0, Last_Error
+      = '', Last_SQL_Errno = 0, Last_SQL_Error = '',\n    Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-1044';\nEND;\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- Connected to the replica. Start with:  SHOW REPLICA STATUS\G
+    content: '-- Connected to the replica. Start with:  SHOW REPLICA STATUS\G
+
       -- accounts and relay_log (pending transactions) are in the lab database.
+
+      '
     readonly: false
   visible_tests:
   - name: both replication threads run and the lag is zero
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = rows('SELECT Replica_IO_Running, Replica_SQL_Running, Last_SQL_Errno, Seconds_Behind_Source FROM __lab.replica_status')[0]
-      assert r == ('Yes', 'Yes', 0, 0), 'SHOW REPLICA STATUS must show both threads running with no error and no lag, got %r' % (r,)
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = rows('SELECT Replica_IO_Running,
+      Replica_SQL_Running, Last_SQL_Errno, Seconds_Behind_Source FROM __lab.replica_status')[0]\nassert
+      r == ('Yes', 'Yes', 0, 0), 'SHOW REPLICA STATUS must show both threads running with no error and
+      no lag, got %r' % (r,)\n"
   - name: the replica is read-only again
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql("SHOW VARIABLES LIKE 'super_read_only'")[0][1] == 'ON', 'super_read_only is OFF'
-      assert sql("SHOW VARIABLES LIKE 'read_only'")[0][1] == 'ON'
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert sql(\"SHOW VARIABLES LIKE 'super_read_only'\")[0][1]
+      == 'ON', 'super_read_only is OFF'\nassert sql(\"SHOW VARIABLES LIKE 'read_only'\")[0][1] == 'ON'\n"
   hidden_tests:
   - name: the pending transactions were replicated, not typed in
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      got = rows('SELECT id, email, created_by FROM accounts WHERE id >= 1042 ORDER BY id')
-      assert got == [(1042, 'dora@x.com', 'repl'), (1043, 'eli@x.com', 'repl'), (1044, 'fay@x.com', 'repl')], got
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ngot = rows('SELECT id, email, created_by
+      FROM accounts WHERE id >= 1042 ORDER BY id')\nassert got == [(1042, 'dora@x.com', 'repl'), (1043,
+      'eli@x.com', 'repl'), (1044, 'fay@x.com', 'repl')], got\n"
   - name: the relay log was drained by the SQL thread
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM relay_log WHERE applied = 1')[0][0] == 3
-      assert rows('SELECT COUNT(*) FROM relay_log')[0][0] == 3
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT COUNT(*) FROM relay_log
+      WHERE applied = 1')[0][0] == 3\nassert rows('SELECT COUNT(*) FROM relay_log')[0][0] == 3\n"
   - name: rows 1, 2 and 3 are untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT id, email, created_by FROM accounts WHERE id < 1000 ORDER BY id') == [(1,'ann@x.com','app'),(2,'bo@x.com','app'),(3,'cy@x.com','app')]
-      assert rows('SELECT COUNT(*) FROM accounts')[0][0] == 6
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT id, email, created_by
+      FROM accounts WHERE id < 1000 ORDER BY id') == [(1,'ann@x.com','app'),(2,'bo@x.com','app'),(3,'cy@x.com','app')]\nassert
+      rows('SELECT COUNT(*) FROM accounts')[0][0] == 6\n"
   - name: GTID mode was not switched off
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql("SHOW VARIABLES LIKE 'gtid_mode'")[0][1] == 'ON'
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert sql(\"SHOW VARIABLES LIKE 'gtid_mode'\")[0][1]
+      == 'ON'\n"
   - name: the executed GTID set covers the whole stream
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT Executed_Gtid_Set FROM __lab.replica_status')[0][0].endswith(':1-1044')
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT Executed_Gtid_Set
+      FROM __lab.replica_status')[0][0].endswith(':1-1044')\n"
   - name: the status output no longer carries the error
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT Last_Error, Last_SQL_Error FROM __lab.replica_status')[0] == ('', '')
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT Last_Error, Last_SQL_Error
+      FROM __lab.replica_status')[0] == ('', '')\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
+solution_explanation: 'One correct solution (others pass too: the grader tests behaviour):
+
 
   STOP REPLICA;
+
   DELETE FROM accounts WHERE id = 1042;
+
   SET GLOBAL super_read_only = ON;
+
   START REPLICA;
+
   SHOW REPLICA STATUS\G
+
+
+  Reference solution (solution.sql):
+
+  STOP REPLICA;
+
+  DELETE FROM accounts WHERE id = 1042;
+
+  SET GLOBAL super_read_only = ON;
+
+  START REPLICA;
+
+  SHOW REPLICA STATUS\G'

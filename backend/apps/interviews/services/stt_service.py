@@ -293,9 +293,9 @@ def stt_config_for_frontend() -> dict:
         "transcribe_endpoint": "/api/interviews/stt/transcribe/" if uses_server else None,
         "max_blob_size_bytes": MAX_AUDIO_BYTES,
         "chunk_interval_ms": 4000,
-        # The client may cut the recording at pauses and transcribe the pieces while the
-        # candidate is still talking (only meaningful for the HTTP Whisper engines).
-        "segmented_stt": bool(use_fw or use_indic) and not use_local,
+        # The client cuts the recording at pauses and has each piece recognised while the
+        # candidate is still talking: the words tell it whether the answer is finished.
+        "segmented_stt": bool(use_fw or use_indic or use_local),
         # "wav": the client converts its recording to 16 kHz mono WAV before uploading.
         "stt_audio_format": "wav" if use_local else None,
         "stt_languages": _local_languages() if use_local and not use_indic else ["en", "hi", "te"],

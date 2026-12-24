@@ -1,4 +1,5 @@
-title: 'metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days'
+title: 'metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than
+  7 days'
 slug: database-retention-rollup-then-purge
 technology: database
 category: Fix
@@ -11,25 +12,34 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: |-
-  CONTEXT: metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
-
-  SYMPTOM / STARTING STATE: metrics_raw holds 25 days of 15-minute samples for 4 hosts. The dashboard only needs daily averages beyond a week. A previous purge deleted rows first and rolled up afterwards, so the daily table was built from nothing.
-
-  OBJECTIVE: Aggregate old raw samples into metrics_daily and delete exactly those raw rows, losing no information and never touching the recent 7 days.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+description: "CONTEXT: metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge
+  what is older than 7 days. A team runs this database administration workload and has raised a ticket;
+  the on-call engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT: FixitLab SQL editor. A real SQLite
+  engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would
+  query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only
+  fixture and your solution.sql, then runs hidden queries against the result.\n\nSYMPTOM / STARTING STATE:
+  metrics_raw holds 25 days of 15-minute samples for 4 hosts. The dashboard only needs daily averages
+  beyond a week. A previous purge deleted rows first and rolled up afterwards, so the daily table was
+  built from nothing.\n\nOBJECTIVE: Aggregate old raw samples into metrics_daily and delete exactly those
+  raw rows, losing no information and never touching the recent 7 days.\nTask: 'Today' is settings.today
+  (2026-10-26) and raw samples are kept for settings.keep_raw_days (7) days: samples older than 2026-10-19
+  00:00:00 are 'old'.\n\nIn solution.sql, in this order and as one atomic unit (use a transaction):\n
+  \ 1. insert into metrics_daily one row per (host, day) of the OLD samples: samples, avg_cpu and max_cpu;\n
+  \ 2. delete from metrics_raw exactly the old samples;\nAfter your script: no old raw sample remains,
+  all samples from 2026-10-19 on remain, and the sum of samples across metrics_daily equals the number
+  of deleted rows.\n\nschema.sql is read-only and applied before your script. Edit solution.sql, use Run
+  to see what each statement returns, then Check Solution to grade it.\n\nVERIFY: Check Solution applies
+  your script to a fresh database and runs visible and hidden tests against the result (rows, constraints,
+  indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut
+  such as deleting data or dropping a constraint fails the tests.\n\nLIMITATIONS: Real SQLite in memory.
+  The metadata tables are modelled facts written for the lab, not the output of a live server."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: roll up before you delete, in one transaction'
-initial_state: metrics_raw holds 25 days of 15-minute samples for 4 hosts. The dashboard only needs daily averages
-  beyond a week. A previous purge deleted rows first and rolled up afterwards, so the daily table was built from
-  nothing. solution.sql contains the starting point; the tests fail until you finish it.
+initial_state: metrics_raw holds 25 days of 15-minute samples for 4 hosts. The dashboard only needs daily
+  averages beyond a week. A previous purge deleted rows first and rolled up afterwards, so the daily table
+  was built from nothing. solution.sql contains the starting point; the tests fail until you finish it.
 hints:
 - order: 1
   cost: 0
@@ -37,22 +47,25 @@ hints:
     Wrap both in BEGIN; ... COMMIT; so a failure cannot leave half the work done.'
 - order: 2
   cost: 10
-  content: 'APPROACH - Old means ts < ''2026-10-19 00:00:00'' (today minus 7 days). Use the same condition in both
-    statements, ideally computed from settings: date((SELECT v FROM settings WHERE k = ''today''), ''-7 days'').'
+  content: 'APPROACH - Old means ts < ''2026-10-19 00:00:00'' (today minus 7 days). Use the same condition
+    in both statements, ideally computed from settings: date((SELECT v FROM settings WHERE k = ''today''),
+    ''-7 days'').'
 - order: 3
   cost: 25
-  content: WHICH TOOL - INSERT INTO metrics_daily (host, day, samples, avg_cpu, max_cpu) SELECT host, date(ts),
-    COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw WHERE ts < <cutoff> GROUP BY host, date(ts);
+  content: WHICH TOOL - INSERT INTO metrics_daily (host, day, samples, avg_cpu, max_cpu) SELECT host,
+    date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw WHERE ts < <cutoff> GROUP BY host,
+    date(ts);
 - order: 4
   cost: 40
-  content: NARROW DOWN - Cutting at midnight keeps every rolled-up day complete, so tomorrow's job cannot insert
-    a second row for the same (host, day) and hit the primary key.
+  content: NARROW DOWN - Cutting at midnight keeps every rolled-up day complete, so tomorrow's job cannot
+    insert a second row for the same (host, day) and hit the primary key.
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - DELETE FROM metrics_raw WHERE ts < <cutoff>; Verify SUM(samples) in metrics_daily equals
-    the number of deleted rows. Write the statements in solution.sql and use Run to check each one.
-summary: Aggregate old raw samples into metrics_daily and delete exactly those raw rows, losing no information and
-  never touching the recent 7 days.
+  content: NEAR-SOLUTION - DELETE FROM metrics_raw WHERE ts < <cutoff>; Verify SUM(samples) in metrics_daily
+    equals the number of deleted rows. Write the statements in solution.sql and use Run to check each
+    one.
+summary: Aggregate old raw samples into metrics_daily and delete exactly those raw rows, losing no information
+  and never touching the recent 7 days.
 estimated_minutes: 25
 xp_reward: 190
 prerequisites:
@@ -71,7 +84,8 @@ what_you_will_learn:
 - Choose a cutoff that keeps rolled-up days complete
 - Verify that the rollup accounts for every purged row
 limitations:
-- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of
+  a live server.
 environment:
   nodes:
   - role: primary
@@ -86,141 +100,103 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older than 7 days'
+  title: 'metrics_raw keeps every 15-minute sample forever: roll up to daily, then purge what is older
+    than 7 days'
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - BEGIN;
-  - INSERT INTO metrics_daily (host, day, samples, avg_cpu, max_cpu)
-  - SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw
-  - WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days') GROUP BY host, date(ts);
-  - DELETE FROM metrics_raw WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days');
-  - COMMIT;
+  commands_run: []
   reference_docs: database-engineering-zero-hero
 coding_mode: true
 coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  instructions: |
-    'Today' is settings.today (2026-10-26) and raw samples are kept for settings.keep_raw_days (7) days: samples older than 2026-10-19 00:00:00 are 'old'.
-
-    In solution.sql, in this order and as one atomic unit (use a transaction):
-      1. insert into metrics_daily one row per (host, day) of the OLD samples: samples, avg_cpu and max_cpu;
-      2. delete from metrics_raw exactly the old samples;
-    After your script: no old raw sample remains, all samples from 2026-10-19 on remain, and the sum of samples across metrics_daily equals the number of deleted rows.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  instructions: "'Today' is settings.today (2026-10-26) and raw samples are kept for settings.keep_raw_days
+    (7) days: samples older than 2026-10-19 00:00:00 are 'old'.\n\nIn solution.sql, in this order and
+    as one atomic unit (use a transaction):\n  1. insert into metrics_daily one row per (host, day) of
+    the OLD samples: samples, avg_cpu and max_cpu;\n  2. delete from metrics_raw exactly the old samples;\nAfter
+    your script: no old raw sample remains, all samples from 2026-10-19 on remain, and the sum of samples
+    across metrics_daily equals the number of deleted rows.\n\nschema.sql is read-only and applied before
+    your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to
+    grade it.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE metrics_raw (id INTEGER PRIMARY KEY, host TEXT NOT NULL, ts TEXT NOT NULL, cpu_pct REAL NOT NULL);
-      INSERT INTO metrics_raw (host, ts, cpu_pct) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2400)
-        SELECT 'h' || (n % 4), datetime('2026-10-01 00:00:00', '+' || (n * 15) || ' minutes'), 10 + (n % 50) FROM seq;
-      CREATE TABLE metrics_daily (host TEXT NOT NULL, day TEXT NOT NULL, samples INTEGER NOT NULL, avg_cpu REAL NOT NULL, max_cpu REAL NOT NULL, PRIMARY KEY (host, day));
-      CREATE TABLE settings (k TEXT PRIMARY KEY, v TEXT);
-      INSERT INTO settings VALUES ('today', '2026-10-26'), ('keep_raw_days', '7');
+    content: "CREATE TABLE metrics_raw (id INTEGER PRIMARY KEY, host TEXT NOT NULL, ts TEXT NOT NULL,
+      cpu_pct REAL NOT NULL);\nINSERT INTO metrics_raw (host, ts, cpu_pct) WITH RECURSIVE seq(n) AS (SELECT
+      1 UNION ALL SELECT n+1 FROM seq WHERE n < 2400)\n  SELECT 'h' || (n % 4), datetime('2026-10-01 00:00:00',
+      '+' || (n * 15) || ' minutes'), 10 + (n % 50) FROM seq;\nCREATE TABLE metrics_daily (host TEXT NOT
+      NULL, day TEXT NOT NULL, samples INTEGER NOT NULL, avg_cpu REAL NOT NULL, max_cpu REAL NOT NULL,
+      PRIMARY KEY (host, day));\nCREATE TABLE settings (k TEXT PRIMARY KEY, v TEXT);\nINSERT INTO settings
+      VALUES ('today', '2026-10-26'), ('keep_raw_days', '7');\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- BEGIN;
-      -- INSERT INTO metrics_daily ... SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) ... WHERE ts < ... GROUP BY ...;
+    content: '-- BEGIN;
+
+      -- INSERT INTO metrics_daily ... SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) ...
+      WHERE ts < ... GROUP BY ...;
+
       -- DELETE FROM metrics_raw WHERE ts < ...;
+
       -- COMMIT;
+
+      '
     readonly: false
   visible_tests:
   - name: no old samples remain and recent ones are kept
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar("SELECT COUNT(*) FROM metrics_raw WHERE ts < '2026-10-19 00:00:00'") == 0
-      assert scalar("SELECT COUNT(*) FROM metrics_raw WHERE ts >= '2026-10-19 00:00:00'") > 0
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar(\"SELECT COUNT(*) FROM
+      metrics_raw WHERE ts < '2026-10-19 00:00:00'\") == 0\nassert scalar(\"SELECT COUNT(*) FROM metrics_raw
+      WHERE ts >= '2026-10-19 00:00:00'\") > 0\n"
   hidden_tests:
   - name: the daily table accounts for every deleted sample
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      deleted = 2400 - scalar('SELECT COUNT(*) FROM metrics_raw')
-      assert scalar('SELECT SUM(samples) FROM metrics_daily') == deleted > 0, (scalar('SELECT SUM(samples) FROM metrics_daily'), deleted)
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndeleted = 2400 - scalar('SELECT COUNT(*)
+      FROM metrics_raw')\nassert scalar('SELECT SUM(samples) FROM metrics_daily') == deleted > 0, (scalar('SELECT
+      SUM(samples) FROM metrics_daily'), deleted)\n"
   - name: daily averages are correct
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      import sqlite3 as _s
-      c = _s.connect(':memory:')
-      c.executescript("CREATE TABLE metrics_raw (id INTEGER PRIMARY KEY, host TEXT, ts TEXT, cpu_pct REAL);")
-      for n in range(1, 2401):
-          c.execute("INSERT INTO metrics_raw (host, ts, cpu_pct) VALUES (?, datetime('2026-10-01 00:00:00', ?), ?)", ('h' + str(n % 4), '+' + str(n * 15) + ' minutes', 10 + (n % 50)))
-      want = c.execute("SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw WHERE ts < '2026-10-19 00:00:00' GROUP BY 1, 2 ORDER BY 1, 2").fetchall()
-      got = rows('SELECT host, day, samples, avg_cpu, max_cpu FROM metrics_daily ORDER BY host, day')
-      assert len(got) == len(want) and all(g[:3] == w[:3] and abs(g[3] - w[3]) < 1e-9 and g[4] == w[4] for g, w in zip(got, want))
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nimport sqlite3 as _s\nc = _s.connect(':memory:')\nc.executescript(\"CREATE
+      TABLE metrics_raw (id INTEGER PRIMARY KEY, host TEXT, ts TEXT, cpu_pct REAL);\")\nfor n in range(1,
+      2401):\n    c.execute(\"INSERT INTO metrics_raw (host, ts, cpu_pct) VALUES (?, datetime('2026-10-01
+      00:00:00', ?), ?)\", ('h' + str(n % 4), '+' + str(n * 15) + ' minutes', 10 + (n % 50)))\nwant =
+      c.execute(\"SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw WHERE ts
+      < '2026-10-19 00:00:00' GROUP BY 1, 2 ORDER BY 1, 2\").fetchall()\ngot = rows('SELECT host, day,
+      samples, avg_cpu, max_cpu FROM metrics_daily ORDER BY host, day')\nassert len(got) == len(want)
+      and all(g[:3] == w[:3] and abs(g[3] - w[3]) < 1e-9 and g[4] == w[4] for g, w in zip(got, want))\n"
   - name: days at the boundary are whole
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT MIN(day), MAX(day) FROM metrics_daily") == [('2026-10-01', '2026-10-18')]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows(\"SELECT MIN(day), MAX(day)
+      FROM metrics_daily\") == [('2026-10-01', '2026-10-18')]\n"
   - name: recent days were not rolled up
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar("SELECT COUNT(*) FROM metrics_daily WHERE day >= '2026-10-19'") == 0
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar(\"SELECT COUNT(*) FROM
+      metrics_daily WHERE day >= '2026-10-19'\") == 0\n"
   - name: the settings table is untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT k, v FROM settings ORDER BY k') == [('keep_raw_days','7'),('today','2026-10-26')]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT k, v FROM settings
+      ORDER BY k') == [('keep_raw_days','7'),('today','2026-10-26')]\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
-
-  BEGIN;
-  INSERT INTO metrics_daily (host, day, samples, avg_cpu, max_cpu)
-    SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct) FROM metrics_raw
-    WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days') GROUP BY host, date(ts);
-  DELETE FROM metrics_raw WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days');
-  COMMIT;
+solution_explanation: "One correct solution (others pass too: the grader tests behaviour):\n\nBEGIN;\nINSERT
+  INTO metrics_daily (host, day, samples, avg_cpu, max_cpu)\n  SELECT host, date(ts), COUNT(*), AVG(cpu_pct),
+  MAX(cpu_pct) FROM metrics_raw\n  WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days')
+  GROUP BY host, date(ts);\nDELETE FROM metrics_raw WHERE ts < date((SELECT v FROM settings WHERE k =
+  'today'), '-7 days');\nCOMMIT;\n\nReference solution (solution.sql):\nBEGIN;\nINSERT INTO metrics_daily
+  (host, day, samples, avg_cpu, max_cpu)\n  SELECT host, date(ts), COUNT(*), AVG(cpu_pct), MAX(cpu_pct)
+  FROM metrics_raw\n  WHERE ts < date((SELECT v FROM settings WHERE k = 'today'), '-7 days') GROUP BY
+  host, date(ts);\nDELETE FROM metrics_raw WHERE ts < date((SELECT v FROM settings WHERE k = 'today'),
+  '-7 days');\nCOMMIT;"

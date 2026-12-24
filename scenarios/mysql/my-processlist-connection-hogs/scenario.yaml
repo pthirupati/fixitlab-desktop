@@ -11,47 +11,57 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: |-
-  CONTEXT: Too many connections: who holds them and which can be killed safely?. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.
-
-  SYMPTOM / STARTING STATE: Error 1040 'Too many connections' at peak. Someone proposed killing everything in Sleep; that would also kill replication and the event scheduler.
-
-  OBJECTIVE: From a processlist snapshot, find the users holding a fifth of max_connections and the idle sessions that are safe to kill.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: The processlist is a written snapshot, not SHOW PROCESSLIST; thread pooling and max_user_connections limits are not modelled.
+description: "CONTEXT: Too many connections: who holds them and which can be killed safely?. A team runs
+  this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT:
+  FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables,
+  SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this
+  lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.\n\nSYMPTOM / STARTING
+  STATE: Error 1040 'Too many connections' at peak. Someone proposed killing everything in Sleep; that
+  would also kill replication and the event scheduler.\n\nOBJECTIVE: From a processlist snapshot, find
+  the users holding a fifth of max_connections and the idle sessions that are safe to kill.\nTask: processlist
+  and variables are a MODELLED SHOW PROCESSLIST and server variables.\n\nCreate in solution.sql:\n  connection_share(user,
+  total, sleeping, pct_of_max)\n      users that hold at least 20% of max_connections (pct_of_max = 100.0
+  * total / max_connections). Only count real client connections: ignore replication threads (command
+  'Binlog Dump'), the replica's internal threads (user 'system user', command 'Connect') and the event
+  scheduler (user 'event_scheduler', command 'Daemon'). `sleeping` counts the user's connections whose
+  command is 'Sleep'.\n  kill_candidates(id)\n      sessions that are safe to kill: command = 'Sleep'
+  and idle for MORE than wait_timeout seconds (the variable, not a constant), never the users system user,
+  event_scheduler, repl or root.\n\nThe checks change the snapshot and the variables afterwards.\n\nschema.sql
+  is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns,
+  then Check Solution to grade it.\n\nVERIFY: Check Solution applies your script to a fresh database and
+  runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct
+  SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping
+  a constraint fails the tests.\n\nLIMITATIONS: The processlist is a written snapshot, not SHOW PROCESSLIST;
+  thread pooling and max_user_connections limits are not modelled."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: read a processlist like an operator: clients versus server threads'
-initial_state: Error 1040 'Too many connections' at peak. Someone proposed killing everything in Sleep; that would
-  also kill replication and the event scheduler. solution.sql contains the starting point; the tests fail until
-  you finish it.
+initial_state: Error 1040 'Too many connections' at peak. Someone proposed killing everything in Sleep;
+  that would also kill replication and the event scheduler. solution.sql contains the starting point;
+  the tests fail until you finish it.
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Count what is on the box: 26 rows, but 3 of them (replication, system user, scheduler) are
-    not clients and must not count against max_connections here.'
+  content: 'ORIENT - Count what is on the box: 26 rows, but 3 of them (replication, system user, scheduler)
+    are not clients and must not count against max_connections here.'
 - order: 2
   cost: 10
-  content: APPROACH - A user's share is 100.0 * COUNT(*) / max_connections. Read max_connections from the variables
-    table so the report follows configuration.
+  content: APPROACH - A user's share is 100.0 * COUNT(*) / max_connections. Read max_connections from
+    the variables table so the report follows configuration.
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - ''Safe to kill'' means: a client session (not a server thread), asleep, and idle longer
-    than wait_timeout. The server would have closed it itself.'
+  content: 'WHICH TOOL - ''Safe to kill'' means: a client session (not a server thread), asleep, and idle
+    longer than wait_timeout. The server would have closed it itself.'
 - order: 4
   cost: 40
   content: 'NARROW DOWN - Equal to wait_timeout is not yet over the limit: use >.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - Filter server threads by BOTH user and command, then GROUP BY user with HAVING on the
-    percentage.
-summary: From a processlist snapshot, find the users holding a fifth of max_connections and the idle sessions that
-  are safe to kill.
+  content: NEAR-SOLUTION - Filter server threads by BOTH user and command, then GROUP BY user with HAVING
+    on the percentage.
+summary: From a processlist snapshot, find the users holding a fifth of max_connections and the idle sessions
+  that are safe to kill.
 estimated_minutes: 25
 xp_reward: 170
 prerequisites:
@@ -70,8 +80,8 @@ what_you_will_learn:
 - Compute connection share against max_connections
 - Define 'safe to kill' conservatively and from configuration
 limitations:
-- The processlist is a written snapshot, not SHOW PROCESSLIST; thread pooling and max_user_connections limits are
-  not modelled.
+- The processlist is a written snapshot, not SHOW PROCESSLIST; thread pooling and max_user_connections
+  limits are not modelled.
 environment:
   nodes:
   - role: primary
@@ -88,14 +98,14 @@ tasks:
 - id: task_1
   title: 'Too many connections: who holds them and which can be killed safely?'
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
   commands_run: []
@@ -105,174 +115,113 @@ coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  instructions: |
-    processlist and variables are a MODELLED SHOW PROCESSLIST and server variables.
-
-    Create in solution.sql:
-      connection_share(user, total, sleeping, pct_of_max)
-          users that hold at least 20% of max_connections (pct_of_max = 100.0 * total / max_connections). Only count real client connections: ignore replication threads (command 'Binlog Dump'), the replica's internal threads (user 'system user', command 'Connect') and the event scheduler (user 'event_scheduler', command 'Daemon'). `sleeping` counts the user's connections whose command is 'Sleep'.
-      kill_candidates(id)
-          sessions that are safe to kill: command = 'Sleep' and idle for MORE than wait_timeout seconds (the variable, not a constant), never the users system user, event_scheduler, repl or root.
-
-    The checks change the snapshot and the variables afterwards.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  instructions: "processlist and variables are a MODELLED SHOW PROCESSLIST and server variables.\n\nCreate
+    in solution.sql:\n  connection_share(user, total, sleeping, pct_of_max)\n      users that hold at
+    least 20% of max_connections (pct_of_max = 100.0 * total / max_connections). Only count real client
+    connections: ignore replication threads (command 'Binlog Dump'), the replica's internal threads (user
+    'system user', command 'Connect') and the event scheduler (user 'event_scheduler', command 'Daemon').
+    `sleeping` counts the user's connections whose command is 'Sleep'.\n  kill_candidates(id)\n      sessions
+    that are safe to kill: command = 'Sleep' and idle for MORE than wait_timeout seconds (the variable,
+    not a constant), never the users system user, event_scheduler, repl or root.\n\nThe checks change
+    the snapshot and the variables afterwards.\n\nschema.sql is read-only and applied before your script.
+    Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.\n"
   files:
   - path: schema.sql
-    content: |
-      -- MODELLED SHOW PROCESSLIST and server variables.
-      CREATE TABLE variables (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
-      INSERT INTO variables VALUES ('max_connections', 100), ('wait_timeout', 300);
-      CREATE TABLE processlist (id INTEGER PRIMARY KEY, user TEXT NOT NULL, host TEXT NOT NULL, db TEXT, command TEXT NOT NULL, time_s INTEGER NOT NULL, state TEXT);
-      INSERT INTO processlist(user, host, db, command, time_s, state) VALUES
-       ('app','10.0.1.5','shop','Sleep',900,NULL),('app','10.0.1.5','shop','Sleep',700,NULL),('app','10.0.1.6','shop','Sleep',400,NULL),
-       ('app','10.0.1.6','shop','Sleep',30,NULL),('app','10.0.1.7','shop','Query',2,'Sending data'),('app','10.0.1.7','shop','Sleep',301,NULL),
-       ('app','10.0.1.8','shop','Sleep',10,NULL),('app','10.0.1.8','shop','Sleep',500,NULL),('app','10.0.1.9','shop','Sleep',299,NULL),
-       ('app','10.0.1.9','shop','Sleep',900,NULL),('app','10.0.1.9','shop','Sleep',1000,NULL),('app','10.0.1.9','shop','Sleep',1100,NULL),
-       ('app','10.0.1.9','shop','Sleep',1200,NULL),('app','10.0.1.9','shop','Sleep',1300,NULL),('app','10.0.1.9','shop','Sleep',1400,NULL),
-       ('app','10.0.1.9','shop','Sleep',1500,NULL),('app','10.0.1.9','shop','Sleep',1600,NULL),('app','10.0.1.9','shop','Sleep',1700,NULL),
-       ('app','10.0.1.9','shop','Sleep',1800,NULL),('app','10.0.1.9','shop','Sleep',1900,NULL),
-       ('report','10.0.2.2','shop','Query',120,'Sending data'),('report','10.0.2.2','shop','Sleep',3000,NULL),
-       ('repl','10.0.3.3',NULL,'Binlog Dump',99999,'Master has sent all binlog to slave'),
-       ('system user','',NULL,'Connect',99999,'Replica has read all relay log'),
-       ('event_scheduler','localhost',NULL,'Daemon',99999,'Waiting on empty queue'),
-       ('root','localhost',NULL,'Query',0,'executing');
+    content: "-- MODELLED SHOW PROCESSLIST and server variables.\nCREATE TABLE variables (name TEXT PRIMARY
+      KEY, value INTEGER NOT NULL);\nINSERT INTO variables VALUES ('max_connections', 100), ('wait_timeout',
+      300);\nCREATE TABLE processlist (id INTEGER PRIMARY KEY, user TEXT NOT NULL, host TEXT NOT NULL,
+      db TEXT, command TEXT NOT NULL, time_s INTEGER NOT NULL, state TEXT);\nINSERT INTO processlist(user,
+      host, db, command, time_s, state) VALUES\n ('app','10.0.1.5','shop','Sleep',900,NULL),('app','10.0.1.5','shop','Sleep',700,NULL),('app','10.0.1.6','shop','Sleep',400,NULL),\n
+      ('app','10.0.1.6','shop','Sleep',30,NULL),('app','10.0.1.7','shop','Query',2,'Sending data'),('app','10.0.1.7','shop','Sleep',301,NULL),\n
+      ('app','10.0.1.8','shop','Sleep',10,NULL),('app','10.0.1.8','shop','Sleep',500,NULL),('app','10.0.1.9','shop','Sleep',299,NULL),\n
+      ('app','10.0.1.9','shop','Sleep',900,NULL),('app','10.0.1.9','shop','Sleep',1000,NULL),('app','10.0.1.9','shop','Sleep',1100,NULL),\n
+      ('app','10.0.1.9','shop','Sleep',1200,NULL),('app','10.0.1.9','shop','Sleep',1300,NULL),('app','10.0.1.9','shop','Sleep',1400,NULL),\n
+      ('app','10.0.1.9','shop','Sleep',1500,NULL),('app','10.0.1.9','shop','Sleep',1600,NULL),('app','10.0.1.9','shop','Sleep',1700,NULL),\n
+      ('app','10.0.1.9','shop','Sleep',1800,NULL),('app','10.0.1.9','shop','Sleep',1900,NULL),\n ('report','10.0.2.2','shop','Query',120,'Sending
+      data'),('report','10.0.2.2','shop','Sleep',3000,NULL),\n ('repl','10.0.3.3',NULL,'Binlog Dump',99999,'Master
+      has sent all binlog to slave'),\n ('system user','',NULL,'Connect',99999,'Replica has read all relay
+      log'),\n ('event_scheduler','localhost',NULL,'Daemon',99999,'Waiting on empty queue'),\n ('root','localhost',NULL,'Query',0,'executing');\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- Broken: counts every row and kills every sleeping session, including replication.
-      CREATE VIEW connection_share AS SELECT user, COUNT(*) AS total, 0 AS sleeping, COUNT(*) AS pct_of_max FROM processlist GROUP BY user;
-      CREATE VIEW kill_candidates AS SELECT id FROM processlist WHERE command = 'Sleep';
+    content: '-- Broken: counts every row and kills every sleeping session, including replication.
+
+      CREATE VIEW connection_share AS SELECT user, COUNT(*) AS total, 0 AS sleeping, COUNT(*) AS pct_of_max
+      FROM processlist GROUP BY user;
+
+      CREATE VIEW kill_candidates AS SELECT id FROM processlist WHERE command = ''Sleep'';
+
+      '
     readonly: false
   visible_tests:
   - name: the app user holds a fifth of the connections
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = rows('SELECT user, total, sleeping, pct_of_max FROM connection_share')
-      assert r == [('app', 20, 19, 20.0)], r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = rows('SELECT user, total, sleeping,
+      pct_of_max FROM connection_share')\nassert r == [('app', 20, 19, 20.0)], r\n"
   - name: only long-idle client sessions can be killed
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      ids = [x[0] for x in rows('SELECT id FROM kill_candidates')]
-      users = set(x[0] for x in rows('SELECT user FROM processlist WHERE id IN (%s)' % ','.join(map(str, ids or [0]))))
-      assert users == {'app', 'report'} and len(ids) == 17, (users, len(ids))
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nids = [x[0] for x in rows('SELECT id
+      FROM kill_candidates')]\nusers = set(x[0] for x in rows('SELECT user FROM processlist WHERE id IN
+      (%s)' % ','.join(map(str, ids or [0]))))\nassert users == {'app', 'report'} and len(ids) == 17,
+      (users, len(ids))\n"
   hidden_tests:
   - name: replication and scheduler threads are never candidates
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      bad = rows("SELECT p.user FROM processlist p JOIN kill_candidates k ON k.id = p.id WHERE p.user IN ('repl','system user','event_scheduler','root')")
-      assert bad == [], bad
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nbad = rows(\"SELECT p.user FROM processlist
+      p JOIN kill_candidates k ON k.id = p.id WHERE p.user IN ('repl','system user','event_scheduler','root')\")\nassert
+      bad == [], bad\n"
   - name: a session idle for exactly wait_timeout is not killed
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO processlist(user, host, command, time_s) VALUES ('x', 'h', 'Sleep', 300), ('x', 'h', 'Sleep', 301)")
-      ids = [x[0] for x in rows('SELECT id FROM kill_candidates')]
-      assert scalar("SELECT time_s FROM processlist WHERE id = ?", (max(ids),)) == 301 and 300 not in [scalar('SELECT time_s FROM processlist WHERE id = ?', (i,)) for i in ids if i > 26]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"INSERT INTO processlist(user,
+      host, command, time_s) VALUES ('x', 'h', 'Sleep', 300), ('x', 'h', 'Sleep', 301)\")\nids = [x[0]
+      for x in rows('SELECT id FROM kill_candidates')]\nassert scalar(\"SELECT time_s FROM processlist
+      WHERE id = ?\", (max(ids),)) == 301 and 300 not in [scalar('SELECT time_s FROM processlist WHERE
+      id = ?', (i,)) for i in ids if i > 26]\n"
   - name: the timeout comes from the variable
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE variables SET value = 1000 WHERE name = 'wait_timeout'")
-      t = [scalar('SELECT time_s FROM processlist WHERE id = ?', (i[0],)) for i in rows('SELECT id FROM kill_candidates')]
-      assert t and min(t) > 1000, t
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE variables SET value
+      = 1000 WHERE name = 'wait_timeout'\")\nt = [scalar('SELECT time_s FROM processlist WHERE id = ?',
+      (i[0],)) for i in rows('SELECT id FROM kill_candidates')]\nassert t and min(t) > 1000, t\n"
   - name: the percentage follows max_connections
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE variables SET value = 200 WHERE name = 'max_connections'")
-      assert rows('SELECT user FROM connection_share') == []   # app is now 10%
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE variables SET value
+      = 200 WHERE name = 'max_connections'\")\nassert rows('SELECT user FROM connection_share') == []
+      \  # app is now 10%\n"
   - name: a second heavy user is listed
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE variables SET value = 8 WHERE name = 'max_connections'")
-      r = dict((x[0], x[1]) for x in rows('SELECT user, total FROM connection_share'))
-      assert r == {'app': 20, 'report': 2}, r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE variables SET value
+      = 8 WHERE name = 'max_connections'\")\nr = dict((x[0], x[1]) for x in rows('SELECT user, total FROM
+      connection_share'))\nassert r == {'app': 20, 'report': 2}, r\n"
   - name: exactly 20 percent counts
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE variables SET value = 10 WHERE name = 'max_connections'")
-      r = dict((x[0], x[3]) for x in rows('SELECT user, total, sleeping, pct_of_max FROM connection_share'))
-      assert 'report' in r and r['report'] == 20.0, r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE variables SET value
+      = 10 WHERE name = 'max_connections'\")\nr = dict((x[0], x[3]) for x in rows('SELECT user, total,
+      sleeping, pct_of_max FROM connection_share'))\nassert 'report' in r and r['report'] == 20.0, r\n"
   - name: the snapshot has its internal threads
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM processlist') >= 26
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar('SELECT COUNT(*) FROM processlist')
+      >= 26\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
-
-  CREATE VIEW connection_share AS
-  SELECT user, COUNT(*) AS total,
-         SUM(CASE WHEN command = 'Sleep' THEN 1 ELSE 0 END) AS sleeping,
-         100.0 * COUNT(*) / (SELECT value FROM variables WHERE name = 'max_connections') AS pct_of_max
-  FROM processlist
-  WHERE command NOT IN ('Binlog Dump', 'Connect', 'Daemon') AND user NOT IN ('system user', 'event_scheduler')
-  GROUP BY user
-  HAVING 100.0 * COUNT(*) / (SELECT value FROM variables WHERE name = 'max_connections') >= 20;
-
-  CREATE VIEW kill_candidates AS
-  SELECT id FROM processlist
-  WHERE command = 'Sleep'
-    AND time_s > (SELECT value FROM variables WHERE name = 'wait_timeout')
-    AND user NOT IN ('system user', 'event_scheduler', 'repl', 'root');
+solution_explanation: "One correct solution (others pass too: the grader tests behaviour):\n\nCREATE VIEW
+  connection_share AS\nSELECT user, COUNT(*) AS total,\n       SUM(CASE WHEN command = 'Sleep' THEN 1
+  ELSE 0 END) AS sleeping,\n       100.0 * COUNT(*) / (SELECT value FROM variables WHERE name = 'max_connections')
+  AS pct_of_max\nFROM processlist\nWHERE command NOT IN ('Binlog Dump', 'Connect', 'Daemon') AND user
+  NOT IN ('system user', 'event_scheduler')\nGROUP BY user\nHAVING 100.0 * COUNT(*) / (SELECT value FROM
+  variables WHERE name = 'max_connections') >= 20;\n\nCREATE VIEW kill_candidates AS\nSELECT id FROM processlist\nWHERE
+  command = 'Sleep'\n  AND time_s > (SELECT value FROM variables WHERE name = 'wait_timeout')\n  AND user
+  NOT IN ('system user', 'event_scheduler', 'repl', 'root');\n\nReference solution (solution.sql):\nCREATE
+  VIEW connection_share AS\nSELECT user, COUNT(*) AS total,\n       SUM(CASE WHEN command = 'Sleep' THEN
+  1 ELSE 0 END) AS sleeping,\n       100.0 * COUNT(*) / (SELECT value FROM variables WHERE name = 'max_connections')
+  AS pct_of_max\nFROM processlist\nWHERE command NOT IN ('Binlog Dump', 'Connect', 'Daemon') AND user
+  NOT IN ('system user', 'event_scheduler')\nGROUP BY user\nHAVING 100.0 * COUNT(*) / (SELECT value FROM
+  variables WHERE name = 'max_connections') >= 20;\n\nCREATE VIEW kill_candidates AS\nSELECT id FROM processlist\nWHERE
+  command = 'Sleep'\n  AND time_s > (SELECT value FROM variables WHERE name = 'wait_timeout')\n  AND user
+  NOT IN ('system user', 'event_scheduler', 'repl', 'root');"

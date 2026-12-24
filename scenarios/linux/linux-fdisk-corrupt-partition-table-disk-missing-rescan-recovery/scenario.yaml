@@ -3,40 +3,7 @@ slug: linux-fdisk-corrupt-partition-table-disk-missing-rescan-recovery
 difficulty: hard
 category: Fix
 technology: linux
-description: 'CONTEXT: A team operating Linux administration has raised a ticket for `Recover a Corrupted
-  Partition Table and Remount Data`. A customer-facing workflow is degraded and the on-call engineer (you)
-  must diagnose and resolve it. Business impact: reduced service reliability and blocked users until the
-  underlying state is repaired.
-
-  ENVIRONMENT: You are working in FixitLab''s offline Linux practice server. The architecture is a single
-  lab-primary node exposing terminal and config files under /etc and /var; treat it as the production
-  host for this incident. All tools run locally — no paid APIs or external cloud calls are required.
-
-  SYMPTOM / STARTING STATE: RHEL 9 server. fdisk -l /dev/sdc shows the disk but NO partitions — the table
-
-  is gone. /data is not mounted. /etc/fstab references the old partition. The application
-
-  that depends on /data is failing.
-
-  OBJECTIVE: Inspect the damage with fdisk -l /dev/sdc (no partition present); Recreate the primary partition
-  with fdisk /dev/sdc; {''Lay a filesystem back down'': ''mkfs.xfs /dev/sdc1''}. Acceptance criteria:
-  the change is minimal and reversible, and success means `check.sh` exits successfully.
-
-  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
-  already on the host. Make the smallest configuration change that moves the system toward the objective
-  (edit the relevant terminal and config files under /etc and /var), changing one thing at a time. Check
-  your work continuously against the objective — success means `check.sh` exits successfully.
-
-  VERIFY: Re-run the same check the grader uses and confirm `check.sh` exits successfully. Capture the
-  before/after output as evidence. Success criteria: the objective''s healthy state holds on a repeat
-  check, not just once.
-
-  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
-  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
-  Never stack unverified changes.
-
-  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
-  marker files — the checker validates real system state.'
+description: 'CONTEXT: Ticket: Recover a Corrupted Partition Table and Remount Data.'
 initial_state: 'RHEL 9 server. fdisk -l /dev/sdc shows the disk but NO partitions — the table
 
   is gone. /data is not mounted. /etc/fstab references the old partition. The application
@@ -65,46 +32,40 @@ topics_covered:
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — what to observe and why:
-
-    Do not touch anything yet. First observe the symptom: recover a corrupted partition table and remount
-    data is not behaving as the scenario objectives require. This lab is about recover a corrupted partition
-    table and remount data — how recover a corrupted partition table and remount data behaves in a Linux
-    administration environment. Read the objectives and the current state, and note precisely what looks
-    wrong versus healthy before you form any theory.'
+  content: 'Symptom: RHEL 9 server. fdisk -l /dev/sdc shows the disk but NO partitions — the table is
+    gone. /data is not mounted. /etc/fstab references the old partition. The application that depends
+    on /data is failing. Look before changing anything.'
 - order: 2
   cost: 10
-  content: 'APPROACH — the troubleshooting method:
-
-    Work from evidence, not guesses. For recover a corrupted partition table and remount data problems
-    the reliable method is: (1) reproduce/observe the failure, (2) narrow from the whole system down to
-    the one component that owns the symptom, (3) change exactly one thing, (4) re-check. Fix the underlying
-    misconfiguration you identified (not just the noisy log line), changing one thing at a time.'
+  content: 'First goal: Inspect the damage with fdisk -l /dev/sdc (no partition present).'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — the diagnostic command(s):
-
-    Run `df -h` and `du -xh /var /tmp /home | sort -h | tail -20` for large paths.'
+  content: Start by running `fdisk -l /dev/sdc` and read what it tells you.
 - order: 4
   cost: 40
-  content: 'NARROW DOWN — isolate the subsystem:
-
-    1. Find which mount is 100% — often `/` or `/var`.
-
-    2. `journalctl --disk-usage` and old logs under `/var/log`.
-
-    3. Look for core dumps, temp files, or oversized application data.'
+  content: 'Then: Recreate the primary partition with fdisk /dev/sdc; Lay a filesystem back down: mkfs.xfs
+    /dev/sdc1; Remount at /data and correct the /etc/fstab entry.'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
+  content: 'Full walkthrough:
 
-    1. Remove or rotate the largest safe files (logs, caches, old packages).
+    1. fdisk -l /dev/sdc
 
-    2. `df -h` should show free space on the affected mount.
+    2. printf ''n\np\n\n\n\nw\n'' | fdisk /dev/sdc
 
-    3. Retry the command that failed with ''No space left on device''.
+    3. mkfs.xfs -f /dev/sdc1
 
-    WHY: many services fail cryptically when disk is full.'
+    4. sed -i ''/\/data/d'' /etc/fstab
+
+    5. mkdir -p /data
+
+    6. mount /dev/sdc1 /data
+
+    7. echo ''/dev/sdc1 /data xfs defaults 0 0'' >> /etc/fstab
+
+    8. logger ''recovered partition table on /dev/sdc''
+
+    Finish by checking: Record the recovery so the change is auditable.'
 requires_companion_hosts: false
 dual_terminal: false
 jira_priority: Medium
@@ -152,8 +113,39 @@ tasks:
     script: check.sh
     error_message: Validation did not pass. Re-read the objectives and Hint 2 diagnostic steps.
 solution:
-  summary: Identify the misconfiguration affecting this linux lab and apply the minimal fix.
+  summary: 'Inspect the damage with fdisk -l /dev/sdc (no partition present); Recreate the primary partition
+    with fdisk /dev/sdc; Lay a filesystem back down: mkfs.xfs /dev/sdc1; Remount at /data and correct
+    the /etc/fstab entry; Record the recovery so the change is auditable.'
   files_changed: []
   commands_run:
-  - bash check.sh
+  - fdisk -l /dev/sdc
+  - printf 'n\np\n\n\n\nw\n' | fdisk /dev/sdc
+  - mkfs.xfs -f /dev/sdc1
+  - sed -i '/\/data/d' /etc/fstab
+  - mkdir -p /data
+  - mount /dev/sdc1 /data
+  - echo '/dev/sdc1 /data xfs defaults 0 0' >> /etc/fstab
+  - logger 'recovered partition table on /dev/sdc'
   reference_docs: linux-fundamentals
+solution_explanation: 'Reference solution: Inspect the damage with fdisk -l /dev/sdc (no partition present);
+  Recreate the primary partition with fdisk /dev/sdc; Lay a filesystem back down: mkfs.xfs /dev/sdc1;
+  Remount at /data and correct the /etc/fstab entry; Record the recovery so the change is auditable.
+
+
+  Commands:
+
+  1. fdisk -l /dev/sdc
+
+  2. printf ''n\np\n\n\n\nw\n'' | fdisk /dev/sdc
+
+  3. mkfs.xfs -f /dev/sdc1
+
+  4. sed -i ''/\/data/d'' /etc/fstab
+
+  5. mkdir -p /data
+
+  6. mount /dev/sdc1 /data
+
+  7. echo ''/dev/sdc1 /data xfs defaults 0 0'' >> /etc/fstab
+
+  8. logger ''recovered partition table on /dev/sdc'''

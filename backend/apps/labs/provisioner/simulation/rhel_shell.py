@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import traceback
+import sys
 import shlex
 import time
 from typing import Callable
@@ -19,6 +21,9 @@ def redis_bind_ok(state) -> bool:
         if words[:1] == ["bind"] and not {"127.0.0.1", "0.0.0.0", "*"} & set(words[1:]):
             return False
     return True
+
+
+OUT_OF_BAND = ("ipmitool ", "aws ", "az ", "gcloud ", "openstack ", "govc ")
 
 
 class RHELShell:
@@ -265,13 +270,18 @@ class RHELShell:
             # VM freezes this Lab Server terminal (SSH would also refuse).
             self._sync_host_power_from_bridges(session_id)
 
-        # ipmitool talks to the BMC out of band, so it works while the chassis is off: it is how you power it on.
-        if getattr(self.state, "_host_powered_off", False) and not line.startswith("ipmitool "):
+        # Management CLIs run against the BMC or the cloud API, not inside the guest, so they keep working while the
+        # guest is off: they are how you inspect it and power it on again.
+        if getattr(self.state, "_host_powered_off", False) and not line.startswith(OUT_OF_BAND):
             self.state.last_exit_code = 255
             return (
                 "Connection to Lab Server closed — host is powered off.\r\n"
                 "Power the instance/VM/chassis on from the console (or BMC), then reconnect."
             )
+        # for / while / if / case blocks: the control flow runs here, each command inside comes back through run().
+        from . import shell_lang
+        if shell_lang.is_compound(line):
+            return shell_lang.run_compound(self, line)
         # Job control: `cmd &` starts a background job; `kill %n` addresses jobs.
         if re.search(r"(?<![&|\\])&\s*$", line) and not line.endswith("&&"):
             from . import shell_term
@@ -307,10 +317,13 @@ class RHELShell:
         assign = self._parse_assignment(line)
         if assign is not None:
             names_values, remainder = assign
+            substituted = False
             for k, v in names_values:
-                self.state.env[k] = self._expand(v)
+                substituted = substituted or "$(" in v.replace("$((", "") or "`" in v
+                self.state.env[k] = self._assignment_value(v)
             if not remainder.strip():
-                self.state.last_exit_code = 0
+                if not substituted:  # `x=$(cmd)` reports the command's status
+                    self.state.last_exit_code = 0
                 return ""
             line = remainder
 
@@ -335,6 +348,15 @@ class RHELShell:
         # the line so EVERY command — not just echo — can capture stdout/stderr
         # to the VFS. Returns the cleaned command plus redirect targets.
         line, redirect = self._extract_redirect(line)
+
+        # `cmd < file` and `cmd <<< word` feed the command's standard input.
+        if "<" in line:
+            line, stdin, problem = self._extract_input(line)
+            if problem:
+                self.state.last_exit_code = 1
+                return problem
+            if stdin is not None:
+                return self._apply_redirect(self.run_with_stdin(line, stdin), redirect)
 
         try:
             _hp = shlex.split(line)
@@ -383,6 +405,7 @@ class RHELShell:
             "cat": self._cmd_cat,
             "echo": self._cmd_echo,
             "true": self._cmd_true,
+            ":": self._cmd_true,
             "false": self._cmd_false,
             "cut": self._cmd_cut,
             "tr": self._cmd_tr,
@@ -597,6 +620,12 @@ class RHELShell:
             "halt": self._cmd_poweroff,
         }
 
+        from .base_filters import COMMANDS as _filters
+        if cmd in _filters:
+            out = _filters[cmd](self, parts[1:])
+            self.state.last_exit_code = out.code
+            return self._apply_redirect(out, redirect)
+
         fn = dispatch.get(cmd)
         if fn:
             # Default to success; commands that fail set their own non-zero code.
@@ -747,33 +776,71 @@ class RHELShell:
 
     _ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=")
 
+    @staticmethod
+    def _word_end(text: str, i: int) -> int:
+        """Index just past the shell word starting at ``i``: quotes, backticks and ``$( )`` keep their spaces."""
+        closers: list[str] = []
+        while i < len(text):
+            ch, top = text[i], closers[-1] if closers else ""
+            if ch == "\\" and top != "'":
+                i += 2
+                continue
+            if ch == top:
+                closers.pop()
+            elif top == "'":
+                pass
+            elif text.startswith("$(", i):
+                closers.append(")")
+                i += 1
+            elif ch == '"' or (top != '"' and ch in "'`("):
+                closers.append(")" if ch == "(" else ch)
+            elif not closers and ch.isspace():
+                break
+            i += 1
+        return min(i, len(text))
+
     def _parse_assignment(self, line: str):
         """Peel leading ``VAR=value`` words off a command line.
 
-        Returns ``(name_value_pairs, remainder)`` when the line begins with at
-        least one assignment, else ``None``. Handles quoted values and the
-        ``VAR=v cmd args`` prefix form. Only splits on unquoted whitespace.
+        Returns ``(name_value_pairs, remainder)`` when the line begins with at least one assignment, else ``None``.
+        Values stay as typed (quotes and substitutions intact) and so does the remainder, so both expand as in bash.
         """
-        try:
-            tokens = shlex.split(line, posix=True)
-        except ValueError:
-            return None
-        if not tokens or not self._ASSIGN_RE.match(tokens[0]):
-            return None
         pairs: list[tuple[str, str]] = []
-        idx = 0
-        for tok in tokens:
-            if self._ASSIGN_RE.match(tok):
-                k, v = tok.split("=", 1)
-                pairs.append((k, v))
-                idx += 1
-            else:
+        i = 0
+        while i < len(line):
+            end = self._word_end(line, i)
+            word = line[i:end]
+            if not self._ASSIGN_RE.match(word):
                 break
-        # Rebuild the remainder from the original (still-quoted) line so command
-        # parsing downstream keeps quoting intact.
-        remainder_tokens = tokens[idx:]
-        remainder = " ".join(shlex.quote(t) for t in remainder_tokens)
-        return pairs, remainder
+            pairs.append(tuple(word.split("=", 1)))
+            i = end
+            while i < len(line) and line[i].isspace():
+                i += 1
+        return (pairs, line[i:]) if pairs else None
+
+    def _assignment_value(self, raw: str) -> str:
+        """Quote removal and expansion for the right-hand side of ``VAR=value`` (no globbing or word splitting)."""
+        def expand(text: str) -> str:
+            return self._expand_vars(self._expand_command_subst(self._expand_arith(text)))
+
+        out, plain, i = [], 0, 0
+        while i < len(raw):
+            ch = raw[i]
+            if raw.startswith("$(", i) or ch == "`":
+                i = self._word_end(raw, i) if ch == "`" else self._word_end(raw, i + 1)
+                continue
+            if ch in "'\"":
+                end = self._word_end(raw, i)
+                close = i + 1
+                while close < end and raw[close] != ch:
+                    close = self._word_end(raw, close + 1) if raw.startswith("$(", close) else close + 1
+                out.append(expand(self._expand_tilde(raw[plain:i])))
+                out.append(raw[i + 1:close] if ch == "'" else expand(raw[i + 1:close]))
+                i = plain = close + 1
+                continue
+            i += 1
+        out.append(expand(self._expand_tilde(raw[plain:])))
+        return "".join(out)
 
     def _expand(self, line: str) -> str:
         """Perform the common word expansions on a command line.
@@ -1182,6 +1249,37 @@ class RHELShell:
         if data is None:
             return None
         return data.splitlines()
+
+    def _extract_input(self, line: str) -> tuple[str, str | None, str]:
+        """Split an unquoted `< file` or `<<< word` off a command: (command, stdin or None, error)."""
+        quote, i = "", 0
+        while i < len(line):
+            ch = line[i]
+            if ch == "\\" and quote != "'":
+                i += 2
+                continue
+            if quote:
+                quote = "" if ch == quote else quote
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "<":
+                here = line.startswith("<<<", i)
+                if not here and line[i:i + 2] in ("<<", "<("):
+                    return line, None, ""
+                m = re.match(r"""\s*("[^"]*"|'[^']*'|[^\s<>|]+)""", line[i + (3 if here else 1):])
+                if not m:
+                    return line, None, "bash: syntax error near unexpected token `newline'"
+                word = m.group(1)
+                rest = (line[:i] + line[i + (3 if here else 1) + m.end():]).strip()
+                word = word[1:-1] if word[:1] in "'\"" else word
+                if here:
+                    return rest, word + "\n", ""
+                content = self.state.read_file(word)
+                if content is None:
+                    return line, None, f"bash: {word}: No such file or directory"
+                return rest, content, ""
+            i += 1
+        return line, None, ""
 
     def _extract_redirect(self, line: str) -> tuple[str, dict | None]:
         """Split trailing redirection operators off a command line.
@@ -1839,6 +1937,11 @@ class RHELShell:
                 return f"No files found for {unit}.service."
             # A masked unit still reports as not-found by name here; everything
             # else that references a real unit needs it to exist.
+            # systemd's own daemons are always present, whether or not the lab models them.
+            if action in ("start", "restart", "reload", "try-restart") and unit in (
+                    "systemd-journald", "systemd-logind", "systemd-udevd", "systemd-timesyncd", "systemd-resolved"):
+                return ""
+            self.state.last_exit_code = 5
             return f"Unit {unit}.service could not be found."
 
         if action == "status":
@@ -3379,7 +3482,14 @@ class RHELShell:
             return body
         return json.dumps(body, separators=(",", ":"))
 
-    def _cmd_curl(self, p: list[str]) -> str:
+    def _cmd_curl(self, parts: list[str]) -> str:
+        out = self._curl_output(parts)
+        failed = re.match(r"curl: \((\d+)\)", str(out))
+        if failed:
+            self.state.last_exit_code = int(failed.group(1))
+        return out
+
+    def _curl_output(self, p: list[str]) -> str:
         sock = self._curl_flag_value(p, "--unix-socket", "--abstract-unix-socket")
         if sock.endswith("docker.sock"):
             return self._cmd_curl_docker_socket(p)
@@ -3566,6 +3676,13 @@ class RHELShell:
             names = [a for a in p[p.index("install") + 1:] if not a.startswith("-")]
             if not names:
                 return "Error: Need to pass a list of pkgs to install"
+            from .catalogs import unknown_packages
+            missing = unknown_packages(self, names)
+            if missing:
+                self.state.last_exit_code = 1
+                return ("Updating Subscription Management repositories.\n" +
+                        "\n".join(f"No match for argument: {n}" for n in missing) +
+                        "\nError: Unable to find a match: " + " ".join(missing))
             return self._dnf_install(names, assume_yes=self._assume_yes(p))
         if "remove" in line or "erase" in line:
             verb = "remove" if "remove" in p else "erase"
@@ -3597,7 +3714,55 @@ class RHELShell:
             return ""
         if "makecache" in p:
             return "Metadata cache created."
-        return "dnf: command completed (lab)"
+        if p[1:2] == ["module"]:
+            return self._dnf_module([a for a in p[2:] if not a.startswith("-")])
+        if "history" in p:
+            rows = ["ID     | Command line             | Date and time    | Action(s)      | Altered",
+                    "-" * 80]
+            if getattr(self.state, "patching_done", False):
+                rows.append("     2 | update                   | 2026-12-24 09:12 | Upgrade        |    4")
+            rows.append("     1 |                          | 2026-11-02 08:00 | Install        |  412 EE")
+            return "\n".join(rows)
+        verb = next((a for a in p[1:] if not a.startswith("-")), "")
+        self.state.last_exit_code = 1
+        return f"No such command: {verb}. Please use /usr/bin/dnf --help"
+
+    def _dnf_module(self, args: list[str]) -> str:
+        """`dnf module`: AppStream streams, with the enabled one remembered for this lab."""
+        streams = {"nodejs": ("18", "20"), "postgresql": ("13", "15", "16"), "nginx": ("1.22", "1.24"), "python39": ("3.9",)}
+        from .lw_core import lx
+
+        enabled = lx(self.state).setdefault("dnf_modules", {})
+        verb, specs = (args[0] if args else "list"), args[1:]
+        if verb == "list":
+            rows = ["Red Hat Enterprise Linux 9 for x86_64 - AppStream (RPMs)", "Name          Stream      Summary"]
+            rows += [f"{name:<13} {v + (' [e]' if enabled.get(name) == v else ''):<11} {name} module"
+                     for name, versions in streams.items() if not specs or name in specs for v in versions]
+            return "\n".join(rows + ["", "Hint: [d]efault, [e]nabled, [x]disabled, [i]nstalled"])
+        if verb not in ("enable", "reset", "disable", "info"):
+            self.state.last_exit_code = 1
+            return f"No such command: module {verb}. Please use /usr/bin/dnf --help"
+        if not specs:
+            self.state.last_exit_code = 1
+            return "Error: Need to pass a list of modules"
+        out = []
+        for spec in specs:
+            name, _, stream = spec.partition(":")
+            if name not in streams or (stream and stream not in streams[name]):
+                self.state.last_exit_code = 1
+                return f"Error: Problems in request:\nmissing groups or modules: {spec}"
+            if verb == "enable":
+                if enabled.get(name, stream) != stream and stream:
+                    self.state.last_exit_code = 1
+                    return f"Error: It is not possible to switch enabled streams of module '{name}'. Reset the module first."
+                enabled[name] = stream or streams[name][-1]
+                out.append(f"Enabling module streams:\n {name}  {enabled[name]}")
+            elif verb == "info":
+                out.append(f"Name        : {name}\nStreams     : {', '.join(streams[name])}")
+            else:
+                enabled.pop(name, None)
+                out.append(f"{'Resetting' if verb == 'reset' else 'Disabling'} modules:\n {name}")
+        return "\n".join(out + ["Complete!"])
 
     def _dnf_info(self, names: list[str]) -> str:
         from .rhel_os import PACKAGE_CATALOG, resolve_package_name
@@ -3890,7 +4055,8 @@ class RHELShell:
         # -V / --verify : no discrepancies in the sim.
         if "V" in qflags or "--verify" in p:
             return ""
-        return "rpm: OK"
+        self.state.last_exit_code = 1
+        return "rpm: no arguments given"
 
     def _rpm_owner(self, path: str) -> str | None:
         """Which installed catalog package owns a binary/config path (or None)."""
@@ -4003,6 +4169,12 @@ class RHELShell:
         return "Reading package lists... Done"
 
     def _apt_install(self, names: list[str], assume_yes: bool) -> str:
+        from .catalogs import unknown_packages
+        missing = unknown_packages(self, names)
+        if missing:
+            self.state.last_exit_code = 100
+            return ("Reading package lists... Done\nBuilding dependency tree... Done\n" +
+                    "\n".join(f"E: Unable to locate package {n}" for n in missing))
         from .rhel_os import PACKAGE_CATALOG, resolve_package_name
         state = self.state
         plan: list[str] = []
@@ -4120,27 +4292,27 @@ class RHELShell:
         return f"{kb / 1024:.1f} MB"
 
     def _cmd_docker(self, p: list[str]) -> str:
-        if len(p) < 2:
-            return "docker: missing command"
-        sub = p[1]
-        if sub == "ps":
-            return "CONTAINER ID   IMAGE          STATUS         NAMES\nabc123         nginx:latest   Up 2 hours     web"
-        if sub == "images":
-            return "REPOSITORY   TAG       IMAGE ID       CREATED        SIZE\nnginx        latest    abcdef123456   2 weeks ago    142MB"
-        if sub == "run":
-            return "abc123def456789"
-        if sub == "logs":
-            return "2026-06-14T10:00:00 nginx started"
-        if sub == "inspect":
-            return '{"State":{"Status":"running"},"Config":{"Image":"nginx:latest"}}'
-        if sub == "exec":
-            return "OCI runtime exec failed: container not running (lab — start container first)"
-        return f"docker {sub}: OK (lab)"
+        """`docker` on a lab whose modules do not already register an engine: the same daemon model, per shell."""
+        from types import SimpleNamespace
 
-    def _cmd_kubectl(self, p: list[str]) -> str:
+        from .docker_state import DockerState
+        from .simulation_modules import _handle_docker
+
+        engine = getattr(self, "_docker_engine", None)
+        if engine is None:
+            engine = self._docker_engine = SimpleNamespace(docker=DockerState(getattr(self.state, "scenario_slug", "") or ""),
+                                                           _container_running=False)
+        out = _handle_docker(engine, p, " ".join(p), self)
+        self.state.last_exit_code = getattr(out, "code", 1 if str(out).startswith(("Error", "docker:", "Cannot connect")) else 0)
+        return out
+
+    def k8s_cluster(self):
+        """The cluster kubectl, istioctl and linkerd all see."""
         from .k8s_cluster import K8sCluster
-        from .simulation_modules import _handle_kubectl
 
+        engine = getattr(self, "_engine", None)
+        if getattr(engine, "cluster", None) is not None:
+            return engine.cluster
         if not hasattr(self, "_k8s_cluster"):
             slug = getattr(self.state, "scenario_slug", "") or ""
             sid = getattr(self.state, "session_id", "") or ""
@@ -4149,6 +4321,12 @@ class RHELShell:
         if sid := getattr(self.state, "session_id", "") or "":
             cluster.session_id = sid
             cluster.sync_from_vmware_bridge()
+        return cluster
+
+    def _cmd_kubectl(self, p: list[str]) -> str:
+        from .simulation_modules import _handle_kubectl
+
+        cluster = self.k8s_cluster()
         # `kubectl -n ns get pods`: global flags may come before the subcommand.
         lead, rest = [], list(p[1:])
         while rest and rest[0].startswith("-"):
@@ -4160,26 +4338,19 @@ class RHELShell:
             p = [p[0], *rest, *lead]
         line = " ".join(p)
         out = _handle_kubectl(cluster, p, line, self)
-        return out if out is not None else f"kubectl {' '.join(p[1:])}: OK (lab)"
+        if out is None:
+            self.state.last_exit_code = 1
+            return f'error: unknown command "{p[1] if len(p) > 1 else ""}" for "kubectl"'
+        if out.startswith(("error:", "Error from server")):
+            self.state.last_exit_code = 1
+        return out
 
     def _cmd_aws(self, p: list[str]) -> str:
-        from .simulation_modules import _handle_aws_cli_local
+        from .aws_cli import run
 
-        line = " ".join(p)
-        sid = getattr(self.state, "session_id", "") or ""
-        if sid:
-            try:
-                from apps.vmware_sim import terraform_engine as te
-
-                slug = getattr(self.state, "scenario_slug", "") or ""
-                te._ensure(sid, slug)
-                res = te.apply_action(sid, "aws_cli", {"command": line.strip()})
-                if res.get("ok"):
-                    return res.get("output") or ""
-                return res.get("error") or "Error"
-            except Exception:  # noqa: BLE001
-                pass
-        return _handle_aws_cli_local(line.strip())
+        out = run(self, p)
+        self.state.last_exit_code = out.code
+        return out
 
     def _cmd_argocd(self, p: list[str]) -> str:
         """GitOps Argo CD CLI — reads /opt/gitops application state."""
@@ -4187,6 +4358,11 @@ class RHELShell:
         app = self.state.read_file("/opt/gitops/application.yaml") or ""
         if not args or args[0] in ("version", "--help", "help"):
             return "argocd: v2.10.0+lab\n"
+        if args[:2] == ["cluster", "list"]:
+            return ("SERVER                          NAME        VERSION  STATUS      MESSAGE  PROJECT\n"
+                    "https://kubernetes.default.svc  in-cluster  1.29     Successful")
+        if args[:2] == ["proj", "list"]:
+            return "NAME     DESCRIPTION  DESTINATIONS  SOURCES\ndefault               *,*           *"
         if args[0] == "app" and len(args) >= 2:
             sub = args[1]
             name = args[2] if len(args) > 2 else "webapp"
@@ -4203,7 +4379,8 @@ class RHELShell:
                     fixed = app.replace("OutOfSync", "Synced").replace("Degraded", "Healthy")
                     self.state.write_file("/opt/gitops/application.yaml", fixed)
                 return f"Application '{name}' synced"
-        return f"argocd {' '.join(args)}: OK (lab)"
+        self.state.last_exit_code = 2
+        return f'Error: unknown command "{" ".join(args)}" for "argocd"'
 
     def _cmd_flux(self, p: list[str]) -> str:
         args = [a for a in p[1:] if not a.startswith("-")]
@@ -4221,33 +4398,23 @@ class RHELShell:
                 )
                 self.state.write_file("/opt/gitops/flux-kustomization.yaml", fixed)
             return "◎ annotating GitRepository\n✔ reconciliation triggered"
-        return f"flux {' '.join(args)}: OK (lab)"
+        self.state.last_exit_code = 2
+        return f'✗ unknown command "{" ".join(args)}" for "flux"'
 
     def _cmd_az(self, p: list[str]) -> str:
-        args = [a for a in p[1:] if not a.startswith("-")]
-        if not args or args[0] in ("--version", "version"):
-            return "azure-cli 2.58.0\n"
-        if args[0] == "account":
-            cfg = self.state.read_file("/opt/azure/config") or ""
-            if "broken" in cfg.lower() and "FIXED-OK" not in cfg:
-                return "ERROR: Please run 'az login' to setup account."
-            return "[\n  {\n    \"name\": \"FixitLab Subscription\",\n    \"id\": \"00000000-lab\",\n    \"isDefault\": true\n  }\n]"
-        if args[0] == "vm" and "list" in args:
-            return "Name    ResourceGroup    PowerState\nvm-web01  rg-lab          VM running"
-        return f"az {' '.join(args)}: OK (lab)"
+        from .cloud_cli import azure
+
+        return azure(self, p)
 
     def _cmd_gcloud(self, p: list[str]) -> str:
-        args = [a for a in p[1:] if not a.startswith("-")]
-        if not args or args[0] in ("version", "--version"):
-            return "Google Cloud SDK 460.0.0\n"
-        if args[0] == "config":
-            cfg = self.state.read_file("/opt/gcp/config") or ""
-            if "broken" in cfg.lower() and "FIXED-OK" not in cfg:
-                return "ERROR: You do not currently have an active account selected."
-            return "project = fixitlab-lab\naccount = learner@fixitlab.local"
-        if args[0] == "compute" and "instances" in args:
-            return "NAME   ZONE           STATUS\nweb01  us-central1-a  RUNNING"
-        return f"gcloud {' '.join(args)}: OK (lab)"
+        from .cloud_cli import gcloud
+
+        return gcloud(self, p)
+
+    def _cmd_gsutil(self, p: list[str]) -> str:
+        from .cloud_cli import gcloud
+
+        return gcloud(self, p)
 
     def _cmd_mysql(self, p: list[str]) -> str:
         if "-e" in p:
@@ -4268,26 +4435,58 @@ class RHELShell:
         return "psql (15.3)\nType \"help\" for help.\n\npostgres=#"
 
     def _cmd_python3(self, p: list[str]) -> str:
-        if "-c" in p:
-            idx = p.index("-c")
-            code = p[idx + 1] if idx + 1 < len(p) else "print(1)"
-            if "SyntaxError" in code or "syntax" in code.lower():
-                return '  File "<string>", line 1\n    print("hello"\n               ^\nSyntaxError: unexpected EOF while parsing'
-            if "print" in code:
-                m = re.search(r"print\(['\"](.+?)['\"]\)", code)
-                return m.group(1) if m else "None"
-            return ""
-        if len(p) > 1 and not p[1].startswith("-"):
-            content = self.state.read_file(p[1])
-            if content and "SyntaxError" in content:
-                return content
-            return f"python3: running {p[1]} (lab OK)"
-        return "Python 3.11.6 (main, Oct 2023) [GCC 11.4.1] on linux"
+        args = p[1:]
+        if not args:
+            return "Python 3.11.6 (main, Oct 2023) [GCC 11.4.1] on linux"
+        if args[0] in ("-V", "--version"):
+            return "Python 3.11.6"
+        if args[0] == "-c":
+            if len(args) < 2:
+                self.state.last_exit_code = 2
+                return "Argument expected for the -c option"
+            return self._run_python_source(args[1], "<string>", ["-c", *args[2:]])
+        if not args[0].startswith("-"):
+            source = self.state.read_file(args[0])
+            if source is None:
+                self.state.last_exit_code = 2
+                path = self.state.resolve_path(args[0])
+                return f"python3: can't open file '{path}': [Errno 2] No such file or directory"
+            return self._run_python_source(source, args[0], args)
+        self.state.last_exit_code = 2
+        return f"python3: option {args[0]} is not supported in this lab terminal"
+
+    def _run_python_source(self, source: str, name: str, argv: list[str]) -> str:
+        """Run the learner's Python for real, but only where the OS sandbox can confine it (see learner_sandbox)."""
+        from django.conf import settings
+
+        if sys.platform != "darwin" or not getattr(settings, "LEARNER_CODE_SANDBOX", False):
+            self.state.last_exit_code = 1
+            return "python3: running Python is not available in this lab terminal on this computer; use a coding lab"
+        from .py_labs import run_python
+
+        driver = (f"sys.argv = {argv!r}\n"
+                  f"code = compile({source!r}, {name!r}, 'exec')\n"
+                  "try:\n    exec(code, {'__name__': '__main__'})\n"
+                  "except SystemExit:\n    raise\n"
+                  "except BaseException as exc:\n"
+                  "    tb = exc.__traceback__.tb_next\n"
+                  "    traceback.print_exception(type(exc), exc, tb)\n    sys.exit(1)\n")
+        try:
+            compile(source, name, "exec")
+        except SyntaxError as exc:
+            self.state.last_exit_code = 1
+            return "".join(traceback.format_exception_only(SyntaxError, exc)).rstrip()
+        code, out, err, timed_out = run_python({}, driver)
+        self.state.last_exit_code = 124 if timed_out else code
+        text = (out or "") + (err or "")
+        return (text + "\n^C (stopped after the time limit)" if timed_out else text).rstrip("\n")
 
     def _cmd_pip3(self, p: list[str]) -> str:
-        if "install" in p:
-            return "Successfully installed package (lab)"
-        return "pip 23.2.1 from /usr/lib/python3.11/site-packages/pip"
+        from .catalogs import pip_command
+
+        out = pip_command(self, p)
+        self.state.last_exit_code = getattr(out, "code", 0)
+        return out
 
     def _cmd_find(self, p: list[str]) -> str:
         # find [PATH...] [EXPR]. Parse the leading path(s), then the -name /
@@ -5408,7 +5607,8 @@ class RHELShell:
             return " Id   Name       State\n-------------------------\n 1    rhel-guest running\n 2    win-guest  shut off"
         if "console" in p:
             return "Connected to domain rhel-guest\nEscape character is ^]\nrhel-guest login:"
-        return "virsh: OK (lab)"
+        self.state.last_exit_code = 1
+        return f"error: unknown command: '{p[1] if len(p) > 1 else ''}'"
 
     def _cmd_esxcli(self, p: list[str]) -> str:
         return "Host CPU: Intel Xeon Gold 6248R\n  32 logical CPUs\nMemory: 256 GB"
@@ -6525,7 +6725,13 @@ class RHELShell:
                     "notBefore=Jun 14 10:00:00 2026 GMT\n"
                     "notAfter=Jun 14 10:00:00 2027 GMT")
         if sub in ("genrsa", "genpkey"):
-            return "..+++++\nGenerating RSA private key (lab)"
+            out = next((p[i + 1] for i, a in enumerate(p[:-1]) if a == "-out"), "")
+            # SIMULATED-CREDENTIAL: placeholder text, not key material.
+            pem = "-----BEGIN PRIVATE KEY-----\nThisIsALabKeyAndContainsNoRealKeyMaterial\n-----END PRIVATE KEY-----"
+            if out:
+                self.state.write_file(self.state.resolve_path(out), pem + "\n")
+                return ""
+            return pem
         if sub == "s_client":
             return ("CONNECTED(00000003)\n"
                     "depth=0 CN = sim.fixitlab.local\n"
@@ -6536,7 +6742,8 @@ class RHELShell:
                 import hashlib
                 content = self.state.read_file(files[0]) or ""
                 return f"SHA256({files[0]})= {hashlib.sha256(content.encode()).hexdigest()}"
-        return f"openssl {sub}: OK (lab)"
+        self.state.last_exit_code = 1
+        return f"Invalid command '{sub}'; type \"help\" for a list."
 
     def _cmd_iptables(self, p: list[str]) -> str:
         # A thin veneer over the firewalld state so port-open checks stay

@@ -14,12 +14,14 @@ class DesktopCspTests(SimpleTestCase):
         csp = self._csp()
         self.assertIn("'wasm-unsafe-eval'", csp)
         self.assertIn("worker-src 'self' blob:", csp)
+        self.assertIn("media-src 'self' blob:", csp)
 
     @override_settings(DESKTOP_MODE=False)
     def test_server_policy_is_unchanged(self):
         csp = self._csp()
         self.assertNotIn("eval", csp)
         self.assertNotIn("assets.ubuntu.com", csp)
+        self.assertNotIn("media-src", csp)
 
     def test_desktop_allows_camera_and_mic_and_no_cdn(self):
         r = self.client.get("/api/desktop/status/", HTTP_HOST="127.0.0.1")

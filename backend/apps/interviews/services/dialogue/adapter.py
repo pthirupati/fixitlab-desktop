@@ -328,11 +328,16 @@ def submit(round_obj, answer_text: str, metadata: dict | None = None) -> dict:
                     follow_up = brain.follow_up_from_model(current["q"], answer, str(round_obj.id))
                 # Without a model, follow up when the answer left gaps, and on every other good one.
                 if not follow_up and (result["quality"] in ("weak", "adequate", "brief") or state["count"] % 2 == 1):
-                    follow_up = current["probe"]
+                    # Pick up what they actually said before falling back to the prepared follow-up.
+                    term = brain.term_to_follow(state, answer, current["keywords"])
+                    follow_up = brain.phrase(state, "about_term", term=term) if term else current["probe"]
             if follow_up:
                 state["probed"] = True
                 state["on_table"] = follow_up
-                reply = f"{_ack(state, result, answer)} {brain.phrase(state, 'probe')} {follow_up}"
+                lead_in = [_ack(state, result, answer), brain.phrase(state, "probe")]
+                if any(term.lower() in follow_up.lower() for term in state.get("followed", [])[-1:]):
+                    lead_in = [brain.phrase(state, "okay")]   # the follow-up already quotes them
+                reply = " ".join([*lead_in, follow_up])
             else:
                 lead = [_ack(state, result, answer)]
                 if state["count"] < state["target"]:
@@ -351,7 +356,8 @@ def submit(round_obj, answer_text: str, metadata: dict | None = None) -> dict:
     hints = E._speech_hints_for_round(  # noqa: SLF001
         round_obj, next_q, question_meta={"category": "technical", "kind": "generated"}, answer_text=answer,
         next_move="")
-    pause = 0 if not answer else min(1400, 500 + 4 * len(answer.split()))
+    # Recognition and waiting for the answer to end have already taken a moment.
+    pause = 0 if not answer else min(350, 150 + 4 * len(answer.split()))
     return {
         "candidate_message": cand, "interviewer_reply": reply_msg, "reply": reply, "advanced": next_q is not None,
         "correctness": (result or {}).get("correctness", "unknown"), "score": result, "next_question": next_q,

@@ -11,25 +11,43 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: |-
-  CONTEXT: 'Sorry, too many clients already': raising max_connections is not a reload. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
-
-  SYMPTOM / STARTING STATE: New connections fail with FATAL: sorry, too many clients already: pg_stat_activity holds 98 sessions against max_connections = 100. Someone ran ALTER SYSTEM SET max_connections and a reload, and nothing changed.
-
-  OBJECTIVE: Raise max_connections the way PostgreSQL requires (a restart), see pending_restart, and do not let a typo take the server down.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+description: "CONTEXT: 'Sorry, too many clients already': raising max_connections is not a reload. A team
+  runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL
+  editor.\n\nENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in,
+  not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(),
+  VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity,
+  pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables
+  whose values are facts written for this lab, and the consequences (a terminated blocker releases its
+  waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There
+  is no real MVCC, WAL, planner or network.\n\nSYMPTOM / STARTING STATE: New connections fail with FATAL:
+  sorry, too many clients already: pg_stat_activity holds 98 sessions against max_connections = 100. Someone
+  ran ALTER SYSTEM SET max_connections and a reload, and nothing changed.\n\nOBJECTIVE: Raise max_connections
+  the way PostgreSQL requires (a restart), see pending_restart, and do not let a typo take the server
+  down.\nTask: SHOW max_connections; SELECT name, setting, context, pending_restart FROM pg_settings WHERE
+  name = 'max_connections';\n\nAfter your script:\n  - the RUNNING max_connections is between 150 and
+  400, and pending_restart is 0 (the server was really restarted: \\! systemctl restart postgresql);\n
+  \ - shared_buffers is unchanged (256MB) and the server is up;\n  - a new connection of the app role
+  from 10.0.1.201 is accepted (`\\c lab app 10.0.1.201`).\n\npostgresql.conf is open in the editor. A
+  restart disconnects every session.\n\nschema.sql, pg_hba.conf are read-only and applied before your
+  script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade
+  it.\n\nThis lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin
+  statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled
+  server. Use the SQL Console tab to explore interactively. postgresql.conf is a configuration file the
+  modelled server reads when it restarts or reloads.\n\nVERIFY: Check Solution applies your script to
+  a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query
+  plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting
+  data or dropping a constraint fails the tests.\n\nLIMITATIONS: This is a PostgreSQL dialect layer on
+  SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals
+  are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT,
+  IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: read pg_settings.context and pending_restart to know which settings need a restart'
-initial_state: 'New connections fail with FATAL: sorry, too many clients already: pg_stat_activity holds 98 sessions
-  against max_connections = 100. Someone ran ALTER SYSTEM SET max_connections and a reload, and nothing changed.
-  solution.sql contains the starting point; the tests fail until you finish it.'
+initial_state: 'New connections fail with FATAL: sorry, too many clients already: pg_stat_activity holds
+  98 sessions against max_connections = 100. Someone ran ALTER SYSTEM SET max_connections and a reload,
+  and nothing changed. solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
@@ -37,23 +55,23 @@ hints:
     context is ''postmaster'': the value can only change when the server starts.'
 - order: 2
   cost: 10
-  content: APPROACH - ALTER SYSTEM SET max_connections = 200; plus pg_reload_conf() only sets pending_restart =
-    1. The running value stays 100 until the postmaster restarts.
+  content: APPROACH - ALTER SYSTEM SET max_connections = 200; plus pg_reload_conf() only sets pending_restart
+    = 1. The running value stays 100 until the postmaster restarts.
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Edit postgresql.conf (open in the editor): max_connections = 200 (or use ALTER SYSTEM;
-    both are read at start). Keep shared_buffers and the other lines.'
+  content: 'WHICH TOOL - Edit postgresql.conf (open in the editor): max_connections = 200 (or use ALTER
+    SYSTEM; both are read at start). Keep shared_buffers and the other lines.'
 - order: 4
   cost: 40
   content: 'NARROW DOWN - Restart from solution.sql with the psql shell escape: \! systemctl restart postgresql   If
-    it fails, \! tail -n 5 /var/log/postgresql/postgresql-16-main.log tells why (a typo in a parameter name is fatal
-    at start).'
+    it fails, \! tail -n 5 /var/log/postgresql/postgresql-16-main.log tells why (a typo in a parameter
+    name is fatal at start).'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - Verify: SHOW max_connections; then \c lab app 10.0.1.201 must connect. Remember each
-    connection costs memory: a few hundred is fine here, 5000 is not.'
-summary: Raise max_connections the way PostgreSQL requires (a restart), see pending_restart, and do not let a typo
-  take the server down.
+  content: 'NEAR-SOLUTION - Verify: SHOW max_connections; then \c lab app 10.0.1.201 must connect. Remember
+    each connection costs memory: a few hundred is fine here, 5000 is not.'
+summary: Raise max_connections the way PostgreSQL requires (a restart), see pending_restart, and do not
+  let a typo take the server down.
 estimated_minutes: 25
 xp_reward: 190
 prerequisites:
@@ -74,10 +92,10 @@ what_you_will_learn:
 limitations:
 - 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
   are modelled, not real.'
-- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
-  from SQLite's planner without costs.
-- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
-  syntax error.
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan
+  derived from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected
+  with PostgreSQL's syntax error.
 environment:
   nodes:
   - role: primary
@@ -94,24 +112,18 @@ tasks:
 - id: task_1
   title: '''Sorry, too many clients already'': raising max_connections is not a reload'
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit postgresql.conf, solution.sql so that every visible and hidden check passes.
   files_changed:
   - postgresql.conf
   - solution.sql
-  commands_run:
-  - max_connections = 200
-  - shared_buffers = 256MB
-  - superuser_reserved_connections = 3
-  - listen_addresses = '*'
-  - \! systemctl restart postgresql
-  - SHOW max_connections;
+  commands_run: []
   reference_docs: postgresql-dba-zero-hero
 coding_mode: true
 coding_spec:
@@ -119,142 +131,130 @@ coding_spec:
   entrypoint: solution.sql
   kind: fix
   dialect: postgresql
-  instructions: |
-    SHOW max_connections; SELECT name, setting, context, pending_restart FROM pg_settings WHERE name = 'max_connections';
-
-    After your script:
-      - the RUNNING max_connections is between 150 and 400, and pending_restart is 0 (the server was really restarted: \! systemctl restart postgresql);
-      - shared_buffers is unchanged (256MB) and the server is up;
-      - a new connection of the app role from 10.0.1.201 is accepted (`\c lab app 10.0.1.201`).
-
-    postgresql.conf is open in the editor. A restart disconnects every session.
-
-    schema.sql, pg_hba.conf are read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
-
-    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. postgresql.conf is a configuration file the modelled server reads when it restarts or reloads.
+  instructions: "SHOW max_connections; SELECT name, setting, context, pending_restart FROM pg_settings
+    WHERE name = 'max_connections';\n\nAfter your script:\n  - the RUNNING max_connections is between
+    150 and 400, and pending_restart is 0 (the server was really restarted: \\! systemctl restart postgresql);\n
+    \ - shared_buffers is unchanged (256MB) and the server is up;\n  - a new connection of the app role
+    from 10.0.1.201 is accepted (`\\c lab app 10.0.1.201`).\n\npostgresql.conf is open in the editor.
+    A restart disconnects every session.\n\nschema.sql, pg_hba.conf are read-only and applied before your
+    script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade
+    it.\n\nThis lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin
+    statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled
+    server. Use the SQL Console tab to explore interactively. postgresql.conf is a configuration file
+    the modelled server reads when it restarts or reloads.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE ticket (id INTEGER PRIMARY KEY, note TEXT);
-      INSERT INTO ticket VALUES (1, 'INC-5201: FATAL sorry, too many clients already');
-      UPDATE pg_catalog.pg_settings SET setting = '100' WHERE name = 'max_connections';
-      UPDATE pg_catalog.pg_settings SET setting = '32768' WHERE name = 'shared_buffers';
-      INSERT INTO pg_catalog.pg_roles (rolname, rolcanlogin) VALUES ('app', 1);
-      INSERT INTO pg_catalog.pg_stat_activity (datname, pid, usename, application_name, client_addr, state, query) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 97)
-        SELECT 'lab', 5000 + n, 'app', 'orders-api', '10.0.1.' || (n % 200), 'idle', 'SELECT 1' FROM seq;
+    content: "CREATE TABLE ticket (id INTEGER PRIMARY KEY, note TEXT);\nINSERT INTO ticket VALUES (1,
+      'INC-5201: FATAL sorry, too many clients already');\nUPDATE pg_catalog.pg_settings SET setting =
+      '100' WHERE name = 'max_connections';\nUPDATE pg_catalog.pg_settings SET setting = '32768' WHERE
+      name = 'shared_buffers';\nINSERT INTO pg_catalog.pg_roles (rolname, rolcanlogin) VALUES ('app',
+      1);\nINSERT INTO pg_catalog.pg_stat_activity (datname, pid, usename, application_name, client_addr,
+      state, query) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 97)\n  SELECT
+      'lab', 5000 + n, 'app', 'orders-api', '10.0.1.' || (n % 200), 'idle', 'SELECT 1' FROM seq;\n"
     readonly: true
   - path: postgresql.conf
-    content: |
-      # PostgreSQL configuration (FixitLab lab copy)
+    content: '# PostgreSQL configuration (FixitLab lab copy)
+
       max_connections = 100
+
       shared_buffers = 256MB
+
       superuser_reserved_connections = 3
-      listen_addresses = '*'
+
+      listen_addresses = ''*''
+
+      '
     readonly: false
   - path: pg_hba.conf
-    content: |
-      local all all peer
+    content: 'local all all peer
+
       host all all 10.0.0.0/8 scram-sha-256
+
+      '
     readonly: true
   - path: solution.sql
-    content: |
-      -- SHOW max_connections;
-      -- SELECT name, setting, context, pending_restart FROM pg_settings WHERE name = 'max_connections';
+    content: '-- SHOW max_connections;
+
+      -- SELECT name, setting, context, pending_restart FROM pg_settings WHERE name = ''max_connections'';
+
+      '
     readonly: false
   visible_tests:
   - name: a new app connection is accepted
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      ok, msg = engine.connect_check('app', 'lab', '10.0.1.201')
-      assert ok, msg
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nok, msg = engine.connect_check('app',
+      'lab', '10.0.1.201')\nassert ok, msg\n"
   - name: the running value is higher
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert int(sql('SHOW max_connections')[0][0]) >= 150
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert int(sql('SHOW max_connections')[0][0])
+      >= 150\n"
   hidden_tests:
   - name: max_connections is within the budget
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      v = int(sql('SHOW max_connections')[0][0])
-      assert 150 <= v <= 400, v
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nv = int(sql('SHOW max_connections')[0][0])\nassert
+      150 <= v <= 400, v\n"
   - name: no restart is pending
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT pending_restart FROM pg_settings WHERE name = 'max_connections'")[0][0] == 0
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows(\"SELECT pending_restart
+      FROM pg_settings WHERE name = 'max_connections'\")[0][0] == 0\n"
   - name: shared_buffers was kept
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql('SHOW shared_buffers')[0][0] == '256MB'
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert sql('SHOW shared_buffers')[0][0]
+      == '256MB'\n"
   - name: the server is running
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert engine.down is None, engine.log[-3:]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert engine.down is None, engine.log[-3:]\n"
   - name: the value lives in the configuration
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      changes, errs = engine._pg_load_conf(False)
-      assert not errs and int(changes.get('max_connections', 0)) >= 150, (changes, errs)
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nchanges, errs = engine._pg_load_conf(False)\nassert
+      not errs and int(changes.get('max_connections', 0)) >= 150, (changes, errs)\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
+solution_explanation: 'One correct solution (others pass too: the grader tests behaviour):
+
 
   -- postgresql.conf
+
   # PostgreSQL configuration (FixitLab lab copy)
+
   max_connections = 200
+
   shared_buffers = 256MB
+
   superuser_reserved_connections = 3
-  listen_addresses = '*'
+
+  listen_addresses = ''*''
+
 
 
   -- solution.sql
+
   \! systemctl restart postgresql
+
   SHOW max_connections;
+
+
+  Reference solution (postgresql.conf):
+
+  # PostgreSQL configuration (FixitLab lab copy)
+
+  max_connections = 200
+
+  shared_buffers = 256MB
+
+  superuser_reserved_connections = 3
+
+  listen_addresses = ''*''
+
+
+  Reference solution (solution.sql):
+
+  \! systemctl restart postgresql
+
+  SHOW max_connections;'

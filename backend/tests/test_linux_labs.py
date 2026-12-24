@@ -225,11 +225,14 @@ class HonestCommandTests(SimpleTestCase):
             self.assertNotEqual(code, 0, cmd)
             self.assertIn(needle, text, cmd)
 
-    def test_compound_shell_syntax_is_refused_not_faked(self):
-        text, code = self.out("for f in a b; do echo $f; done")
+    def test_compound_shell_syntax_runs_every_command_for_real(self):
+        self.assertEqual(self.out("for f in a b; do echo $f; done"), ("a\nb", 0))
+        text, code = self.out("for f in a b; do no-such-tool $f; done")
+        self.assertEqual(code, 127)
+        self.assertEqual(text.count("command not found"), 2)
+        text, code = self.out("for f in a b; do echo $f")
         self.assertEqual(code, 2)
-        self.assertIn("not supported", text)
-        self.assertNotIn("a\nb", text)
+        self.assertIn("syntax error", text)
 
     def test_awk_refuses_what_it_cannot_do_instead_of_echoing_input(self):
         for prog in ("BEGIN { system(\"id\") }", "{ getline x < \"/etc/passwd\"; print x }", "{ print > \"/tmp/x\" }"):

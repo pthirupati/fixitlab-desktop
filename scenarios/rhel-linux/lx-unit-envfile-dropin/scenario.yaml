@@ -12,57 +12,59 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 dual_terminal: false
-description: 'CONTEXT: inventory-sync.service (vendor package) fails at start. /root/SERVICE-TICKET.txt: do not
-  edit the vendor unit; run as invsync; restart on failure after 5 s; start at boot; settings are in /etc/sysconfig/inventory-sync.
+description: 'CONTEXT: inventory-sync.service (vendor package) fails at start. /root/SERVICE-TICKET.txt:
+  do not edit the vendor unit; run as invsync; restart on failure after 5 s; start at boot; settings are
+  in /etc/sysconfig/inventory-sync.
 
 
-  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
-  a real server; there is no other machine to log in to.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that
+  behaves like a real server; there is no other machine to log in to.
 
 
-  SYMPTOM: `systemctl status inventory-sync` shows failed with `Failed to load environment files: No such file or
-  directory`.
+  SYMPTOM: `systemctl status inventory-sync` shows failed with `Failed to load environment files: No such
+  file or directory`.
 
 
   OBJECTIVE: Use a systemd drop-in to correct an EnvironmentFile path and add a restart policy, then daemon-reload,
   start and enable.
 
 
-  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
-  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
-  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
-  string.
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit
+  files, permissions, disk accounting, firewall zones, labels ...), and the collateral-damage constraint
+  must still hold. The checklist updates as you work and each task can be checked on its own. Nothing
+  is graded by looking for a marker or a magic string.
 
 
-  LIMITATIONS: systemd units are parsed (sections, list settings with reset, EnvironmentFile, User, ExecStart, Restart)
-  and started by a modelled activation path; there is no cgroup, timer or socket activation. `systemctl edit` needs
-  an interactive editor and is not available: write the drop-in file directly. Restart= is graded as configuration;
-  the lab does not crash the process to watch it restart.'
+  LIMITATIONS: systemd units are parsed (sections, list settings with reset, EnvironmentFile, User, ExecStart,
+  Restart) and started by a modelled activation path; there is no cgroup, timer or socket activation.
+  `systemctl edit` needs an interactive editor and is not available: write the drop-in file directly.
+  Restart= is graded as configuration; the lab does not crash the process to watch it restart.'
 objectives:
 - Read the journal to find which file systemd cannot load
-- Override EnvironmentFile and add Restart=on-failure and RestartSec=5 in a drop-in, leaving the vendor unit untouched
+- Override EnvironmentFile and add Restart=on-failure and RestartSec=5 in a drop-in, leaving the vendor
+  unit untouched
 - Run daemon-reload so systemd uses the drop-in, then start the service
 - Enable it at boot
-initial_state: '`systemctl status inventory-sync` shows failed with `Failed to load environment files: No such file
-  or directory`.'
+initial_state: '`systemctl status inventory-sync` shows failed with `Failed to load environment files:
+  No such file or directory`.'
 hints:
 - order: 1
   cost: 0
-  content: '`systemctl status inventory-sync` and `journalctl -u inventory-sync`: the EnvironmentFile named in the
-    vendor unit does not exist; `ls /etc/sysconfig` shows the real name.'
+  content: '`systemctl status inventory-sync` and `journalctl -u inventory-sync`: the EnvironmentFile
+    named in the vendor unit does not exist; `ls /etc/sysconfig` shows the real name.'
 - order: 2
   cost: 10
   content: Never edit /usr/lib/systemd/system. Create /etc/systemd/system/inventory-sync.service.d/10-local.conf
     with a [Service] section. `systemctl cat inventory-sync` shows the unit plus drop-ins.
 - order: 3
   cost: 25
-  content: 'EnvironmentFile= is a list: assign it empty first (`EnvironmentFile=`) to clear the vendor value, then
-    set `EnvironmentFile=/etc/sysconfig/inventory-sync`; add `Restart=on-failure` and `RestartSec=5` in the same
-    drop-in.'
+  content: 'EnvironmentFile= is a list: assign it empty first (`EnvironmentFile=`) to clear the vendor
+    value, then set `EnvironmentFile=/etc/sysconfig/inventory-sync`; add `Restart=on-failure` and `RestartSec=5`
+    in the same drop-in.'
 - order: 4
   cost: 40
-  content: systemd only re-reads units on `systemctl daemon-reload` (`systemctl show -p NeedDaemonReload inventory-sync`).
-    Then `systemctl enable --now inventory-sync`.
+  content: systemd only re-reads units on `systemctl daemon-reload` (`systemctl show -p NeedDaemonReload
+    inventory-sync`). Then `systemctl enable --now inventory-sync`.
 - order: 5
   cost: 60
   content: 'mkdir -p /etc/systemd/system/inventory-sync.service.d; write 10-local.conf: [Service] / EnvironmentFile=
@@ -108,21 +110,25 @@ environment:
 tasks:
 - id: task_1
   title: 'inventory-sync Fails on a Missing EnvironmentFile: Fix It with a Drop-In, Not the Vendor Unit'
-  description: Use a systemd drop-in to correct an EnvironmentFile path and add a restart policy, then daemon-reload,
-    start and enable.
-  background: '`systemctl status inventory-sync` shows failed with `Failed to load environment files: No such file
-    or directory`.'
+  description: Use a systemd drop-in to correct an EnvironmentFile path and add a restart policy, then
+    daemon-reload, start and enable.
+  background: '`systemctl status inventory-sync` shows failed with `Failed to load environment files:
+    No such file or directory`.'
   validation:
     type: custom_script
     script: check.sh
     error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: Drop-in /etc/systemd/system/inventory-sync.service.d/10-local.conf with EnvironmentFile= (reset), EnvironmentFile=/etc/sysconfig/inventory-sync,
-    Restart=on-failure, RestartSec=5; systemctl daemon-reload; systemctl enable --now inventory-sync.
+  summary: Drop-in /etc/systemd/system/inventory-sync.service.d/10-local.conf with EnvironmentFile= (reset),
+    EnvironmentFile=/etc/sysconfig/inventory-sync, Restart=on-failure, RestartSec=5; systemctl daemon-reload;
+    systemctl enable --now inventory-sync.
   files_changed: []
   commands_run:
-  - Drop-in /etc/systemd/system/inventory-sync.service.d/10-local.conf with EnvironmentFile= (reset), EnvironmentFile=/etc/sysconfig/inventory-sync,
-    Restart=on-failure, RestartSec=5; systemctl daemon-reload; systemctl enable --now inventory-sync.
+  - mkdir -p /etc/systemd/system/inventory-sync.service.d
+  - printf '[Service]\nEnvironmentFile=\nEnvironmentFile=/etc/sysconfig/inventory-sync\nRestart=on-failure\nRestartSec=5\n'
+    > /etc/systemd/system/inventory-sync.service.d/10-local.conf
+  - systemctl daemon-reload
+  - systemctl enable --now inventory-sync
   reference_docs: rhel-linux-zero-hero
 guided_mode:
   authored: true
@@ -133,35 +139,50 @@ guided_mode:
     command: '# task:t1'
     next_on: task_check
     title: The effective EnvironmentFile list points at the existing /etc/sysconfig/invent…
-    instruction: The effective EnvironmentFile list points at the existing /etc/sysconfig/inventory-sync. Work in
-      the terminal, then press Check this task; the check reads the live state of the host.
+    instruction: The effective EnvironmentFile list points at the existing /etc/sysconfig/inventory-sync.
+      Work in the terminal, then press Check this task; the check reads the live state of the host.
     expected_output: The effective EnvironmentFile list points at the existing /etc/sysconfig/inventory-sync
   - step: 2
     task: t2
     command: '# task:t2'
     next_on: task_check
     title: Restart=on-failure with RestartSec=5 is set
-    instruction: Restart=on-failure with RestartSec=5 is set. Work in the terminal, then press Check this task;
-      the check reads the live state of the host.
+    instruction: Restart=on-failure with RestartSec=5 is set. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
     expected_output: Restart=on-failure with RestartSec=5 is set
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
     title: systemd has reloaded the units and the service is running
-    instruction: systemd has reloaded the units and the service is running. Work in the terminal, then press Check
-      this task; the check reads the live state of the host.
+    instruction: systemd has reloaded the units and the service is running. Work in the terminal, then
+      press Check this task; the check reads the live state of the host.
     expected_output: systemd has reloaded the units and the service is running
   - step: 4
     task: t4
     command: '# task:t4'
     next_on: task_check
     title: The service is enabled at boot
-    instruction: The service is enabled at boot. Work in the terminal, then press Check this task; the check reads
-      the live state of the host.
+    instruction: The service is enabled at boot. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
     expected_output: The service is enabled at boot
 limitations:
-- systemd units are parsed (sections, list settings with reset, EnvironmentFile, User, ExecStart, Restart) and started
-  by a modelled activation path; there is no cgroup, timer or socket activation.
+- systemd units are parsed (sections, list settings with reset, EnvironmentFile, User, ExecStart, Restart)
+  and started by a modelled activation path; there is no cgroup, timer or socket activation.
 - '`systemctl edit` needs an interactive editor and is not available: write the drop-in file directly.'
 - Restart= is graded as configuration; the lab does not crash the process to watch it restart.
+solution_explanation: 'Reference solution: Drop-in /etc/systemd/system/inventory-sync.service.d/10-local.conf
+  with EnvironmentFile= (reset), EnvironmentFile=/etc/sysconfig/inventory-sync, Restart=on-failure, RestartSec=5;
+  systemctl daemon-reload; systemctl enable --now inventory-sync.
+
+
+  Commands:
+
+  1. mkdir -p /etc/systemd/system/inventory-sync.service.d
+
+  2. printf ''[Service]\nEnvironmentFile=\nEnvironmentFile=/etc/sysconfig/inventory-sync\nRestart=on-failure\nRestartSec=5\n''
+  > /etc/systemd/system/inventory-sync.service.d/10-local.conf
+
+  3. systemctl daemon-reload
+
+  4. systemctl enable --now inventory-sync'

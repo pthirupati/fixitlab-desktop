@@ -2,8 +2,7 @@
 
 Active only for sessions whose lab setup sets `lx(state)["active"]` (see linux_labs.py); every other simulation lab keeps
 the lenient base shell.  A handler returning None falls through to the base shell, so only the commands the labs need
-are re-implemented; compound shell syntax (for/while/if/case/functions) is refused honestly because the simulated
-shell cannot run it.
+are re-implemented (loops and conditionals come from shell_lang.py).
 """
 from __future__ import annotations
 
@@ -136,9 +135,6 @@ def make_handler(shell) -> Callable:
             return None
         if parts[0] in ("then", "do", "done", "fi", "esac", "else", "elif"):
             return fail("", 2)  # the opening keyword already reported the unsupported construct
-        if parts[0] in COMPOUND:
-            return fail("bash: syntax error: compound commands (for, while, if, case, functions) are not supported by this lab "
-                        "terminal. Put the logic in a script file and run it with `bash script.sh`.", 2)
         refresh(state)
         fn = HANDLERS.get(cmd)
         if fn is None:

@@ -329,7 +329,8 @@ def _seed_state_from_vmware_vm(engine, session_id, slug: str) -> None:
                 if vm:
                     break
         if vm is None:
-            vm = vms[0]
+            # Nothing names a VM for this lab: open the terminal on one that is running, not on whatever is listed first.
+            vm = next((v for v in vms if v.get("power") != "poweredOff"), vms[0])
 
         state = engine.shell.state
         host = vm.get("hostname") or vm.get("name")

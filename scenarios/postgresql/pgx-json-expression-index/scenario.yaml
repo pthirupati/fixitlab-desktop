@@ -11,41 +11,47 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: |-
-  CONTEXT: Finding a customer's refunds scans every JSON document. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
-
-  SYMPTOM / STARTING STATE: The refunds lookup reads and parses all 30,000 documents on every call.
-
-  OBJECTIVE: Index a field inside a JSON document column so the lookup stops scanning 30,000 rows.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN is not available here.
+description: "CONTEXT: Finding a customer's refunds scans every JSON document. A team runs this PostgreSQL
+  workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT:
+  FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints,
+  triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only
+  syntax is accepted.\n\nSYMPTOM / STARTING STATE: The refunds lookup reads and parses all 30,000 documents
+  on every call.\n\nOBJECTIVE: Index a field inside a JSON document column so the lookup stops scanning
+  30,000 rows.\nTask: docs(id, body) stores JSON. The service runs exactly:\n\n  SELECT id FROM docs WHERE
+  json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;\n\nCreate
+  an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same
+  rows. The index must be on the extracted value (an expression index), written so the query above can
+  use it. Do not change the data.\n\n(PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index
+  on a jsonb column; SQLite is the stand-in here and has expression indexes.)\n\nschema.sql is read-only
+  and applied before your script. Edit solution.sql, use Run to see what each statement returns, then
+  Check Solution to grade it.\n\nVERIFY: Check Solution applies your script to a fresh database and runs
+  visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL
+  passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a
+  constraint fails the tests.\n\nLIMITATIONS: PostgreSQL would use jsonb with a GIN index (containment
+  queries) or a B-tree on an extracted expression; GIN is not available here."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: index an extracted value instead of the whole document'
-initial_state: The refunds lookup reads and parses all 30,000 documents on every call. solution.sql contains the
-  starting point; the tests fail until you finish it.
+initial_state: The refunds lookup reads and parses all 30,000 documents on every call. solution.sql contains
+  the starting point; the tests fail until you finish it.
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - EXPLAIN QUERY PLAN says SCAN docs: nothing in the table can be searched by customer id because
-    the id is hidden inside the text of body.'
+  content: 'ORIENT - EXPLAIN QUERY PLAN says SCAN docs: nothing in the table can be searched by customer
+    id because the id is hidden inside the text of body.'
 - order: 2
   cost: 10
-  content: 'APPROACH - An index can be built on an expression: CREATE INDEX name ON table(expression). The index
-    stores the expression''s result for each row.'
+  content: 'APPROACH - An index can be built on an expression: CREATE INDEX name ON table(expression).
+    The index stores the expression''s result for each row.'
 - order: 3
   cost: 25
-  content: WHICH TOOL - The planner only uses an expression index when the query's expression is written exactly
-    the same way (same function, same path).
+  content: WHICH TOOL - The planner only uses an expression index when the query's expression is written
+    exactly the same way (same function, same path).
 - order: 4
   cost: 40
-  content: NARROW DOWN - The selective part of the WHERE clause is the customer id; the type filter can be applied
-    to the few rows found.
+  content: NARROW DOWN - The selective part of the WHERE clause is the customer id; the type filter can
+    be applied to the few rows found.
 - order: 5
   cost: 60
   content: NEAR-SOLUTION - CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
@@ -67,8 +73,8 @@ what_you_will_learn:
 - Write the query and the index with the same expression
 - Confirm the switch from SCAN to SEARCH
 limitations:
-- PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN
-  is not available here.
+- PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression;
+  GIN is not available here.
 environment:
   nodes:
   - role: primary
@@ -85,14 +91,14 @@ tasks:
 - id: task_1
   title: Finding a customer's refunds scans every JSON document
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
   commands_run: []
@@ -102,129 +108,85 @@ coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  instructions: |
-    docs(id, body) stores JSON. The service runs exactly:
-
-      SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
-
-    Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
-
-    (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  instructions: "docs(id, body) stores JSON. The service runs exactly:\n\n  SELECT id FROM docs WHERE
+    json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;\n\nCreate
+    an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same
+    rows. The index must be on the extracted value (an expression index), written so the query above can
+    use it. Do not change the data.\n\n(PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index
+    on a jsonb column; SQLite is the stand-in here and has expression indexes.)\n\nschema.sql is read-only
+    and applied before your script. Edit solution.sql, use Run to see what each statement returns, then
+    Check Solution to grade it.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT NOT NULL CHECK (json_valid(body)));
-      INSERT INTO docs WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
-      SELECT n, json_object('type', CASE n % 7 WHEN 0 THEN 'refund' WHEN 1 THEN 'charge' ELSE 'view' END,
-                            'customer', json_object('id', 1 + (n * 31) % 900, 'tier', CASE n % 3 WHEN 0 THEN 'gold' ELSE 'basic' END),
-                            'amount_cents', 100 + (n * 17) % 5000) FROM seq;
+    content: "CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT NOT NULL CHECK (json_valid(body)));\nINSERT
+      INTO docs WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)\nSELECT
+      n, json_object('type', CASE n % 7 WHEN 0 THEN 'refund' WHEN 1 THEN 'charge' ELSE 'view' END,\n                      'customer',
+      json_object('id', 1 + (n * 31) % 900, 'tier', CASE n % 3 WHEN 0 THEN 'gold' ELSE 'basic' END),\n
+      \                     'amount_cents', 100 + (n * 17) % 5000) FROM seq;\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- docs exists (see schema.sql).
-      -- Try: EXPLAIN QUERY PLAN SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+    content: '-- docs exists (see schema.sql).
+
+      -- Try: EXPLAIN QUERY PLAN SELECT id FROM docs WHERE json_extract(body, ''$.customer.id'') = 77
+      AND json_extract(body, ''$.type'') = ''refund'' ORDER BY id;
+
+      '
     readonly: false
   visible_tests:
   - name: the lookup does not scan the table
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
-      assert 'SCAN' not in p, p
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\np = plan(\"SELECT id FROM docs WHERE
+      json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id\")\nassert
+      'SCAN' not in p, p\n"
   - name: an index is used
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
-      assert 'USING INDEX' in p or 'USING COVERING INDEX' in p, p
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\np = plan(\"SELECT id FROM docs WHERE
+      json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id\")\nassert
+      'USING INDEX' in p or 'USING COVERING INDEX' in p, p\n"
   hidden_tests:
   - name: same ids as a full scan
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      got = rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
-      want = rows("SELECT id FROM docs NOT INDEXED WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
-      assert got == want and len(got) > 0, (len(got), len(want))
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ngot = rows(\"SELECT id FROM docs WHERE
+      json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id\")\nwant
+      = rows(\"SELECT id FROM docs NOT INDEXED WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body,
+      '$.type') = 'refund' ORDER BY id\")\nassert got == want and len(got) > 0, (len(got), len(want))\n"
   - name: it searches on the customer id
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
-      assert 'customer' in p.lower() or '?' in p, p
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\np = plan(\"SELECT id FROM docs WHERE
+      json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id\")\nassert
+      'customer' in p.lower() or '?' in p, p\n"
   - name: another customer is also fast
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 500")
-      assert 'SCAN' not in p, p
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\np = plan(\"SELECT id FROM docs WHERE
+      json_extract(body, '$.customer.id') = 500\")\nassert 'SCAN' not in p, p\n"
   - name: new documents are indexed
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO docs(body) VALUES ('{\"type\":\"refund\",\"customer\":{\"id\":77,\"tier\":\"gold\"},\"amount_cents\":1}')")
-      assert rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")[-1][0] == scalar('SELECT MAX(id) FROM docs')
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"INSERT INTO docs(body) VALUES
+      ('{\\\"type\\\":\\\"refund\\\",\\\"customer\\\":{\\\"id\\\":77,\\\"tier\\\":\\\"gold\\\"},\\\"amount_cents\\\":1}')\")\nassert
+      rows(\"SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body,
+      '$.type') = 'refund' ORDER BY id\")[-1][0] == scalar('SELECT MAX(id) FROM docs')\n"
   - name: documents are untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM docs') == 30000
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar('SELECT COUNT(*) FROM docs')
+      == 30000\n"
   - name: one index is enough
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert len(indexes('docs')) <= 2, indexes('docs')
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert len(indexes('docs')) <= 2, indexes('docs')\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
+solution_explanation: 'One correct solution (others pass too: the grader tests behaviour):
 
-  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, ''$.customer.id''));
+
+
+  Reference solution (solution.sql):
+
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, ''$.customer.id''));'

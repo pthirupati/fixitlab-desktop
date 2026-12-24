@@ -10,7 +10,7 @@ from .harness import POWERED_OFF, console_url
 NOT_UNDERSTOOD = re.compile(
     r"command not found|not recognized as|unknown command|unrecognized (command|subcommand|option|arguments?)|"
     r"invalid choice|unknown subcommand|not (yet )?(supported|implemented|simulated|modelled|available) (in|by) (this|the) "
-    r"(lab|simulator|simulation|terminal)|is not a \w+ command|No such file or directory|Traceback \(most recent call last\)",
+    r"(lab|simulator|simulation|terminal)|is not a \w+ command|: OK \(|\(simulated\)|command completed \(lab\)|package \(lab\)|^(ansible\S*|virsh|nmcli|rpm)\b.*: OK$|unrecognized command or arguments|no such command|is not in the 'az|is not a docker command|Invalid combination of input|Invalid command '|No such file or directory|Traceback \(most recent call last\)",
     re.IGNORECASE)
 PLACEHOLDERS = {"# your fix command here", "open playground", "draft prompt", "submit"}
 

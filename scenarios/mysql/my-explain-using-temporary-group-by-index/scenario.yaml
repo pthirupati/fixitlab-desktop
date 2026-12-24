@@ -11,48 +11,63 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: |-
-  CONTEXT: EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
-
-  SYMPTOM / STARTING STATE: The 'clicks per user' query runs every minute and scans every row of events (type ALL) with Using temporary. The first attempt, an index on kind alone, still left a temporary table.
-
-  OBJECTIVE: Read EXPLAIN's type and Extra columns and add one composite index that serves both the filter and the grouping from the index alone.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error.
+description: "CONTEXT: EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute. A team runs
+  this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT:
+  FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW
+  PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE,
+  ALTER USER, RESTART and the mysql client's shell escape (\\! tail -n 20 /var/log/mysql/error.log) act
+  on a modelled server: its processlist, variables, replica state and accounts are small tables whose
+  values are facts written for this lab, and the consequences (a killed blocker releases its waiters,
+  a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.\n\nSYMPTOM
+  / STARTING STATE: The 'clicks per user' query runs every minute and scans every row of events (type
+  ALL) with Using temporary. The first attempt, an index on kind alone, still left a temporary table.\n\nOBJECTIVE:
+  Read EXPLAIN's type and Extra columns and add one composite index that serves both the filter and the
+  grouping from the index alone.\nTask: The query is exactly:\n\n  SELECT user_id, COUNT(*) FROM events
+  WHERE kind = 'click' GROUP BY user_id;\n\nUse EXPLAIN on it. After your script the plan must use an
+  index (key not NULL), must not say Using temporary, and ideally 'Using index' (covering). The rows returned
+  must not change, and the events table may have at most 2 secondary indexes.\n\nschema.sql is read-only
+  and applied before your script. Edit solution.sql, use Run to see what each statement returns, then
+  Check Solution to grade it.\n\nThis lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS):
+  admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a
+  modelled server. Use the SQL Console tab to explore interactively.\n\nVERIFY: Check Solution applies
+  your script to a fresh database and runs visible and hidden tests against the result (rows, constraints,
+  indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut
+  such as deleting data or dropping a constraint fails the tests.\n\nLIMITATIONS: This is a MySQL dialect
+  layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication
+  are modelled, not real. Only the statements the lab needs are modelled; everything else answers with
+  the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL
+  or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: read type, key and Extra in EXPLAIN'
-initial_state: The 'clicks per user' query runs every minute and scans every row of events (type ALL) with Using
-  temporary. The first attempt, an index on kind alone, still left a temporary table. solution.sql contains the
-  starting point; the tests fail until you finish it.
+initial_state: The 'clicks per user' query runs every minute and scans every row of events (type ALL)
+  with Using temporary. The first attempt, an index on kind alone, still left a temporary table. solution.sql
+  contains the starting point; the tests fail until you finish it.
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id; type ALL
-    means a full scan, and Using temporary means the GROUP BY is built in a temporary table.
+  content: ORIENT - EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
+    type ALL means a full scan, and Using temporary means the GROUP BY is built in a temporary table.
 - order: 2
   cost: 10
-  content: APPROACH - An index on kind alone finds the click rows but the rows still come in arbitrary user_id order,
-    so MySQL groups them in a temporary table.
+  content: APPROACH - An index on kind alone finds the click rows but the rows still come in arbitrary
+    user_id order, so MySQL groups them in a temporary table.
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Put the grouping column right after the equality column: the index (kind, user_id) returns
-    the clicks already sorted by user_id, so GROUP BY streams from the index.'
+  content: 'WHICH TOOL - Put the grouping column right after the equality column: the index (kind, user_id)
+    returns the clicks already sorted by user_id, so GROUP BY streams from the index.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - CREATE INDEX idx_events_kind_user ON events (kind, user_id); This index also contains
-    every column the query needs, so EXPLAIN shows Extra: Using index (covering).'
+  content: 'NARROW DOWN - CREATE INDEX idx_events_kind_user ON events (kind, user_id); This index also
+    contains every column the query needs, so EXPLAIN shows Extra: Using index (covering).'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - Verify with EXPLAIN: key = idx_events_kind_user and no Using temporary. Keep to two
-    secondary indexes or fewer. Write the statements in solution.sql and use Run to check each one.'
-summary: Read EXPLAIN's type and Extra columns and add one composite index that serves both the filter and the grouping
-  from the index alone.
+  content: 'NEAR-SOLUTION - Verify with EXPLAIN: key = idx_events_kind_user and no Using temporary. Keep
+    to two secondary indexes or fewer. Write the statements in solution.sql and use Run to check each
+    one.'
+summary: Read EXPLAIN's type and Extra columns and add one composite index that serves both the filter
+  and the grouping from the index alone.
 estimated_minutes: 20
 xp_reward: 160
 prerequisites:
@@ -71,12 +86,12 @@ what_you_will_learn:
 - 'Order composite index columns: equality, then grouping/sorting columns'
 - Recognise a covering index (Using index)
 limitations:
-- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
-  replication are modelled, not real.'
-- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
-  rejected as unsupported by the stand-in.
-- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
-  MySQL''s syntax error.'
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary
+  log and replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error
+  text or is rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected
+  with MySQL''s syntax error.'
 environment:
   nodes:
   - role: primary
@@ -93,19 +108,17 @@ tasks:
 - id: task_1
   title: EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - CREATE INDEX idx_events_kind_user ON events (kind, user_id);
-  - EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
+  commands_run: []
   reference_docs: mysql-dba-zero-hero
 coding_mode: true
 coding_spec:
@@ -113,116 +126,80 @@ coding_spec:
   entrypoint: solution.sql
   kind: fix
   dialect: mysql
-  instructions: |
-    The query is exactly:
-
-      SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
-
-    Use EXPLAIN on it. After your script the plan must use an index (key not NULL), must not say Using temporary, and ideally 'Using index' (covering). The rows returned must not change, and the events table may have at most 2 secondary indexes.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
-
-    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+  instructions: "The query is exactly:\n\n  SELECT user_id, COUNT(*) FROM events WHERE kind = 'click'
+    GROUP BY user_id;\n\nUse EXPLAIN on it. After your script the plan must use an index (key not NULL),
+    must not say Using temporary, and ideally 'Using index' (covering). The rows returned must not change,
+    and the events table may have at most 2 secondary indexes.\n\nschema.sql is read-only and applied
+    before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution
+    to grade it.\n\nThis lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS):
+    admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against
+    a modelled server. Use the SQL Console tab to explore interactively.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE events (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, kind TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT);
-      INSERT INTO events (id, user_id, kind, created_at, payload) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 3000)
-        SELECT n, 1 + (n * 7919) % 900, CASE WHEN n % 11 = 0 THEN 'purchase' WHEN n % 3 = 0 THEN 'click' ELSE 'view' END,
-               CONCAT('2026-', LPAD(1 + n % 12, 2, '0'), '-', LPAD(1 + n % 28, 2, '0'), ' 10:00:00'), REPEAT('x', 40) FROM seq;
+    content: "CREATE TABLE events (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, kind TEXT NOT NULL,
+      created_at TEXT NOT NULL, payload TEXT);\nINSERT INTO events (id, user_id, kind, created_at, payload)
+      WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 3000)\n  SELECT n, 1
+      + (n * 7919) % 900, CASE WHEN n % 11 = 0 THEN 'purchase' WHEN n % 3 = 0 THEN 'click' ELSE 'view'
+      END,\n         CONCAT('2026-', LPAD(1 + n % 12, 2, '0'), '-', LPAD(1 + n % 28, 2, '0'), ' 10:00:00'),
+      REPEAT('x', 40) FROM seq;\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
+    content: '-- EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = ''click'' GROUP BY user_id;
+
+      '
     readonly: false
   visible_tests:
   - name: the plan uses an index
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = sql("EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id")
-      assert r[0][5] is not None, r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = sql(\"EXPLAIN SELECT user_id, COUNT(*)
+      FROM events WHERE kind = 'click' GROUP BY user_id\")\nassert r[0][5] is not None, r\n"
   - name: no temporary table
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = sql("EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id")
-      assert 'temporary' not in (r[0][-1] or ''), r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = sql(\"EXPLAIN SELECT user_id, COUNT(*)
+      FROM events WHERE kind = 'click' GROUP BY user_id\")\nassert 'temporary' not in (r[0][-1] or ''),
+      r\n"
   hidden_tests:
   - name: the plan is covering (Using index)
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = sql("EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id")
-      assert 'Using index' in (r[0][-1] or ''), r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = sql(\"EXPLAIN SELECT user_id, COUNT(*)
+      FROM events WHERE kind = 'click' GROUP BY user_id\")\nassert 'Using index' in (r[0][-1] or ''),
+      r\n"
   - name: the index starts with the filter column
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      cols = {name: [c[1] for c in rows("SELECT 0, name FROM pragma_index_info('" + name + "')")] for name in indexes('events')}
-      assert any(v[:2] == ['kind', 'user_id'] for v in cols.values()), cols
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ncols = {name: [c[1] for c in rows(\"SELECT
+      0, name FROM pragma_index_info('\" + name + \"')\")] for name in indexes('events')}\nassert any(v[:2]
+      == ['kind', 'user_id'] for v in cols.values()), cols\n"
   - name: same result as a full scan
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      a = sorted(rows("SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id"))
-      b = sorted(rows("SELECT user_id, COUNT(*) FROM events NOT INDEXED WHERE kind = 'click' GROUP BY user_id"))
-      assert a == b and len(a) > 100
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\na = sorted(rows(\"SELECT user_id, COUNT(*)
+      FROM events WHERE kind = 'click' GROUP BY user_id\"))\nb = sorted(rows(\"SELECT user_id, COUNT(*)
+      FROM events NOT INDEXED WHERE kind = 'click' GROUP BY user_id\"))\nassert a == b and len(a) > 100\n"
   - name: at most two secondary indexes
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert len([i for i in indexes('events') if 'autoindex' not in i]) <= 2, indexes('events')
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert len([i for i in indexes('events')
+      if 'autoindex' not in i]) <= 2, indexes('events')\n"
   - name: the data is untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM events')[0][0] == 3000
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT COUNT(*) FROM events')[0][0]
+      == 3000\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
+solution_explanation: 'One correct solution (others pass too: the grader tests behaviour):
+
 
   CREATE INDEX idx_events_kind_user ON events (kind, user_id);
-  EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
+
+  EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = ''click'' GROUP BY user_id;
+
+
+  Reference solution (solution.sql):
+
+  CREATE INDEX idx_events_kind_user ON events (kind, user_id);
+
+  EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = ''click'' GROUP BY user_id;'

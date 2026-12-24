@@ -2,37 +2,11 @@ title: Fix the Off-by-One Price Range Filter
 slug: sql-fix-between-range
 technology: sqlite
 category: Fix
-description: 'CONTEXT: A team operating SQLite has raised a ticket for `Fix the Off-by-One Price Range
-  Filter`. A customer-facing workflow is degraded and the on-call engineer (you) must diagnose and resolve
-  it. Business impact: reduced service reliability and blocked users until the underlying state is repaired.
-
-  ENVIRONMENT: You are working in FixitLab''s offline SQLite database file. The architecture is a single
-  lab-primary node exposing sqlite3 CLI, schema, WAL mode, and pragmas; treat it as the production host
-  for this incident. All tools run locally — no paid APIs or external cloud calls are required.
-
-  SYMPTOM / STARTING STATE: filter_price_range(conn, low, high) should return product names whose price
-  is between low and high INCLUSIVE, ordered by price then name. The starter uses `price > low AND price
-  < high`, so products priced exactly at low or high are dropped. Fix the bounds.
-
-  OBJECTIVE: Find a product that sits exactly on a boundary and is wrongly excluded; Understand inclusive
-  vs exclusive range bounds; Make both endpoints inclusive. Acceptance criteria: the change is minimal
-  and reversible, and success means all hidden tests pass.
-
-  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
-  already on the host. Make the smallest configuration change that moves the system toward the objective
-  (edit the relevant sqlite3 CLI, schema, WAL mode, and pragmas), changing one thing at a time. Check
-  your work continuously against the objective — success means all hidden tests pass.
-
-  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
-  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
-  once.
-
-  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
-  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
-  Never stack unverified changes.
-
-  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
-  marker files — the checker validates real system state.'
+description: "CONTEXT: Ticket: Fix the Off-by-One Price Range Filter.\n\nTASK: Fix filter_price_range(conn,
+  low, high). It must return the names of products\nwhose price is within [low, high] INCLUSIVE — a product
+  priced exactly at low or\nexactly at high must be included. Order by price ascending, then by name.\n\n
+  \ products(id INTEGER, name TEXT, price REAL)\n\nThe query is parameterized with (low, high). Return
+  a list of (name,) tuples."
 difficulty: easy
 scenario_type: fix
 lab_mode: simulation
@@ -50,113 +24,88 @@ objectives:
 initial_state: filter_price_range(conn, low, high) should return product names whose price is between
   low and high INCLUSIVE, ordered by price then name. The starter uses `price > low AND price < high`,
   so products priced exactly at low or high are dropped. Fix the bounds.
-solution_explanation: 'The spec says the range includes both endpoints, but `> low AND < high` is strictly
-
-  exclusive, so a product priced exactly at the low or high bound is filtered out —
-
-  a classic off-by-one on a range. Using `>= low AND <= high` (equivalently
-
-  `price BETWEEN low AND high`, which is inclusive in standard SQL) keeps the
-
-  boundary rows.
-
-  '
+solution_explanation: "The spec says the range includes both endpoints, but `> low AND < high` is strictly\nexclusive,
+  so a product priced exactly at the low or high bound is filtered out —\na classic off-by-one on a range.
+  Using `>= low AND <= high` (equivalently\n`price BETWEEN low AND high`, which is inclusive in standard
+  SQL) keeps the\nboundary rows.\n\nReference solution (solution.py):\n\ndef solution(conn):\n    def
+  filter_price_range(c, low, high):\n        return c.execute(\"SELECT name FROM products WHERE price
+  BETWEEN ? AND ? ORDER BY price, name\", (low, high)).fetchall()\n    return filter_price_range"
 coding_spec:
   language: python
   entrypoint: solution.py
   kind: fix
-  instructions: "Fix filter_price_range(conn, low, high). It must return the names of products\nwhose\
-    \ price is within [low, high] INCLUSIVE — a product priced exactly at low or\nexactly at high must\
-    \ be included. Order by price ascending, then by name.\n\n  products(id INTEGER, name TEXT, price\
-    \ REAL)\n\nThe query is parameterized with (low, high). Return a list of (name,) tuples.\nClick Run\
-    \ to try it, then Check Solution to grade against all tests.\n"
+  instructions: "Fix filter_price_range(conn, low, high). It must return the names of products\nwhose
+    price is within [low, high] INCLUSIVE — a product priced exactly at low or\nexactly at high must be
+    included. Order by price ascending, then by name.\n\n  products(id INTEGER, name TEXT, price REAL)\n\nThe
+    query is parameterized with (low, high). Return a list of (name,) tuples.\nClick Run to try it, then
+    Check Solution to grade against all tests.\n"
   files:
   - path: solution.py
-    content: "def solution(conn):\n    def filter_price_range(c, low, high):\n        return c.execute(\n\
-      \            \"SELECT name FROM products \"\n            \"WHERE price > ? AND price < ? \"   #\
-      \ bug: bounds are exclusive\n            \"ORDER BY price ASC, name ASC\",\n            (low, high),\n\
-      \        ).fetchall()\n    return filter_price_range\n"
+    content: "def solution(conn):\n    def filter_price_range(c, low, high):\n        return c.execute(\n
+      \           \"SELECT name FROM products \"\n            \"WHERE price > ? AND price < ? \"   # bug:
+      bounds are exclusive\n            \"ORDER BY price ASC, name ASC\",\n            (low, high),\n
+      \       ).fetchall()\n    return filter_price_range\n"
   visible_tests:
   - name: includes the lower boundary
-    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
-      \ products(id INTEGER, name TEXT, price REAL);\n  INSERT INTO products VALUES (1,'Edge',10.0);\n\
-      \  INSERT INTO products VALUES (2,'Inside',15.0);\n  INSERT INTO products VALUES (3,'Above',30.0);\n\
-      ''')\nf = solution(conn)\nassert f(conn, 10.0, 20.0) == [('Edge',), ('Inside',)], f(conn, 10.0,\
-      \ 20.0)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE
+      products(id INTEGER, name TEXT, price REAL);\n  INSERT INTO products VALUES (1,'Edge',10.0);\n  INSERT
+      INTO products VALUES (2,'Inside',15.0);\n  INSERT INTO products VALUES (3,'Above',30.0);\n''')\nf
+      = solution(conn)\nassert f(conn, 10.0, 20.0) == [('Edge',), ('Inside',)], f(conn, 10.0, 20.0)\n"
   - name: includes the upper boundary
-    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
-      \ products(id INTEGER, name TEXT, price REAL);\n  INSERT INTO products VALUES (1,'Low',5.0);\n \
-      \ INSERT INTO products VALUES (2,'High',20.0);\n''')\nf = solution(conn)\nassert f(conn, 5.0, 20.0)\
-      \ == [('Low',), ('High',)], f(conn, 5.0, 20.0)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE
+      products(id INTEGER, name TEXT, price REAL);\n  INSERT INTO products VALUES (1,'Low',5.0);\n  INSERT
+      INTO products VALUES (2,'High',20.0);\n''')\nf = solution(conn)\nassert f(conn, 5.0, 20.0) == [('Low',),
+      ('High',)], f(conn, 5.0, 20.0)\n"
   hidden_tests:
   - name: excludes values outside the range
-    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
-      \ products(id INTEGER, name TEXT, price REAL);\n  INSERT INTO products VALUES (1,'Under',4.99);\n\
-      \  INSERT INTO products VALUES (2,'In',5.0);\n  INSERT INTO products VALUES (3,'Over',5.01);\n''')\n\
-      f = solution(conn)\nassert f(conn, 5.0, 5.0) == [('In',)], f(conn, 5.0, 5.0)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE
+      products(id INTEGER, name TEXT, price REAL);\n  INSERT INTO products VALUES (1,'Under',4.99);\n
+      \ INSERT INTO products VALUES (2,'In',5.0);\n  INSERT INTO products VALUES (3,'Over',5.01);\n''')\nf
+      = solution(conn)\nassert f(conn, 5.0, 5.0) == [('In',)], f(conn, 5.0, 5.0)\n"
   - name: tie on price breaks by name
-    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
-      \ products(id INTEGER, name TEXT, price REAL);\n  INSERT INTO products VALUES (1,'Zeta',12.0);\n\
-      \  INSERT INTO products VALUES (2,'Alpha',12.0);\n  INSERT INTO products VALUES (3,'Mid',8.0);\n\
-      ''')\nf = solution(conn)\nassert f(conn, 8.0, 12.0) == [('Mid',), ('Alpha',), ('Zeta',)], f(conn,\
-      \ 8.0, 12.0)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE
+      products(id INTEGER, name TEXT, price REAL);\n  INSERT INTO products VALUES (1,'Zeta',12.0);\n  INSERT
+      INTO products VALUES (2,'Alpha',12.0);\n  INSERT INTO products VALUES (3,'Mid',8.0);\n''')\nf =
+      solution(conn)\nassert f(conn, 8.0, 12.0) == [('Mid',), ('Alpha',), ('Zeta',)], f(conn, 8.0, 12.0)\n"
   - name: single point range hits exact match
-    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
-      \ products(id INTEGER, name TEXT, price REAL);\n  INSERT INTO products VALUES (1,'Exact',100.0);\n\
-      ''')\nf = solution(conn)\nassert f(conn, 100.0, 100.0) == [('Exact',)], f(conn, 100.0, 100.0)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE
+      products(id INTEGER, name TEXT, price REAL);\n  INSERT INTO products VALUES (1,'Exact',100.0);\n''')\nf
+      = solution(conn)\nassert f(conn, 100.0, 100.0) == [('Exact',)], f(conn, 100.0, 100.0)\n"
   - name: nothing in range
-    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE\
-      \ products(id INTEGER, name TEXT, price REAL);\n  INSERT INTO products VALUES (1,'Cheap',1.0);\n\
-      \  INSERT INTO products VALUES (2,'Dear',999.0);\n''')\nf = solution(conn)\nassert f(conn, 10.0,\
-      \ 20.0) == [], f(conn, 10.0, 20.0)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE
+      products(id INTEGER, name TEXT, price REAL);\n  INSERT INTO products VALUES (1,'Cheap',1.0);\n  INSERT
+      INTO products VALUES (2,'Dear',999.0);\n''')\nf = solution(conn)\nassert f(conn, 10.0, 20.0) ==
+      [], f(conn, 10.0, 20.0)\n"
   timeout: 8
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — what to observe and why:
-
-    Do not touch anything yet. First observe the symptom: fix the Off-by-One price range filter is not
-    behaving as the scenario objectives require. This lab is about fix the Off-by-One price range filter
-    — how fix the Off-by-One price range filter behaves in a SQLite environment. Read the objectives and
-    the current state, and note precisely what looks wrong versus healthy before you form any theory.'
+  content: "Read the task closely:\nFix filter_price_range(conn, low, high). It must return the names
+    of products\nwhose price is within [low, high] INCLUSIVE — a product priced exactly at low or\nexactly
+    at high must be included. Order by price ascending, then by name.\n\n  products(id INTEGER, name TEXT,
+    price REAL)\n\nThe query is parameterized with (low, high). Return a list of (name,) tuples."
 - order: 2
   cost: 10
-  content: 'APPROACH — the troubleshooting method:
-
-    Work from evidence, not guesses. For fix the Off-by-One price range filter problems the reliable method
-    is: (1) reproduce/observe the failure, (2) narrow from the whole system down to the one component
-    that owns the symptom, (3) change exactly one thing, (4) re-check. Fix the underlying misconfiguration
-    you identified (not just the noisy log line), changing one thing at a time.'
+  content: "Press Run and study the first failing check. A passing answer satisfies:\nimport sqlite3\nconn
+    = sqlite3.connect(\":memory:\")\nconn.executescript('''\n  CREATE TABLE products(id INTEGER, name
+    TEXT, price REAL);\n  INSERT INTO products VALUES (1,'Edge',10.0);\n  INSERT INTO products VALUES
+    (2,'Inside',15.0);\n  INSERT INTO products VALUES (3,'Above',30.0);\n''')\nf = solution(conn)"
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — the diagnostic command(s):
-
-    Open `solution.py`, read the instructions, and run the visible tests to see which assertion fails
-    first.'
+  content: 'The starter already has code: find the line that disagrees with the example and change only
+    that. Hidden checks also cover: excludes values outside the range, tie on price breaks by name, single
+    point range hits exact match.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN — isolate the subsystem:
+  content: 'One line of a working answer:
 
-    1. From the evidence above, decide which single part of fix the Off-by-One price range filter is at
-    fault.
-
-    2. Re-run the most relevant of sqlite3 CLI, schema, WAL mode, and pragmas focused on just that part
-    to confirm it.
-
-    3. State a one-line hypothesis: the smallest change that would move the state from ''fix the Off-by-One
-    price range filter is not behaving as the scenario objectives require'' toward ''all hidden tests
-    pass''.'
+    return c.execute("SELECT name FROM products WHERE price BETWEEN ? AND ? ORDER BY price, name", (low,
+    high)).fetchall()'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
-
-    1. Edit `solution.py` with the smallest correct change.
-
-    2. Re-run visible tests, then Check Solution (includes hidden tests).
-
-    3. Confirm every test passes.
-
-    WHY: coding labs grade against hidden test cases, not marker files.'
+  content: "Reference solution (solution.py):\n\ndef solution(conn):\n    def filter_price_range(c, low,
+    high):\n        return c.execute(\"SELECT name FROM products WHERE price BETWEEN ? AND ? ORDER BY
+    price, name\", (low, high)).fetchall()\n    return filter_price_range"
 summary: Complete the fix the off-by-one price range filter sqlite lab and verify success with the checker
 estimated_minutes: 15
 xp_reward: 100
@@ -199,7 +148,8 @@ tasks:
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: The solution passes all hidden tests by implementing the required behavior in code.
-  files_changed: []
+  summary: Edit solution.py so that every visible and hidden check passes.
+  files_changed:
+  - solution.py
   commands_run: []
   reference_docs: sqlite-fundamentals

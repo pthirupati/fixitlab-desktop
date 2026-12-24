@@ -11,50 +11,67 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: |-
-  CONTEXT: Reports spill 900 GB to temp files, and the proposal is work_mem = 256MB for everybody. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
-
-  SYMPTOM / STARTING STATE: pg_stat_database shows temp_files 18,412 and temp_bytes 912 GB. The reporting queries sort and hash large sets with work_mem = 4MB. Raising it for every session (100 connections, each query can use several work_mem allocations) risks running out of memory.
-
-  OBJECTIVE: Give only the reporting role a bigger work_mem with ALTER ROLE ... SET, keep the global default small, and prove new reporting sessions pick it up.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+description: "CONTEXT: Reports spill 900 GB to temp files, and the proposal is work_mem = 256MB for everybody.
+  A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in
+  the SQL editor.\n\nENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite
+  (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(),
+  pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on
+  a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and
+  the WAL archiver are small tables whose values are facts written for this lab, and the consequences
+  (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster
+  settings) are modelled rules. There is no real MVCC, WAL, planner or network.\n\nSYMPTOM / STARTING
+  STATE: pg_stat_database shows temp_files 18,412 and temp_bytes 912 GB. The reporting queries sort and
+  hash large sets with work_mem = 4MB. Raising it for every session (100 connections, each query can use
+  several work_mem allocations) risks running out of memory.\n\nOBJECTIVE: Give only the reporting role
+  a bigger work_mem with ALTER ROLE ... SET, keep the global default small, and prove new reporting sessions
+  pick it up.\nTask: SHOW work_mem; and SELECT temp_files, temp_bytes FROM pg_stat_database;\n\nAfter
+  your script:\n  - the global work_mem is unchanged (at most 16MB);\n  - the reporting role has its own
+  work_mem between 32MB and 256MB (ALTER ROLE reporting SET work_mem = ...);\n  - a new session as reporting
+  (`\\c lab reporting`) shows that value in SHOW work_mem, and a new session as app still shows the global
+  default;\n  - the app role has no setting of its own.\n\nschema.sql is read-only and applied before
+  your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade
+  it.\n\nThis lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin
+  statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled
+  server. Use the SQL Console tab to explore interactively.\n\nVERIFY: Check Solution applies your script
+  to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes,
+  query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such
+  as deleting data or dropping a constraint fails the tests.\n\nLIMITATIONS: This is a PostgreSQL dialect
+  layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real.
+  Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan
+  derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks,
+  AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: understand why work_mem is multiplied by sessions and plan nodes'
-initial_state: pg_stat_database shows temp_files 18,412 and temp_bytes 912 GB. The reporting queries sort and hash
-  large sets with work_mem = 4MB. Raising it for every session (100 connections, each query can use several work_mem
-  allocations) risks running out of memory. solution.sql contains the starting point; the tests fail until you finish
-  it.
+initial_state: pg_stat_database shows temp_files 18,412 and temp_bytes 912 GB. The reporting queries sort
+  and hash large sets with work_mem = 4MB. Raising it for every session (100 connections, each query can
+  use several work_mem allocations) risks running out of memory. solution.sql contains the starting point;
+  the tests fail until you finish it.
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - SHOW work_mem; is 4MB for everyone. Each sort or hash in each query of each of 100 connections
-    can take up to work_mem, so a global 256MB could need many gigabytes.
+  content: ORIENT - SHOW work_mem; is 4MB for everyone. Each sort or hash in each query of each of 100
+    connections can take up to work_mem, so a global 256MB could need many gigabytes.
 - order: 2
   cost: 10
-  content: 'APPROACH - Only the reporting jobs need more: set it on the role, not on the server. ALTER ROLE reporting
-    SET work_mem = ''128MB'';'
+  content: 'APPROACH - Only the reporting jobs need more: set it on the role, not on the server. ALTER
+    ROLE reporting SET work_mem = ''128MB'';'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - A role setting applies to NEW sessions of that role. Test it the way a client would: \c
-    lab reporting then SHOW work_mem;'
+  content: 'WHICH TOOL - A role setting applies to NEW sessions of that role. Test it the way a client
+    would: \c lab reporting then SHOW work_mem;'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - Check that nobody else changed: \c lab app then SHOW work_mem; must still say 4MB. Do
-    not use ALTER SYSTEM for this.'
+  content: 'NARROW DOWN - Check that nobody else changed: \c lab app then SHOW work_mem; must still say
+    4MB. Do not use ALTER SYSTEM for this.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - ALTER ROLE ... SET is stored in the catalog (pg_db_role_setting) and survives restarts;
-    a plain SET work_mem only lasts for the current session. Write the statements in solution.sql and use Run to
-    check each one.
-summary: Give only the reporting role a bigger work_mem with ALTER ROLE ... SET, keep the global default small,
-  and prove new reporting sessions pick it up.
+  content: NEAR-SOLUTION - ALTER ROLE ... SET is stored in the catalog (pg_db_role_setting) and survives
+    restarts; a plain SET work_mem only lasts for the current session. Write the statements in solution.sql
+    and use Run to check each one.
+summary: Give only the reporting role a bigger work_mem with ALTER ROLE ... SET, keep the global default
+  small, and prove new reporting sessions pick it up.
 estimated_minutes: 20
 xp_reward: 170
 prerequisites:
@@ -75,10 +92,10 @@ what_you_will_learn:
 limitations:
 - 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
   are modelled, not real.'
-- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
-  from SQLite's planner without costs.
-- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
-  syntax error.
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan
+  derived from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected
+  with PostgreSQL's syntax error.
 environment:
   nodes:
   - role: primary
@@ -95,18 +112,17 @@ tasks:
 - id: task_1
   title: Reports spill 900 GB to temp files, and the proposal is work_mem = 256MB for everybody
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - ALTER ROLE reporting SET work_mem = '128MB';
+  commands_run: []
   reference_docs: postgresql-dba-zero-hero
 coding_mode: true
 coding_spec:
@@ -114,108 +130,83 @@ coding_spec:
   entrypoint: solution.sql
   kind: fix
   dialect: postgresql
-  instructions: |
-    SHOW work_mem; and SELECT temp_files, temp_bytes FROM pg_stat_database;
-
-    After your script:
-      - the global work_mem is unchanged (at most 16MB);
-      - the reporting role has its own work_mem between 32MB and 256MB (ALTER ROLE reporting SET work_mem = ...);
-      - a new session as reporting (`\c lab reporting`) shows that value in SHOW work_mem, and a new session as app still shows the global default;
-      - the app role has no setting of its own.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
-
-    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+  instructions: "SHOW work_mem; and SELECT temp_files, temp_bytes FROM pg_stat_database;\n\nAfter your
+    script:\n  - the global work_mem is unchanged (at most 16MB);\n  - the reporting role has its own
+    work_mem between 32MB and 256MB (ALTER ROLE reporting SET work_mem = ...);\n  - a new session as reporting
+    (`\\c lab reporting`) shows that value in SHOW work_mem, and a new session as app still shows the
+    global default;\n  - the app role has no setting of its own.\n\nschema.sql is read-only and applied
+    before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution
+    to grade it.\n\nThis lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS):
+    admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against
+    a modelled server. Use the SQL Console tab to explore interactively.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE ticket (id INTEGER PRIMARY KEY, note TEXT);
-      INSERT INTO ticket VALUES (1, 'INC-5402: nightly reports spill 900 GB of temp files; someone proposes work_mem = 256MB for the whole server');
-      UPDATE pg_catalog.pg_settings SET setting = '4096' WHERE name = 'work_mem';
-      UPDATE pg_catalog.pg_settings SET setting = '100' WHERE name = 'max_connections';
-      INSERT INTO pg_catalog.pg_stat_database (datname, numbackends, xact_commit, xact_rollback, blks_read, blks_hit, temp_files, temp_bytes) VALUES ('lab', 41, 9120344, 120, 8100222, 990000000, 18412, 912000000000);
-      INSERT INTO pg_catalog.pg_roles (rolname, rolcanlogin) VALUES ('app', 1), ('reporting', 1);
+    content: 'CREATE TABLE ticket (id INTEGER PRIMARY KEY, note TEXT);
+
+      INSERT INTO ticket VALUES (1, ''INC-5402: nightly reports spill 900 GB of temp files; someone proposes
+      work_mem = 256MB for the whole server'');
+
+      UPDATE pg_catalog.pg_settings SET setting = ''4096'' WHERE name = ''work_mem'';
+
+      UPDATE pg_catalog.pg_settings SET setting = ''100'' WHERE name = ''max_connections'';
+
+      INSERT INTO pg_catalog.pg_stat_database (datname, numbackends, xact_commit, xact_rollback, blks_read,
+      blks_hit, temp_files, temp_bytes) VALUES (''lab'', 41, 9120344, 120, 8100222, 990000000, 18412,
+      912000000000);
+
+      INSERT INTO pg_catalog.pg_roles (rolname, rolcanlogin) VALUES (''app'', 1), (''reporting'', 1);
+
+      '
     readonly: true
   - path: solution.sql
-    content: |
-      -- SHOW work_mem;
+    content: '-- SHOW work_mem;
+
       -- \c lab reporting
+
       -- SHOW work_mem;
+
+      '
     readonly: false
   visible_tests:
   - name: reporting sessions get a larger work_mem
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      sql('\\c lab reporting')
-      v = sql('SHOW work_mem')[0][0]
-      assert v.endswith('MB') and 32 <= int(v[:-2]) <= 256, v
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nsql('\\\\c lab reporting')\nv = sql('SHOW
+      work_mem')[0][0]\nassert v.endswith('MB') and 32 <= int(v[:-2]) <= 256, v\n"
   hidden_tests:
   - name: the global default stayed small
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert int(rows("SELECT setting FROM pg_settings WHERE name = 'work_mem'")[0][0]) <= 16384
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert int(rows(\"SELECT setting FROM
+      pg_settings WHERE name = 'work_mem'\")[0][0]) <= 16384\n"
   - name: app sessions still use the default
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      sql('\\c lab app')
-      assert sql('SHOW work_mem')[0][0] == '4MB', sql('SHOW work_mem')
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nsql('\\\\c lab app')\nassert sql('SHOW
+      work_mem')[0][0] == '4MB', sql('SHOW work_mem')\n"
   - name: app has no setting of its own
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT COUNT(*) FROM __lab.role_settings WHERE role = 'app'")[0][0] == 0
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows(\"SELECT COUNT(*) FROM __lab.role_settings
+      WHERE role = 'app'\")[0][0] == 0\n"
   - name: the setting is stored on the role
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = rows("SELECT value FROM __lab.role_settings WHERE role = 'reporting' AND name = 'work_mem'")
-      assert r and 32768 <= int(r[0][0]) <= 262144, r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = rows(\"SELECT value FROM __lab.role_settings
+      WHERE role = 'reporting' AND name = 'work_mem'\")\nassert r and 32768 <= int(r[0][0]) <= 262144,
+      r\n"
   - name: max_connections untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql('SHOW max_connections')[0][0] == '100'
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert sql('SHOW max_connections')[0][0]
+      == '100'\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
+solution_explanation: 'One correct solution (others pass too: the grader tests behaviour):
 
-  ALTER ROLE reporting SET work_mem = '128MB';
+
+  ALTER ROLE reporting SET work_mem = ''128MB'';
+
+
+  Reference solution (solution.sql):
+
+  ALTER ROLE reporting SET work_mem = ''128MB'';'

@@ -11,55 +11,73 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: High
-description: |-
-  CONTEXT: Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
-
-  SYMPTOM / STARTING STATE: A bad DELETE ran at 14:57 and the target is 14:55 on 2026-10-26. The catalogue has weekly full and daily incremental backups, one incremental that failed verification, and binary logs. The runbook is 'restore the last full, apply incrementals, replay binlogs to the target', but nobody has written the plan as data.
-
-  OBJECTIVE: Build the point-in-time restore plan from the backup catalogue: the newest verified full backup before the target, the incrementals that form an unbroken verified chain, then the binary logs that cover the rest, and report what makes the plan unsafe.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+description: "CONTEXT: Restore to 14:55 yesterday: which backups and binary logs, in which order, and
+  is the chain intact?. A team runs this database administration workload and has raised a ticket; the
+  on-call engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT: FixitLab SQL editor. A real SQLite
+  engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would
+  query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only
+  fixture and your solution.sql, then runs hidden queries against the result.\n\nSYMPTOM / STARTING STATE:
+  A bad DELETE ran at 14:57 and the target is 14:55 on 2026-10-26. The catalogue has weekly full and daily
+  incremental backups, one incremental that failed verification, and binary logs. The runbook is 'restore
+  the last full, apply incrementals, replay binlogs to the target', but nobody has written the plan as
+  data.\n\nOBJECTIVE: Build the point-in-time restore plan from the backup catalogue: the newest verified
+  full backup before the target, the incrementals that form an unbroken verified chain, then the binary
+  logs that cover the rest, and report what makes the plan unsafe.\nTask: Create a view restore_plan(step,
+  kind, file) with the exact ordered list to execute:\n  - step 1: the newest VERIFIED full backup taken
+  before the target time (restore_request.target_time);\n  - then the incremental backups that form an
+  unbroken verified chain: those taken after that full and before the target, oldest first, stopping BEFORE
+  the first incremental that failed verification (an incremental cannot be applied after a missing one);\n
+  \ - then every binary log that overlaps the interval from the last restored backup's time to the target
+  (it ends after that time and starts before the target), oldest first, kind 'binlog'.\nSteps are numbered
+  1, 2, 3 ... Also create plan_problems(problem), one row per reason the plan is unsafe: 'unverified backup
+  <file>' for each unverified incremental taken between the chosen full and the target, and 'no binary
+  log covers <last restored time> to <target>' when the last restored backup is older than the target
+  and no binary log overlaps that interval.\n\nExpected here: full-1025.tar, inc-1026.tar, binlog.000103,
+  binlog.000104 and no problems.\n\nschema.sql is read-only and applied before your script. Edit solution.sql,
+  use Run to see what each statement returns, then Check Solution to grade it.\n\nVERIFY: Check Solution
+  applies your script to a fresh database and runs visible and hidden tests against the result (rows,
+  constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording,
+  and a shortcut such as deleting data or dropping a constraint fails the tests.\n\nLIMITATIONS: Real
+  SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live
+  server."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: choose the newest verified full backup and an unbroken incremental chain'
-initial_state: A bad DELETE ran at 14:57 and the target is 14:55 on 2026-10-26. The catalogue has weekly full and
-  daily incremental backups, one incremental that failed verification, and binary logs. The runbook is 'restore
-  the last full, apply incrementals, replay binlogs to the target', but nobody has written the plan as data. solution.sql
-  contains the starting point; the tests fail until you finish it.
+initial_state: A bad DELETE ran at 14:57 and the target is 14:55 on 2026-10-26. The catalogue has weekly
+  full and daily incremental backups, one incremental that failed verification, and binary logs. The runbook
+  is 'restore the last full, apply incrementals, replay binlogs to the target', but nobody has written
+  the plan as data. solution.sql contains the starting point; the tests fail until you finish it.
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Break it into pieces. The full: SELECT id, taken_at FROM backups WHERE kind = ''full'' AND
-    verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1. Make it
-    a view (chosen_full) so the later pieces can use it.'
+  content: 'ORIENT - Break it into pieces. The full: SELECT id, taken_at FROM backups WHERE kind = ''full''
+    AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT
+    1. Make it a view (chosen_full) so the later pieces can use it.'
 - order: 2
   cost: 10
-  content: 'APPROACH - Incrementals: kind = ''incremental'', taken_at after the full and before the target, and
-    NOT after the first unverified one: first_break = (SELECT MIN(taken_at) FROM backups WHERE kind = ''incremental''
-    AND verified = 0 AND taken_at > full.taken_at); keep rows with taken_at < first_break when it is not NULL.'
+  content: 'APPROACH - Incrementals: kind = ''incremental'', taken_at after the full and before the target,
+    and NOT after the first unverified one: first_break = (SELECT MIN(taken_at) FROM backups WHERE kind
+    = ''incremental'' AND verified = 0 AND taken_at > full.taken_at); keep rows with taken_at < first_break
+    when it is not NULL.'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - The binary logs start where the last restored backup ends: last_restored = the later of
-    the full''s time and the last chained incremental''s time. A log is needed when last_event_at > last_restored
-    AND first_event_at < target.'
+  content: 'WHICH TOOL - The binary logs start where the last restored backup ends: last_restored = the
+    later of the full''s time and the last chained incremental''s time. A log is needed when last_event_at
+    > last_restored AND first_event_at < target.'
 - order: 4
   cost: 40
-  content: NARROW DOWN - Number the steps with ROW_NUMBER() OVER (ORDER BY phase, t) where phase is 1 for the full,
-    2 for incrementals, 3 for binlogs (UNION ALL the three parts).
+  content: NARROW DOWN - Number the steps with ROW_NUMBER() OVER (ORDER BY phase, t) where phase is 1
+    for the full, 2 for incrementals, 3 for binlogs (UNION ALL the three parts).
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - plan_problems has two sources: unverified incrementals between the full and the target,
-    and a gap row when NOT EXISTS (a binlog overlapping last_restored..target) and last_restored < target. Build
-    the text with || so it names the file or the times. Write the statements in solution.sql and use Run to check
-    each one.'
-summary: 'Build the point-in-time restore plan from the backup catalogue: the newest verified full backup before
-  the target, the incrementals that form an unbroken verified chain, then the binary logs that cover the rest, and
-  report what makes the plan unsafe.'
+  content: 'NEAR-SOLUTION - plan_problems has two sources: unverified incrementals between the full and
+    the target, and a gap row when NOT EXISTS (a binlog overlapping last_restored..target) and last_restored
+    < target. Build the text with || so it names the file or the times. Write the statements in solution.sql
+    and use Run to check each one.'
+summary: 'Build the point-in-time restore plan from the backup catalogue: the newest verified full backup
+  before the target, the incrementals that form an unbroken verified chain, then the binary logs that
+  cover the rest, and report what makes the plan unsafe.'
 estimated_minutes: 30
 xp_reward: 230
 prerequisites:
@@ -78,7 +96,8 @@ what_you_will_learn:
 - Select the binary logs that overlap the interval to the target time
 - 'Report why a plan is unsafe: a broken chain or a gap in the logs'
 limitations:
-- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of
+  a live server.
 environment:
   nodes:
   - role: primary
@@ -93,186 +112,137 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?'
+  title: 'Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain
+    intact?'
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND tak
-  - CREATE VIEW chain AS
-  - SELECT b.taken_at, b.file FROM backups b, chosen_full f
-  - WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_ti
-  - AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified
-    =
-  - CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT
-    t
-  - CREATE VIEW restore_plan AS
-  - WITH parts AS (
-  - SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
-  - UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
-  - UNION ALL
-  - 'SELECT 3, first_event_at, ''binlog'', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored)
-    AND '
-  - )
-  - SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
+  commands_run: []
   reference_docs: database-engineering-zero-hero
 coding_mode: true
 coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  instructions: |
-    Create a view restore_plan(step, kind, file) with the exact ordered list to execute:
-      - step 1: the newest VERIFIED full backup taken before the target time (restore_request.target_time);
-      - then the incremental backups that form an unbroken verified chain: those taken after that full and before the target, oldest first, stopping BEFORE the first incremental that failed verification (an incremental cannot be applied after a missing one);
-      - then every binary log that overlaps the interval from the last restored backup's time to the target (it ends after that time and starts before the target), oldest first, kind 'binlog'.
-    Steps are numbered 1, 2, 3 ... Also create plan_problems(problem), one row per reason the plan is unsafe: 'unverified backup <file>' for each unverified incremental taken between the chosen full and the target, and 'no binary log covers <last restored time> to <target>' when the last restored backup is older than the target and no binary log overlaps that interval.
-
-    Expected here: full-1025.tar, inc-1026.tar, binlog.000103, binlog.000104 and no problems.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  instructions: "Create a view restore_plan(step, kind, file) with the exact ordered list to execute:\n
+    \ - step 1: the newest VERIFIED full backup taken before the target time (restore_request.target_time);\n
+    \ - then the incremental backups that form an unbroken verified chain: those taken after that full
+    and before the target, oldest first, stopping BEFORE the first incremental that failed verification
+    (an incremental cannot be applied after a missing one);\n  - then every binary log that overlaps the
+    interval from the last restored backup's time to the target (it ends after that time and starts before
+    the target), oldest first, kind 'binlog'.\nSteps are numbered 1, 2, 3 ... Also create plan_problems(problem),
+    one row per reason the plan is unsafe: 'unverified backup <file>' for each unverified incremental
+    taken between the chosen full and the target, and 'no binary log covers <last restored time> to <target>'
+    when the last restored backup is older than the target and no binary log overlaps that interval.\n\nExpected
+    here: full-1025.tar, inc-1026.tar, binlog.000103, binlog.000104 and no problems.\n\nschema.sql is
+    read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns,
+    then Check Solution to grade it.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE backups (id INTEGER PRIMARY KEY, taken_at TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('full', 'incremental')), file TEXT NOT NULL, verified INTEGER NOT NULL);
-      INSERT INTO backups (id, taken_at, kind, file, verified) VALUES
-        (1, '2026-10-18 02:00:00', 'full',        'full-1018.tar',   1),
-        (2, '2026-10-19 02:00:00', 'incremental', 'inc-1019.tar',    1),
-        (3, '2026-10-20 02:00:00', 'incremental', 'inc-1020.tar',    0),
-        (4, '2026-10-21 02:00:00', 'incremental', 'inc-1021.tar',    1),
-        (5, '2026-10-25 02:00:00', 'full',        'full-1025.tar',   1),
-        (6, '2026-10-26 02:00:00', 'incremental', 'inc-1026.tar',    1);
-      CREATE TABLE binlogs (file TEXT PRIMARY KEY, first_event_at TEXT NOT NULL, last_event_at TEXT NOT NULL);
-      INSERT INTO binlogs VALUES
-        ('binlog.000101', '2026-10-25 02:00:05', '2026-10-25 14:00:00'), ('binlog.000102', '2026-10-25 14:00:01', '2026-10-26 02:00:00'),
-        ('binlog.000103', '2026-10-26 02:00:01', '2026-10-26 13:10:00'), ('binlog.000104', '2026-10-26 13:10:01', '2026-10-26 15:30:00');
-      CREATE TABLE restore_request (target_time TEXT NOT NULL);
-      INSERT INTO restore_request VALUES ('2026-10-26 14:55:00');
+    content: "CREATE TABLE backups (id INTEGER PRIMARY KEY, taken_at TEXT NOT NULL, kind TEXT NOT NULL
+      CHECK (kind IN ('full', 'incremental')), file TEXT NOT NULL, verified INTEGER NOT NULL);\nINSERT
+      INTO backups (id, taken_at, kind, file, verified) VALUES\n  (1, '2026-10-18 02:00:00', 'full',        'full-1018.tar',
+      \  1),\n  (2, '2026-10-19 02:00:00', 'incremental', 'inc-1019.tar',    1),\n  (3, '2026-10-20 02:00:00',
+      'incremental', 'inc-1020.tar',    0),\n  (4, '2026-10-21 02:00:00', 'incremental', 'inc-1021.tar',
+      \   1),\n  (5, '2026-10-25 02:00:00', 'full',        'full-1025.tar',   1),\n  (6, '2026-10-26 02:00:00',
+      'incremental', 'inc-1026.tar',    1);\nCREATE TABLE binlogs (file TEXT PRIMARY KEY, first_event_at
+      TEXT NOT NULL, last_event_at TEXT NOT NULL);\nINSERT INTO binlogs VALUES\n  ('binlog.000101', '2026-10-25
+      02:00:05', '2026-10-25 14:00:00'), ('binlog.000102', '2026-10-25 14:00:01', '2026-10-26 02:00:00'),\n
+      \ ('binlog.000103', '2026-10-26 02:00:01', '2026-10-26 13:10:00'), ('binlog.000104', '2026-10-26
+      13:10:01', '2026-10-26 15:30:00');\nCREATE TABLE restore_request (target_time TEXT NOT NULL);\nINSERT
+      INTO restore_request VALUES ('2026-10-26 14:55:00');\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- CREATE VIEW restore_plan AS ...   (read restore_request.target_time, do not hard-code the time)
+    content: '-- CREATE VIEW restore_plan AS ...   (read restore_request.target_time, do not hard-code
+      the time)
+
       -- CREATE VIEW plan_problems AS ...
+
+      '
     readonly: false
   visible_tests:
   - name: the plan lists the right files in order
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT step, kind, file FROM restore_plan ORDER BY step') == [(1,'full','full-1025.tar'),(2,'incremental','inc-1026.tar'),(3,'binlog','binlog.000103'),(4,'binlog','binlog.000104')]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT step, kind, file
+      FROM restore_plan ORDER BY step') == [(1,'full','full-1025.tar'),(2,'incremental','inc-1026.tar'),(3,'binlog','binlog.000103'),(4,'binlog','binlog.000104')]\n"
   - name: no problems for this target
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT problem FROM plan_problems') == []
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT problem FROM plan_problems')
+      == []\n"
   hidden_tests:
   - name: a broken chain stops at the unverified incremental and is reported
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE restore_request SET target_time = '2026-10-21 12:00:00'")
-      assert [x[0] for x in rows('SELECT file FROM restore_plan ORDER BY step')] == ['full-1018.tar', 'inc-1019.tar']
-      pr = sorted(x[0] for x in rows('SELECT problem FROM plan_problems'))
-      assert pr == ['no binary log covers 2026-10-19 02:00:00 to 2026-10-21 12:00:00', 'unverified backup inc-1020.tar'], pr
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE restore_request SET
+      target_time = '2026-10-21 12:00:00'\")\nassert [x[0] for x in rows('SELECT file FROM restore_plan
+      ORDER BY step')] == ['full-1018.tar', 'inc-1019.tar']\npr = sorted(x[0] for x in rows('SELECT problem
+      FROM plan_problems'))\nassert pr == ['no binary log covers 2026-10-19 02:00:00 to 2026-10-21 12:00:00',
+      'unverified backup inc-1020.tar'], pr\n"
   - name: an unverified full is never chosen
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE backups SET verified = 0 WHERE id = 5")
-      assert rows('SELECT file FROM restore_plan WHERE step = 1') == [('full-1018.tar',)]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE backups SET verified
+      = 0 WHERE id = 5\")\nassert rows('SELECT file FROM restore_plan WHERE step = 1') == [('full-1018.tar',)]\n"
   - name: steps are consecutive from 1
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      s = [x[0] for x in rows('SELECT step FROM restore_plan ORDER BY step')]
-      assert s == list(range(1, len(s) + 1)), s
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ns = [x[0] for x in rows('SELECT step
+      FROM restore_plan ORDER BY step')]\nassert s == list(range(1, len(s) + 1)), s\n"
   - name: the plan follows restore_request, not a literal time
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE restore_request SET target_time = '2026-10-26 01:00:00'")
-      assert [x[0] for x in rows('SELECT file FROM restore_plan ORDER BY step')] == ['full-1025.tar', 'binlog.000101', 'binlog.000102']
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE restore_request SET
+      target_time = '2026-10-26 01:00:00'\")\nassert [x[0] for x in rows('SELECT file FROM restore_plan
+      ORDER BY step')] == ['full-1025.tar', 'binlog.000101', 'binlog.000102']\n"
   - name: tables untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM backups') == 6 and scalar('SELECT COUNT(*) FROM binlogs') == 4
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar('SELECT COUNT(*) FROM backups')
+      == 6 and scalar('SELECT COUNT(*) FROM binlogs') == 4\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
-
-  CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
-
-  CREATE VIEW chain AS
-  SELECT b.taken_at, b.file FROM backups b, chosen_full f
-   WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
-     AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
-
-  CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
-
-  CREATE VIEW restore_plan AS
-  WITH parts AS (
-    SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
-    UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
-    UNION ALL
-    SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
-  )
-  SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
-
-  CREATE VIEW plan_problems AS
-  SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
-   WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
-  UNION ALL
-  SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
-   WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
-     AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
+solution_explanation: "One correct solution (others pass too: the grader tests behaviour):\n\nCREATE VIEW
+  chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at
+  < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;\n\nCREATE VIEW chain AS\nSELECT
+  b.taken_at, b.file FROM backups b, chosen_full f\n WHERE b.kind = 'incremental' AND b.verified = 1 AND
+  b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)\n   AND b.taken_at
+  < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND
+  x.taken_at > f.taken_at), '9999-12-31');\n\nCREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT
+  taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);\n\nCREATE VIEW restore_plan AS\nWITH
+  parts AS (\n  SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full\n  UNION ALL SELECT
+  2, taken_at, 'incremental', file FROM chain\n  UNION ALL\n  SELECT 3, first_event_at, 'binlog', file
+  FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time
+  FROM restore_request)\n)\nSELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;\n\nCREATE
+  VIEW plan_problems AS\nSELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full
+  f\n WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT
+  target_time FROM restore_request)\nUNION ALL\nSELECT 'no binary log covers ' || (SELECT t FROM last_restored)
+  || ' to ' || (SELECT target_time FROM restore_request)\n WHERE (SELECT t FROM last_restored) < (SELECT
+  target_time FROM restore_request)\n   AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT
+  t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));\n\nReference
+  solution (solution.sql):\nCREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind
+  = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at
+  DESC LIMIT 1;\n\nCREATE VIEW chain AS\nSELECT b.taken_at, b.file FROM backups b, chosen_full f\n WHERE
+  b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time
+  FROM restore_request)\n   AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind
+  = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');\n\nCREATE VIEW last_restored
+  AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);\n\nCREATE
+  VIEW restore_plan AS\nWITH parts AS (\n  SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM
+  chosen_full\n  UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain\n  UNION ALL\n  SELECT 3,
+  first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND
+  first_event_at < (SELECT target_time FROM restore_request)\n)\nSELECT ROW_NUMBER() OVER (ORDER BY phase,
+  t) AS step, kind, file FROM parts;\n\nCREATE VIEW plan_problems AS\nSELECT 'unverified backup ' || b.file
+  AS problem FROM backups b, chosen_full f\n WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at
+  > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)\nUNION ALL\nSELECT 'no binary
+  log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)\n
+  WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)\n   AND NOT EXISTS (SELECT
+  1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time
+  FROM restore_request));"

@@ -11,50 +11,70 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: High
-description: |-
-  CONTEXT: pg_wal holds 186 GB because a decommissioned server's slot still exists. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
-
-  SYMPTOM / STARTING STATE: pg_wal has grown to 186 GB. pg_replication_slots lists three slots: one streaming standby, one slot whose consumer disappeared in September, and a CDC slot that is inactive right now because its connector restarts every night.
-
-  OBJECTIVE: Identify which of three inactive/active replication slots is abandoned, drop only that one, and cap how much WAL a slot may ever retain.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
+description: "CONTEXT: pg_wal holds 186 GB because a decommissioned server's slot still exists. A team
+  runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL
+  editor.\n\nENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in,
+  not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(),
+  VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity,
+  pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables
+  whose values are facts written for this lab, and the consequences (a terminated blocker releases its
+  waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There
+  is no real MVCC, WAL, planner or network.\n\nSYMPTOM / STARTING STATE: pg_wal has grown to 186 GB. pg_replication_slots
+  lists three slots: one streaming standby, one slot whose consumer disappeared in September, and a CDC
+  slot that is inactive right now because its connector restarts every night.\n\nOBJECTIVE: Identify which
+  of three inactive/active replication slots is abandoned, drop only that one, and cap how much WAL a
+  slot may ever retain.\nTask: Use pg_replication_slots (active, restart_lsn) and the lab table slot_notes
+  (who owns each slot). The server's WAL volume is __lab.server_state wal_bytes.\n\nAfter your script:\n
+  \ - the abandoned slot is dropped, and ONLY that one: the streaming standby slot and the CDC slot still
+  exist;\n  - WAL retained on disk fell below 20 GB;\n  - max_slot_wal_keep_size is set (it is -1, unlimited)
+  to between 1,000 MB and 200,000 MB and applied with a reload, so a future abandoned slot cannot fill
+  the disk.\n\nschema.sql is read-only and applied before your script. Edit solution.sql, use Run to see
+  what each statement returns, then Check Solution to grade it.\n\nThis lab runs on the PostgreSQL dialect
+  layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT
+  and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.\n\nVERIFY:
+  Check Solution applies your script to a fresh database and runs visible and hidden tests against the
+  result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour,
+  not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.\n\nLIMITATIONS:
+  This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds)
+  and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or
+  SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: tell abandoned slots from slots that are only temporarily inactive'
-initial_state: 'pg_wal has grown to 186 GB. pg_replication_slots lists three slots: one streaming standby, one slot
-  whose consumer disappeared in September, and a CDC slot that is inactive right now because its connector restarts
-  every night. solution.sql contains the starting point; the tests fail until you finish it.'
+initial_state: 'pg_wal has grown to 186 GB. pg_replication_slots lists three slots: one streaming standby,
+  one slot whose consumer disappeared in September, and a CDC slot that is inactive right now because
+  its connector restarts every night. solution.sql contains the starting point; the tests fail until you
+  finish it.'
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - SELECT slot_name, slot_type, active, active_pid, restart_lsn FROM pg_replication_slots; and
-    SELECT * FROM slot_notes; Which slot's owner no longer exists? Which one is merely between connector restarts?
+  content: ORIENT - SELECT slot_name, slot_type, active, active_pid, restart_lsn FROM pg_replication_slots;
+    and SELECT * FROM slot_notes; Which slot's owner no longer exists? Which one is merely between connector
+    restarts?
 - order: 2
   cost: 10
-  content: 'APPROACH - old_reporting: restart_lsn 0/05000000 is the oldest by far (it pins 180 GB), its consumer
-    was decommissioned. cdc_orders is inactive only until 03:00 and resumes from its slot: dropping it would force
-    a full re-snapshot. standby1 is streaming.'
+  content: 'APPROACH - old_reporting: restart_lsn 0/05000000 is the oldest by far (it pins 180 GB), its
+    consumer was decommissioned. cdc_orders is inactive only until 03:00 and resumes from its slot: dropping
+    it would force a full re-snapshot. standby1 is streaming.'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Drop only the abandoned one: SELECT pg_drop_replication_slot(''old_reporting''); (an active
-    slot cannot be dropped: that is a safety net, not a thing to bypass by terminating the standby).'
+  content: 'WHICH TOOL - Drop only the abandoned one: SELECT pg_drop_replication_slot(''old_reporting'');
+    (an active slot cannot be dropped: that is a safety net, not a thing to bypass by terminating the
+    standby).'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - Prevent a repeat: ALTER SYSTEM SET max_slot_wal_keep_size = ''100GB''; SELECT pg_reload_conf();
-    (sighup context, no restart). A slot that falls further behind is invalidated instead of filling the disk.'
+  content: 'NARROW DOWN - Prevent a repeat: ALTER SYSTEM SET max_slot_wal_keep_size = ''100GB''; SELECT
+    pg_reload_conf(); (sighup context, no restart). A slot that falls further behind is invalidated instead
+    of filling the disk.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - Verify with SELECT slot_name FROM pg_replication_slots; and SELECT name, setting, unit
-    FROM pg_settings WHERE name = 'max_slot_wal_keep_size'; Write the statements in solution.sql and use Run to
-    check each one.
-summary: Identify which of three inactive/active replication slots is abandoned, drop only that one, and cap how
-  much WAL a slot may ever retain.
+  content: NEAR-SOLUTION - Verify with SELECT slot_name FROM pg_replication_slots; and SELECT name, setting,
+    unit FROM pg_settings WHERE name = 'max_slot_wal_keep_size'; Write the statements in solution.sql
+    and use Run to check each one.
+summary: Identify which of three inactive/active replication slots is abandoned, drop only that one, and
+  cap how much WAL a slot may ever retain.
 estimated_minutes: 30
 xp_reward: 240
 prerequisites:
@@ -75,10 +95,10 @@ what_you_will_learn:
 limitations:
 - 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
   are modelled, not real.'
-- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
-  from SQLite's planner without costs.
-- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
-  syntax error.
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan
+  derived from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected
+  with PostgreSQL's syntax error.
 environment:
   nodes:
   - role: primary
@@ -95,20 +115,17 @@ tasks:
 - id: task_1
   title: pg_wal holds 186 GB because a decommissioned server's slot still exists
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - SELECT pg_drop_replication_slot('old_reporting');
-  - ALTER SYSTEM SET max_slot_wal_keep_size = '100GB';
-  - SELECT pg_reload_conf();
+  commands_run: []
   reference_docs: postgresql-dba-zero-hero
 coding_mode: true
 coding_spec:
@@ -116,126 +133,92 @@ coding_spec:
   entrypoint: solution.sql
   kind: fix
   dialect: postgresql
-  instructions: |
-    Use pg_replication_slots (active, restart_lsn) and the lab table slot_notes (who owns each slot). The server's WAL volume is __lab.server_state wal_bytes.
-
-    After your script:
-      - the abandoned slot is dropped, and ONLY that one: the streaming standby slot and the CDC slot still exist;
-      - WAL retained on disk fell below 20 GB;
-      - max_slot_wal_keep_size is set (it is -1, unlimited) to between 1,000 MB and 200,000 MB and applied with a reload, so a future abandoned slot cannot fill the disk.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
-
-    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+  instructions: "Use pg_replication_slots (active, restart_lsn) and the lab table slot_notes (who owns
+    each slot). The server's WAL volume is __lab.server_state wal_bytes.\n\nAfter your script:\n  - the
+    abandoned slot is dropped, and ONLY that one: the streaming standby slot and the CDC slot still exist;\n
+    \ - WAL retained on disk fell below 20 GB;\n  - max_slot_wal_keep_size is set (it is -1, unlimited)
+    to between 1,000 MB and 200,000 MB and applied with a reload, so a future abandoned slot cannot fill
+    the disk.\n\nschema.sql is read-only and applied before your script. Edit solution.sql, use Run to
+    see what each statement returns, then Check Solution to grade it.\n\nThis lab runs on the PostgreSQL
+    dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL,
+    KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab
+    to explore interactively.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE slot_notes (slot_name TEXT PRIMARY KEY, owner TEXT, note TEXT);
-      INSERT INTO slot_notes VALUES
-        ('standby1',      'db-standby-1',    'streaming standby, in service'),
-        ('old_reporting', 'reporting-db01',  'server decommissioned 2026-09-02, nothing reads this slot any more'),
-        ('cdc_orders',    'debezium',        'CDC connector, restarts nightly at 03:00, resumes from this slot');
-      INSERT INTO pg_catalog.pg_replication_slots (slot_name, plugin, slot_type, active, active_pid, restart_lsn, wal_status, safe_wal_size) VALUES
-        ('standby1',      NULL,       'physical', 1, 5120, '0/9F000000', 'reserved', NULL),
-        ('old_reporting', NULL,       'physical', 0, NULL, '0/05000000', 'reserved', NULL),
-        ('cdc_orders',    'pgoutput', 'logical',  0, NULL, '0/9E000000', 'reserved', NULL);
-      INSERT INTO pg_catalog.pg_stat_replication (pid, usename, application_name, client_addr, state, sent_lsn, replay_lsn, sync_state) VALUES (5120, 'replicator', 'standby1', '10.0.9.4', 'streaming', '0/9F000000', '0/9F000000', 'async');
-      UPDATE __lab.server_state SET v = '186000000000' WHERE k = 'wal_bytes';
-      UPDATE pg_catalog.pg_settings SET setting = '-1' WHERE name = 'max_slot_wal_keep_size';
-      CREATE TEMP TRIGGER slot_dropped_frees_wal AFTER DELETE ON pg_catalog.pg_replication_slots WHEN OLD.slot_name = 'old_reporting'
-      BEGIN
-        UPDATE __lab.server_state SET v = '4000000000' WHERE k = 'wal_bytes';
-      END;
+    content: "CREATE TABLE slot_notes (slot_name TEXT PRIMARY KEY, owner TEXT, note TEXT);\nINSERT INTO
+      slot_notes VALUES\n  ('standby1',      'db-standby-1',    'streaming standby, in service'),\n  ('old_reporting',
+      'reporting-db01',  'server decommissioned 2026-09-02, nothing reads this slot any more'),\n  ('cdc_orders',
+      \   'debezium',        'CDC connector, restarts nightly at 03:00, resumes from this slot');\nINSERT
+      INTO pg_catalog.pg_replication_slots (slot_name, plugin, slot_type, active, active_pid, restart_lsn,
+      wal_status, safe_wal_size) VALUES\n  ('standby1',      NULL,       'physical', 1, 5120, '0/9F000000',
+      'reserved', NULL),\n  ('old_reporting', NULL,       'physical', 0, NULL, '0/05000000', 'reserved',
+      NULL),\n  ('cdc_orders',    'pgoutput', 'logical',  0, NULL, '0/9E000000', 'reserved', NULL);\nINSERT
+      INTO pg_catalog.pg_stat_replication (pid, usename, application_name, client_addr, state, sent_lsn,
+      replay_lsn, sync_state) VALUES (5120, 'replicator', 'standby1', '10.0.9.4', 'streaming', '0/9F000000',
+      '0/9F000000', 'async');\nUPDATE __lab.server_state SET v = '186000000000' WHERE k = 'wal_bytes';\nUPDATE
+      pg_catalog.pg_settings SET setting = '-1' WHERE name = 'max_slot_wal_keep_size';\nCREATE TEMP TRIGGER
+      slot_dropped_frees_wal AFTER DELETE ON pg_catalog.pg_replication_slots WHEN OLD.slot_name = 'old_reporting'\nBEGIN\n
+      \ UPDATE __lab.server_state SET v = '4000000000' WHERE k = 'wal_bytes';\nEND;\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- SELECT slot_name, slot_type, active, restart_lsn FROM pg_replication_slots;
+    content: '-- SELECT slot_name, slot_type, active, restart_lsn FROM pg_replication_slots;
+
       -- SELECT * FROM slot_notes;
+
+      '
     readonly: false
   visible_tests:
   - name: the abandoned slot is gone
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT COUNT(*) FROM pg_replication_slots WHERE slot_name = 'old_reporting'")[0][0] == 0
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows(\"SELECT COUNT(*) FROM pg_replication_slots
+      WHERE slot_name = 'old_reporting'\")[0][0] == 0\n"
   - name: the standby and CDC slots remain
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT slot_name FROM pg_replication_slots ORDER BY slot_name') == [('cdc_orders',), ('standby1',)]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT slot_name FROM pg_replication_slots
+      ORDER BY slot_name') == [('cdc_orders',), ('standby1',)]\n"
   hidden_tests:
   - name: WAL on disk dropped
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert int(rows("SELECT v FROM __lab.server_state WHERE k = 'wal_bytes'")[0][0]) < 20 * 1024 ** 3
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert int(rows(\"SELECT v FROM __lab.server_state
+      WHERE k = 'wal_bytes'\")[0][0]) < 20 * 1024 ** 3\n"
   - name: slot retention is capped and loaded
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      v = int(sql("SELECT setting FROM pg_settings WHERE name = 'max_slot_wal_keep_size'")[0][0])
-      assert 1000 <= v <= 200000, v
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nv = int(sql(\"SELECT setting FROM pg_settings
+      WHERE name = 'max_slot_wal_keep_size'\")[0][0])\nassert 1000 <= v <= 200000, v\n"
   - name: the streaming standby is still connected
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM pg_stat_replication WHERE pid = 5120')[0][0] == 1
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT COUNT(*) FROM pg_stat_replication
+      WHERE pid = 5120')[0][0] == 1\n"
   - name: the standby slot is still active
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT active FROM pg_replication_slots WHERE slot_name = 'standby1'")[0][0] == 1
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows(\"SELECT active FROM pg_replication_slots
+      WHERE slot_name = 'standby1'\")[0][0] == 1\n"
   - name: the CDC slot kept its position
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT restart_lsn FROM pg_replication_slots WHERE slot_name = 'cdc_orders'")[0][0] == '0/9E000000'
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows(\"SELECT restart_lsn FROM
+      pg_replication_slots WHERE slot_name = 'cdc_orders'\")[0][0] == '0/9E000000'\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
+solution_explanation: 'One correct solution (others pass too: the grader tests behaviour):
 
-  SELECT pg_drop_replication_slot('old_reporting');
-  ALTER SYSTEM SET max_slot_wal_keep_size = '100GB';
+
+  SELECT pg_drop_replication_slot(''old_reporting'');
+
+  ALTER SYSTEM SET max_slot_wal_keep_size = ''100GB'';
+
   SELECT pg_reload_conf();
+
+
+  Reference solution (solution.sql):
+
+  SELECT pg_drop_replication_slot(''old_reporting'');
+
+  ALTER SYSTEM SET max_slot_wal_keep_size = ''100GB'';
+
+  SELECT pg_reload_conf();'

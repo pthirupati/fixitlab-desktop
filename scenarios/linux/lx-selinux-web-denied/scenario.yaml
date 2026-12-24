@@ -12,55 +12,56 @@ is_free: false
 infrastructure_type: docker
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: The Orders portal moved to /srv/www and port 8444. httpd refuses to start and, once started,
-  returns 403 for every page. Security forbids leaving SELinux in permissive mode.
+description: 'CONTEXT: The Orders portal moved to /srv/www and port 8444. httpd refuses to start and,
+  once started, returns 403 for every page. Security forbids leaving SELinux in permissive mode.
 
 
-  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
-  a real server; there is no other machine to log in to.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that
+  behaves like a real server; there is no other machine to log in to.
 
 
-  SYMPTOM: `systemctl start httpd` fails with a Permission denied bind error; the content directory was created
-  by hand.
+  SYMPTOM: `systemctl start httpd` fails with a Permission denied bind error; the content directory was
+  created by hand.
 
 
   OBJECTIVE: Read AVC denials, label content and a custom port persistently, and keep SELinux enforcing.
 
 
-  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
-  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
-  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
-  string.
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit
+  files, permissions, disk accounting, firewall zones, labels ...), and the collateral-damage constraint
+  must still hold. The checklist updates as you work and each task can be checked on its own. Nothing
+  is graded by looking for a marker or a magic string.
 
 
-  LIMITATIONS: SELinux is modelled for file types, port types, fcontext rules, booleans and AVC records for httpd;
-  domains, MLS and policy modules are not. audit2allow -M and semodule are intentionally unavailable: the exercise
-  is to fix the label, not to widen policy. HTTP behaviour (200/403/refused) is derived from httpd''s state and
-  the labels, not from a real web server.'
+  LIMITATIONS: SELinux is modelled for file types, port types, fcontext rules, booleans and AVC records
+  for httpd; domains, MLS and policy modules are not. audit2allow -M and semodule are intentionally unavailable:
+  the exercise is to fix the label, not to widen policy. HTTP behaviour (200/403/refused) is derived from
+  httpd''s state and the labels, not from a real web server.'
 objectives:
 - Find the SELinux denials in the audit log and explain them
 - Label the content so the label survives a relabel
 - Allow httpd to bind its custom port through policy
 - Get HTTP 200 with SELinux still enforcing and no unrelated booleans changed
-initial_state: '`systemctl start httpd` fails with a Permission denied bind error; the content directory was created
-  by hand.'
+initial_state: '`systemctl start httpd` fails with a Permission denied bind error; the content directory
+  was created by hand.'
 hints:
 - order: 1
   cost: 0
-  content: '`getenforce`, then `journalctl -u httpd` for the bind error and `ausearch -m AVC -ts recent` for the
-    denials. Pipe a denial into `audit2why` for a plain-language cause.'
+  content: '`getenforce`, then `journalctl -u httpd` for the bind error and `ausearch -m AVC -ts recent`
+    for the denials. Pipe a denial into `audit2why` for a plain-language cause.'
 - order: 2
   cost: 10
-  content: A name_bind denial on tcp_socket means the port's SELinux type is wrong for httpd_t. `semanage port -l
-    | grep http_port_t` lists what httpd may bind.
+  content: A name_bind denial on tcp_socket means the port's SELinux type is wrong for httpd_t. `semanage
+    port -l | grep http_port_t` lists what httpd may bind.
 - order: 3
   cost: 25
-  content: 'For the port: `semanage port -a -t http_port_t -p tcp 8444`. For files: `ls -Z /srv/www` shows var_t;
-    httpd reads httpd_sys_content_t.'
+  content: 'For the port: `semanage port -a -t http_port_t -p tcp 8444`. For files: `ls -Z /srv/www` shows
+    var_t; httpd reads httpd_sys_content_t.'
 - order: 4
   cost: 40
-  content: '`chcon` changes only the live label and is undone by the next relabel. Make it permanent with `semanage
-    fcontext -a -t httpd_sys_content_t ''/srv/www(/.*)?''` then apply it with `restorecon -Rv /srv/www`.'
+  content: '`chcon` changes only the live label and is undone by the next relabel. Make it permanent with
+    `semanage fcontext -a -t httpd_sys_content_t ''/srv/www(/.*)?''` then apply it with `restorecon -Rv
+    /srv/www`.'
 - order: 5
   cost: 60
   content: semanage port -a -t http_port_t -p tcp 8444; semanage fcontext -a -t httpd_sys_content_t '/srv/www(/.*)?';
@@ -104,19 +105,21 @@ tasks:
 - id: task_1
   title: 'httpd Blocked by SELinux: Wrong File Label and Port Label'
   description: Read AVC denials, label content and a custom port persistently, and keep SELinux enforcing.
-  background: '`systemctl start httpd` fails with a Permission denied bind error; the content directory was created
-    by hand.'
+  background: '`systemctl start httpd` fails with a Permission denied bind error; the content directory
+    was created by hand.'
   validation:
     type: custom_script
     script: check.sh
     error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: Label /srv/www httpd_sys_content_t via a semanage fcontext rule and restorecon; label tcp/8444 http_port_t
-    with semanage port; restart httpd. Never setenforce 0.
+  summary: Label /srv/www httpd_sys_content_t via a semanage fcontext rule and restorecon; label tcp/8444
+    http_port_t with semanage port; restart httpd. Never setenforce 0.
   files_changed: []
   commands_run:
-  - Label /srv/www httpd_sys_content_t via a semanage fcontext rule and restorecon; label tcp/8444 http_port_t with
-    semanage port; restart httpd. Never setenforce 0.
+  - semanage port -a -t http_port_t -p tcp 8444
+  - semanage fcontext -a -t httpd_sys_content_t '/srv/www(/.*)?'
+  - restorecon -Rv /srv/www
+  - systemctl restart httpd
   reference_docs: linux-zero-hero
 guided_mode:
   authored: true
@@ -127,35 +130,50 @@ guided_mode:
     command: '# task:t1'
     next_on: task_check
     title: Everything under /srv/www is labelled httpd_sys_content_t
-    instruction: Everything under /srv/www is labelled httpd_sys_content_t. Work in the terminal, then press Check
-      this task; the check reads the live state of the host.
+    instruction: Everything under /srv/www is labelled httpd_sys_content_t. Work in the terminal, then
+      press Check this task; the check reads the live state of the host.
     expected_output: Everything under /srv/www is labelled httpd_sys_content_t
   - step: 2
     task: t2
     command: '# task:t2'
     next_on: task_check
     title: The label is backed by a persistent fcontext rule (survives restorecon)
-    instruction: The label is backed by a persistent fcontext rule (survives restorecon). Work in the terminal,
-      then press Check this task; the check reads the live state of the host.
+    instruction: The label is backed by a persistent fcontext rule (survives restorecon). Work in the
+      terminal, then press Check this task; the check reads the live state of the host.
     expected_output: The label is backed by a persistent fcontext rule (survives restorecon)
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
     title: tcp/8444 is labelled http_port_t
-    instruction: tcp/8444 is labelled http_port_t. Work in the terminal, then press Check this task; the check reads
-      the live state of the host.
+    instruction: tcp/8444 is labelled http_port_t. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
     expected_output: tcp/8444 is labelled http_port_t
   - step: 4
     task: t4
     command: '# task:t4'
     next_on: task_check
     title: httpd is running and serves the portal with HTTP 200
-    instruction: httpd is running and serves the portal with HTTP 200. Work in the terminal, then press Check this
-      task; the check reads the live state of the host.
+    instruction: httpd is running and serves the portal with HTTP 200. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
     expected_output: httpd is running and serves the portal with HTTP 200
 limitations:
-- SELinux is modelled for file types, port types, fcontext rules, booleans and AVC records for httpd; domains, MLS
-  and policy modules are not.
-- 'audit2allow -M and semodule are intentionally unavailable: the exercise is to fix the label, not to widen policy.'
+- SELinux is modelled for file types, port types, fcontext rules, booleans and AVC records for httpd;
+  domains, MLS and policy modules are not.
+- 'audit2allow -M and semodule are intentionally unavailable: the exercise is to fix the label, not to
+  widen policy.'
 - HTTP behaviour (200/403/refused) is derived from httpd's state and the labels, not from a real web server.
+solution_explanation: 'Reference solution: Label /srv/www httpd_sys_content_t via a semanage fcontext
+  rule and restorecon; label tcp/8444 http_port_t with semanage port; restart httpd. Never setenforce
+  0.
+
+
+  Commands:
+
+  1. semanage port -a -t http_port_t -p tcp 8444
+
+  2. semanage fcontext -a -t httpd_sys_content_t ''/srv/www(/.*)?''
+
+  3. restorecon -Rv /srv/www
+
+  4. systemctl restart httpd'

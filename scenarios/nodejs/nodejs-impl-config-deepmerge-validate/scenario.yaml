@@ -2,39 +2,15 @@ title: Implement a Layered Config Loader (Deep-Merge + Validate)
 slug: nodejs-impl-config-deepmerge-validate
 technology: nodejs
 category: Build
-description: 'CONTEXT: A team operating Node.js backends has raised a ticket for `Implement a Layered
-  Config Loader (Deep-Merge + Validate)`. A customer-facing workflow is degraded and the on-call engineer
-  (you) must diagnose and resolve it. Business impact: reduced service reliability and blocked users until
-  the underlying state is repaired.
-
-  ENVIRONMENT: You are working in FixitLab''s offline Node.js application. The architecture is a single
-  lab-primary node exposing Express routes, middleware, and package.json; treat it as the production host
-  for this incident. All tools run locally — no paid APIs or external cloud calls are required.
-
-  SYMPTOM / STARTING STATE: Implement loadConfig(layers, schema): deep-merge an array of plain config
-  objects (last wins; nested objects merge recursively, scalars/arrays replace) then validate against
-  a schema — apply defaults, fail on missing required keys, fail on type mismatches. Return {ok:true,
-  config} or {ok:false, errors:[...]} sorted by key. The stub returns undefined so tests fail.
-
-  OBJECTIVE: Deep-merge layered objects so nested objects combine but scalars/arrays replace; Apply schema
-  defaults and detect missing required keys; Type-check each value and report sorted, structured errors.
-  Acceptance criteria: the change is minimal and reversible, and success means all hidden tests pass.
-
-  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
-  already on the host. Make the smallest configuration change that moves the system toward the objective
-  (edit the relevant Express routes, middleware, and package.json), changing one thing at a time. Check
-  your work continuously against the objective — success means all hidden tests pass.
-
-  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
-  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
-  once.
-
-  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
-  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
-  Never stack unverified changes.
-
-  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
-  marker files — the checker validates real system state.'
+description: "CONTEXT: Ticket: Implement a Layered Config Loader (Deep-Merge + Validate).\n\nTASK: Implement
+  loadConfig(layers, schema):\n  1. Deep-merge layers left-to-right (later wins). Merge recursively ONLY
+  when both values are\n     plain objects; otherwise the later value replaces the earlier (arrays + scalars
+  replace).\n  2. Validate the merged object against schema. Each schema entry is\n     { type: 'string'|'number'|'boolean'|'object'|'array',
+  required?: bool, default?: any }.\n       - key absent + has default  -> use the default\n       - key
+  absent + required     -> error \"missing required key: <key>\"\n       - key present, wrong type   ->
+  error \"invalid type for <key>: expected <type>\"\n  3. Return { ok: true, config } if no errors, else
+  { ok: false, errors } with errors sorted by key.\nDo not mutate the input layers. Click Run, then Check
+  Solution to grade against all tests."
 difficulty: hard
 scenario_type: do
 lab_mode: simulation
@@ -53,44 +29,54 @@ initial_state: 'Implement loadConfig(layers, schema): deep-merge an array of pla
   wins; nested objects merge recursively, scalars/arrays replace) then validate against a schema — apply
   defaults, fail on missing required keys, fail on type mismatches. Return {ok:true, config} or {ok:false,
   errors:[...]} sorted by key. The stub returns undefined so tests fail.'
-solution_explanation: 'Real apps build config from layers — built-in defaults, a config file, then environment
+solution_explanation: "Real apps build config from layers — built-in defaults, a config file, then environment
   overrides — where later layers win. A correct deep-merge recurses only into *plain objects*: when both
   sides have a plain object at a key, merge their keys; otherwise the later value replaces the earlier
   one (so arrays and scalars are not concatenated or merged element-wise). After merging, validation walks
   the schema: a missing key falls back to its `default` if one is given, is an error if `required`, and
   is otherwise simply absent. Present values are type-checked with a small helper (note `typeof [] ===
-  ''object''`, so arrays need an explicit Array.isArray check). Collecting errors (rather than throwing
-  on the first) and sorting them by key gives callers a stable, complete report.
-
-  '
+  'object'`, so arrays need an explicit Array.isArray check). Collecting errors (rather than throwing
+  on the first) and sorting them by key gives callers a stable, complete report.\n\nReference solution
+  (solution.js):\nfunction isPlain(v) { return v !== null && typeof v === 'object' && !Array.isArray(v);
+  }\nfunction deepMerge(a, b) {\n  const out = {};\n  for (const k of Object.keys(a)) out[k] = isPlain(a[k])
+  ? deepMerge(a[k], {}) : (Array.isArray(a[k]) ? a[k].slice() : a[k]);\n  for (const k of Object.keys(b))
+  {\n    if (isPlain(b[k]) && isPlain(out[k])) out[k] = deepMerge(out[k], b[k]);\n    else if (isPlain(b[k]))
+  out[k] = deepMerge(b[k], {});\n    else out[k] = Array.isArray(b[k]) ? b[k].slice() : b[k];\n  }\n  return
+  out;\n}\nfunction typeOf(v) { return Array.isArray(v) ? 'array' : (v === null ? 'null' : typeof v);
+  }\nfunction loadConfig(layers, schema) {\n  let merged = {};\n  for (const l of layers) merged = deepMerge(merged,
+  l);\n  const errors = [];\n  for (const key of Object.keys(schema).sort()) {\n    const rule = schema[key];\n
+  \   if (!(key in merged)) {\n      if ('default' in rule) { merged[key] = isPlain(rule.default) ? deepMerge(rule.default,
+  {}) : rule.default; }\n      else if (rule.required) { errors.push('missing required key: ' + key);
+  }\n      continue;\n    }\n    if (rule.type && typeOf(merged[key]) !== rule.type) errors.push('invalid
+  type for ' + key + ': expected ' + rule.type);\n  }\n  return errors.length ? { ok: false, errors }
+  : { ok: true, config: merged };\n}"
 coding_spec:
   language: javascript
   entrypoint: solution.js
   kind: impl
-  instructions: "Implement loadConfig(layers, schema):\n  1. Deep-merge layers left-to-right (later wins).\
-    \ Merge recursively ONLY when both values are\n     plain objects; otherwise the later value replaces\
-    \ the earlier (arrays + scalars replace).\n  2. Validate the merged object against schema. Each schema\
-    \ entry is\n     { type: 'string'|'number'|'boolean'|'object'|'array', required?: bool, default?:\
-    \ any }.\n       - key absent + has default  -> use the default\n       - key absent + required  \
-    \   -> error \"missing required key: <key>\"\n       - key present, wrong type   -> error \"invalid\
-    \ type for <key>: expected <type>\"\n  3. Return { ok: true, config } if no errors, else { ok: false,\
-    \ errors } with errors sorted by key.\nDo not mutate the input layers. Click Run, then Check Solution\
-    \ to grade against all tests.\n"
+  instructions: "Implement loadConfig(layers, schema):\n  1. Deep-merge layers left-to-right (later wins).
+    Merge recursively ONLY when both values are\n     plain objects; otherwise the later value replaces
+    the earlier (arrays + scalars replace).\n  2. Validate the merged object against schema. Each schema
+    entry is\n     { type: 'string'|'number'|'boolean'|'object'|'array', required?: bool, default?: any
+    }.\n       - key absent + has default  -> use the default\n       - key absent + required     -> error
+    \"missing required key: <key>\"\n       - key present, wrong type   -> error \"invalid type for <key>:
+    expected <type>\"\n  3. Return { ok: true, config } if no errors, else { ok: false, errors } with
+    errors sorted by key.\nDo not mutate the input layers. Click Run, then Check Solution to grade against
+    all tests.\n"
   files:
   - path: solution.js
-    content: "function loadConfig(layers, schema) {\n  // TODO:\n  // 1. Deep-merge `layers` (array of\
-      \ plain objects), later layers winning.\n  //    Recurse only into plain objects; arrays and scalars\
-      \ are replaced, not merged.\n  // 2. For each key in `schema`, apply default / check required /\
-      \ check type.\n  // 3. Return { ok: true, config } or { ok: false, errors } (errors sorted by key).\n\
-      }\n"
+    content: "function loadConfig(layers, schema) {\n  // TODO:\n  // 1. Deep-merge `layers` (array of
+      plain objects), later layers winning.\n  //    Recurse only into plain objects; arrays and scalars
+      are replaced, not merged.\n  // 2. For each key in `schema`, apply default / check required / check
+      type.\n  // 3. Return { ok: true, config } or { ok: false, errors } (errors sorted by key).\n}\n"
     readonly: false
   visible_tests:
   - name: deep-merges nested objects, later layer wins
-    code: "const schema = {\n  server: { type: 'object', required: true },\n  debug:  { type: 'boolean',\
-      \ default: false }\n};\nconst r = loadConfig(\n  [{ server: { host: 'localhost', port: 80 } }, {\
-      \ server: { port: 443 } }],\n  schema\n);\nassert(r.ok === true, JSON.stringify(r));\nassert(r.config.server.host\
-      \ === 'localhost' && r.config.server.port === 443, JSON.stringify(r.config));\nassert(r.config.debug\
-      \ === false, 'default not applied: ' + JSON.stringify(r.config));\n"
+    code: "const schema = {\n  server: { type: 'object', required: true },\n  debug:  { type: 'boolean',
+      default: false }\n};\nconst r = loadConfig(\n  [{ server: { host: 'localhost', port: 80 } }, { server:
+      { port: 443 } }],\n  schema\n);\nassert(r.ok === true, JSON.stringify(r));\nassert(r.config.server.host
+      === 'localhost' && r.config.server.port === 443, JSON.stringify(r.config));\nassert(r.config.debug
+      === false, 'default not applied: ' + JSON.stringify(r.config));\n"
   - name: reports missing required key
     code: 'const schema = { apiKey: { type: ''string'', required: true } };
 
@@ -124,10 +110,9 @@ coding_spec:
 
       '
   - name: errors are sorted by key
-    code: "const schema = {\n  zeta:  { type: 'string', required: true },\n  alpha: { type: 'number',\
-      \ required: true }\n};\nconst r = loadConfig([{}], schema);\nassert(r.ok === false, JSON.stringify(r));\n\
-      assert(JSON.stringify(r.errors) === JSON.stringify(['missing required key: alpha', 'missing required\
-      \ key: zeta']), JSON.stringify(r.errors));\n"
+    code: "const schema = {\n  zeta:  { type: 'string', required: true },\n  alpha: { type: 'number',
+      required: true }\n};\nconst r = loadConfig([{}], schema);\nassert(r.ok === false, JSON.stringify(r));\nassert(JSON.stringify(r.errors)
+      === JSON.stringify(['missing required key: alpha', 'missing required key: zeta']), JSON.stringify(r.errors));\n"
   - name: array type is distinguished from object
     code: 'const schema = { items: { type: ''object'', required: true } };
 
@@ -157,11 +142,11 @@ coding_spec:
 
       '
   - name: passes a fully valid multi-layer config
-    code: "const schema = {\n  name:    { type: 'string', required: true },\n  retries: { type: 'number',\
-      \ default: 3 },\n  flags:   { type: 'object', default: {} }\n};\nconst r = loadConfig(\n  [{ name:\
-      \ 'svc', flags: { a: true } }, { retries: 5, flags: { b: false } }],\n  schema\n);\nassert(r.ok\
-      \ === true, JSON.stringify(r));\nassert(r.config.name === 'svc' && r.config.retries === 5, JSON.stringify(r.config));\n\
-      assert(r.config.flags.a === true && r.config.flags.b === false, JSON.stringify(r.config.flags));\n"
+    code: "const schema = {\n  name:    { type: 'string', required: true },\n  retries: { type: 'number',
+      default: 3 },\n  flags:   { type: 'object', default: {} }\n};\nconst r = loadConfig(\n  [{ name:
+      'svc', flags: { a: true } }, { retries: 5, flags: { b: false } }],\n  schema\n);\nassert(r.ok ===
+      true, JSON.stringify(r));\nassert(r.config.name === 'svc' && r.config.retries === 5, JSON.stringify(r.config));\nassert(r.config.flags.a
+      === true && r.config.flags.b === false, JSON.stringify(r.config.flags));\n"
   - name: empty layers with all defaults succeeds
     code: 'const schema = { level: { type: ''string'', default: ''info'' } };
 
@@ -176,51 +161,44 @@ coding_spec:
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — what to observe and why:
-
-    Do not touch anything yet. First observe the symptom: implement a layered config loader (Deep-Merge
-    + validate) is not behaving as the scenario objectives require. This lab is about implement a layered
-    config loader (Deep-Merge + validate) — how implement a layered config loader (Deep-Merge + validate)
-    behaves in a Node.js backends environment. Read the objectives and the current state, and note precisely
-    what looks wrong versus healthy before you form any theory.'
+  content: "Read the task closely:\nImplement loadConfig(layers, schema):\n  1. Deep-merge layers left-to-right
+    (later wins). Merge recursively ONLY when both values are\n     plain objects; otherwise the later
+    value replaces the earlier (arrays + scalars replace).\n  2. Validate the merged object against schema.
+    Each schema entry is\n     { type: 'string'|'number'|'boolean'|'object'|'array', required?: bool,
+    default?: any }.\n       - ..."
 - order: 2
   cost: 10
-  content: 'APPROACH — the troubleshooting method:
-
-    Work from evidence, not guesses. For implement a layered config loader (Deep-Merge + validate) problems
-    the reliable method is: (1) reproduce/observe the failure, (2) narrow from the whole system down to
-    the one component that owns the symptom, (3) change exactly one thing, (4) re-check. Execute the maintenance
-    in small, reversible steps, taking a snapshot or backup first if the change is risky.'
+  content: "Press Run and study the first failing check. A passing answer satisfies:\nconst schema = {\n
+    \ server: { type: 'object', required: true },\n  debug:  { type: 'boolean', default: false }\n};\nconst
+    r = loadConfig(\n  [{ server: { host: 'localhost', port: 80 } }, { server: { port: 443 } }],\n  schema\n);\nassert(r.ok
+    === true, JSON.stringify(r));\nassert(r.config.server.host === 'loc"
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — the diagnostic command(s):
-
-    Open `solution.js`, read the instructions, and run the visible tests to see which assertion fails
-    first.'
+  content: 'The starter is a stub: write the body so the visible example returns what it expects. Hidden
+    checks also cover: arrays replace, they do not concat, type mismatch is reported, errors are sorted
+    by key.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN — isolate the subsystem:
+  content: 'One line of a working answer:
 
-    1. From the evidence above, decide which single part of implement a layered config loader (Deep-Merge
-    + validate) is at fault.
-
-    2. Re-run the most relevant of Express routes, middleware, and package.json focused on just that part
-    to confirm it.
-
-    3. State a one-line hypothesis: the smallest change that would move the state from ''implement a layered
-    config loader (Deep-Merge + validate) is not behaving as the scenario objectives require'' toward
-    ''all hidden tests pass''.'
+    for (const k of Object.keys(a)) out[k] = isPlain(a[k]) ? deepMerge(a[k], {}) : (Array.isArray(a[k])
+    ? a[k].slice() : a[k]);'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
-
-    1. Edit `solution.js` with the smallest correct change.
-
-    2. Re-run visible tests, then Check Solution (includes hidden tests).
-
-    3. Confirm every test passes.
-
-    WHY: coding labs grade against hidden test cases, not marker files.'
+  content: "Reference solution (solution.js):\nfunction isPlain(v) { return v !== null && typeof v ===
+    'object' && !Array.isArray(v); }\nfunction deepMerge(a, b) {\n  const out = {};\n  for (const k of
+    Object.keys(a)) out[k] = isPlain(a[k]) ? deepMerge(a[k], {}) : (Array.isArray(a[k]) ? a[k].slice()
+    : a[k]);\n  for (const k of Object.keys(b)) {\n    if (isPlain(b[k]) && isPlain(out[k])) out[k] =
+    deepMerge(out[k], b[k]);\n    else if (isPlain(b[k])) out[k] = deepMerge(b[k], {});\n    else out[k]
+    = Array.isArray(b[k]) ? b[k].slice() : b[k];\n  }\n  return out;\n}\nfunction typeOf(v) { return Array.isArray(v)
+    ? 'array' : (v === null ? 'null' : typeof v); }\nfunction loadConfig(layers, schema) {\n  let merged
+    = {};\n  for (const l of layers) merged = deepMerge(merged, l);\n  const errors = [];\n  for (const
+    key of Object.keys(schema).sort()) {\n    const rule = schema[key];\n    if (!(key in merged)) {\n
+    \     if ('default' in rule) { merged[key] = isPlain(rule.default) ? deepMerge(rule.default, {}) :
+    rule.default; }\n      else if (rule.required) { errors.push('missing required key: ' + key); }\n
+    \     continue;\n    }\n    if (rule.type && typeOf(merged[key]) !== rule.type) errors.push('invalid
+    type for ' + key + ': expected ' + rule.type);\n  }\n  return errors.length ? { ok: false, errors
+    } : { ok: true, config: merged };\n}"
 summary: Complete the implement a layered config loader (deep-merge + validate) nodejs lab and verify
   success with the checker
 estimated_minutes: 40
@@ -264,8 +242,9 @@ tasks:
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: The solution passes all hidden tests by implementing the required behavior in code.
-  files_changed: []
+  summary: Edit solution.js so that every visible and hidden check passes.
+  files_changed:
+  - solution.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 guided_mode:

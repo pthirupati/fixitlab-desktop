@@ -364,7 +364,8 @@ export default function DatacenterSimulator({
   const aiHallAction = useCallback(async (action, payload) => {
     try {
       const res = await datacenterApi.action(sessionId, action, payload)
-      if (res?.state) setState(res.state)
+      // Hall actions answer with the hall only: merge it into the console state already held.
+      if (res?.ai_hall) setState((prev) => (prev?.state ? { ...prev, state: { ...prev.state, ai_hall: res.ai_hall } } : prev))
       return res
     } catch (e) {
       return { ok: false, error: e?.response?.data?.error || e?.message || 'Action failed' }
@@ -610,7 +611,7 @@ export default function DatacenterSimulator({
   // Replaces the console while open, so only one WebGL scene is ever alive.
   if (aiHallOpen && st.ai_hall) {
     return (
-      <Suspense fallback={<div className="p-6 text-sm text-slate-400">Loading the AI GPU hall…</div>}>
+      <Suspense fallback={<div className="p-6 text-sm text-slate-400">Loading the AI datacenter…</div>}>
         <LazyAiHall hall={st.ai_hall} onAction={aiHallAction} onClose={() => setAiHallOpen(false)} />
       </Suspense>
     )
@@ -673,7 +674,7 @@ export default function DatacenterSimulator({
       {immersed3d && st.ai_hall && (
         <button type="button" data-testid="dc-open-ai-hall"
           className="fixed left-3 top-[7.5rem] z-40 rounded-full bg-emerald-700 text-white text-xs px-3 py-1 shadow-lg"
-          onClick={() => setAiHallOpen(true)}>AI GPU Hall</button>
+          onClick={() => setAiHallOpen(true)}>Enter AI Datacenter</button>
       )}
       {st.lab && !labTasksOpen && immersed3d && (
         <button type="button" data-testid="dc-open-lab-tasks"
@@ -755,8 +756,8 @@ export default function DatacenterSimulator({
           <div className="dc-status-hint">
             {st.ai_hall && (
               <button type="button" className="dc-btn-primary dc-btn-xs" onClick={() => setAiHallOpen(true)}
-                title="Walk the GPU hall, service DGX-class servers and work from the BMC and SSH workstation">
-                <Cpu size={11} /> AI GPU Hall
+                title="Walk into the AI datacenter: GPU servers, storage and switches to repair, vendor cases, BMC and SSH workstation">
+                <Cpu size={11} /> Enter AI Datacenter
               </button>
             )}
             {isWalkable3dRoom(currentRoom.type) && (

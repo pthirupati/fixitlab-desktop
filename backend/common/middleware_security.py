@@ -167,6 +167,7 @@ class SecurityHeadersMiddleware(MiddlewareMixin):
             font_css = "" if desktop else " https://fonts.googleapis.com"
             font_files = "" if desktop else " https://fonts.gstatic.com"
             locked = "object-src 'none'; base-uri 'self'; form-action 'self'; " if desktop else ""
+            media_src = "media-src 'self' blob:; " if desktop else ""
             response['Content-Security-Policy'] = (
                 "default-src 'self'; "
                 # NOTE: jsdelivr here is NOT the SPA's old Pyodide/MediaPipe
@@ -184,6 +185,8 @@ class SecurityHeadersMiddleware(MiddlewareMixin):
                 f"connect-src 'self' {'data: blob:' if desktop else 'https:'}; "
                 f"{locked}"
                 f"{worker}"
+                # Interview speech that Web Audio cannot decode plays from a blob: URL.
+                f"{media_src}"
                 "frame-ancestors 'none'"
             )
         

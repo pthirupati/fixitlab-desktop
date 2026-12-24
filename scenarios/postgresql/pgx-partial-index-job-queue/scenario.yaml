@@ -11,49 +11,57 @@ max_score: 100
 is_free: true
 infrastructure_type: docker
 jira_priority: Medium
-description: |-
-  CONTEXT: The job worker polls 40,000 rows to find 400. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
-
-  SYMPTOM / STARTING STATE: The queue worker polls every 100 ms. 99% of jobs are 'done', so the index on status barely narrows anything and every poll sorts the 400 queued rows.
-
-  OBJECTIVE: Replace a low-selectivity index with a small partial index that serves the worker's poll query without a sort.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: PostgreSQL's planner and partial-index matching rules are stricter in details (the predicate must be provably implied); the technique is the same.
+description: "CONTEXT: The job worker polls 40,000 rows to find 400. A team runs this PostgreSQL workload
+  and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.\n\nENVIRONMENT: FixitLab
+  SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers,
+  views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only
+  syntax is accepted.\n\nSYMPTOM / STARTING STATE: The queue worker polls every 100 ms. 99% of jobs are
+  'done', so the index on status barely narrows anything and every poll sorts the 400 queued rows.\n\nOBJECTIVE:
+  Replace a low-selectivity index with a small partial index that serves the worker's poll query without
+  a sort.\nTask: The worker polls with exactly this query:\n\n  SELECT id FROM jobs WHERE status = 'queued'
+  AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20;\n\nidx_jobs_status exists but status
+  has three values and 99% of rows are 'done'. Create an index in solution.sql so that the poll is answered
+  in index order with no temporary sort, and the index only contains the rows the worker cares about (a
+  PARTIAL index: PRAGMA index_list shows partial = 1). Results and data must be unchanged. Queries for
+  other statuses must keep working.\n\nThe planner may keep preferring the old index on status; it is
+  allowed to drop it (it helps no query here) and you may refresh statistics with ANALYZE.\n\nschema.sql
+  is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns,
+  then Check Solution to grade it.\n\nVERIFY: Check Solution applies your script to a fresh database and
+  runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct
+  SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping
+  a constraint fails the tests.\n\nLIMITATIONS: PostgreSQL's planner and partial-index matching rules
+  are stricter in details (the predicate must be provably implied); the technique is the same."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: spot an index that cannot narrow a skewed column'
-initial_state: The queue worker polls every 100 ms. 99% of jobs are 'done', so the index on status barely narrows
-  anything and every poll sorts the 400 queued rows. solution.sql contains the starting point; the tests fail until
-  you finish it.
+initial_state: The queue worker polls every 100 ms. 99% of jobs are 'done', so the index on status barely
+  narrows anything and every poll sorts the 400 queued rows. solution.sql contains the starting point;
+  the tests fail until you finish it.
 hints:
 - order: 1
   cost: 0
-  content: ORIENT - EXPLAIN QUERY PLAN the poll. Is the index being used to avoid the sort, or only to find the
-    status?
+  content: ORIENT - EXPLAIN QUERY PLAN the poll. Is the index being used to avoid the sort, or only to
+    find the status?
 - order: 2
   cost: 10
-  content: APPROACH - An index on status stores 40,000 entries to answer questions about 400 rows. Think about an
-    index that stores only those 400.
+  content: APPROACH - An index on status stores 40,000 entries to answer questions about 400 rows. Think
+    about an index that stores only those 400.
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - A partial index has a WHERE clause: CREATE INDEX name ON table(columns) WHERE condition.
-    The planner uses it when the query''s WHERE implies that condition.'
+  content: 'WHICH TOOL - A partial index has a WHERE clause: CREATE INDEX name ON table(columns) WHERE
+    condition. The planner uses it when the query''s WHERE implies that condition.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - Index columns should match the ORDER BY: (run_at, id). The partial condition replaces
-    status as an index column.'
+  content: 'NARROW DOWN - Index columns should match the ORDER BY: (run_at, id). The partial condition
+    replaces status as an index column.'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - CREATE INDEX idx_jobs_ready ON jobs(run_at, id) WHERE status = ''queued'';  If EXPLAIN
-    still shows idx_jobs_status, the planner has no statistics telling it that index is useless: ANALYZE, or drop
-    that index.'
-summary: Replace a low-selectivity index with a small partial index that serves the worker's poll query without
-  a sort.
+  content: 'NEAR-SOLUTION - CREATE INDEX idx_jobs_ready ON jobs(run_at, id) WHERE status = ''queued'';  If
+    EXPLAIN still shows idx_jobs_status, the planner has no statistics telling it that index is useless:
+    ANALYZE, or drop that index.'
+summary: Replace a low-selectivity index with a small partial index that serves the worker's poll query
+  without a sort.
 estimated_minutes: 20
 xp_reward: 150
 prerequisites:
@@ -71,8 +79,8 @@ what_you_will_learn:
 - Create a partial index whose predicate matches the hot query
 - Verify with the plan and with the results
 limitations:
-- PostgreSQL's planner and partial-index matching rules are stricter in details (the predicate must be provably
-  implied); the technique is the same.
+- PostgreSQL's planner and partial-index matching rules are stricter in details (the predicate must be
+  provably implied); the technique is the same.
 environment:
   nodes:
   - role: primary
@@ -89,14 +97,14 @@ tasks:
 - id: task_1
   title: The job worker polls 40,000 rows to find 400
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
   commands_run: []
@@ -106,118 +114,85 @@ coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  instructions: |
-    The worker polls with exactly this query:
-
-      SELECT id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20;
-
-    idx_jobs_status exists but status has three values and 99% of rows are 'done'. Create an index in solution.sql so that the poll is answered in index order with no temporary sort, and the index only contains the rows the worker cares about (a PARTIAL index: PRAGMA index_list shows partial = 1). Results and data must be unchanged. Queries for other statuses must keep working.
-
-    The planner may keep preferring the old index on status; it is allowed to drop it (it helps no query here) and you may refresh statistics with ANALYZE.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  instructions: "The worker polls with exactly this query:\n\n  SELECT id FROM jobs WHERE status = 'queued'
+    AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20;\n\nidx_jobs_status exists but status
+    has three values and 99% of rows are 'done'. Create an index in solution.sql so that the poll is answered
+    in index order with no temporary sort, and the index only contains the rows the worker cares about
+    (a PARTIAL index: PRAGMA index_list shows partial = 1). Results and data must be unchanged. Queries
+    for other statuses must keep working.\n\nThe planner may keep preferring the old index on status;
+    it is allowed to drop it (it helps no query here) and you may refresh statistics with ANALYZE.\n\nschema.sql
+    is read-only and applied before your script. Edit solution.sql, use Run to see what each statement
+    returns, then Check Solution to grade it.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE jobs (id INTEGER PRIMARY KEY, queue TEXT NOT NULL, status TEXT NOT NULL, run_at TEXT NOT NULL, payload TEXT NOT NULL);
-      INSERT INTO jobs WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 40000)
-      SELECT n, 'default',
-             CASE WHEN n % 100 = 0 THEN 'queued' WHEN n % 100 = 1 THEN 'running' ELSE 'done' END,
-             datetime('2026-06-01', '-' || (n % 5000) || ' minutes'),
-             printf('%060d', n) FROM seq;
-      CREATE INDEX idx_jobs_status ON jobs(status);
+    content: "CREATE TABLE jobs (id INTEGER PRIMARY KEY, queue TEXT NOT NULL, status TEXT NOT NULL, run_at
+      TEXT NOT NULL, payload TEXT NOT NULL);\nINSERT INTO jobs WITH RECURSIVE seq(n) AS (SELECT 1 UNION
+      ALL SELECT n+1 FROM seq WHERE n < 40000)\nSELECT n, 'default',\n       CASE WHEN n % 100 = 0 THEN
+      'queued' WHEN n % 100 = 1 THEN 'running' ELSE 'done' END,\n       datetime('2026-06-01', '-' ||
+      (n % 5000) || ' minutes'),\n       printf('%060d', n) FROM seq;\nCREATE INDEX idx_jobs_status ON
+      jobs(status);\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- jobs exists (see schema.sql). Run EXPLAIN QUERY PLAN on the poll query, then fix it.
+    content: '-- jobs exists (see schema.sql). Run EXPLAIN QUERY PLAN on the poll query, then fix it.
+
+      '
     readonly: false
   visible_tests:
   - name: the poll does not sort
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert 'TEMP B-TREE' not in plan("SELECT id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20"), plan("SELECT id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20")
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert 'TEMP B-TREE' not in plan(\"SELECT
+      id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT
+      20\"), plan(\"SELECT id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER
+      BY run_at, id LIMIT 20\")\n"
   - name: a partial index exists on jobs
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert any(r[4] == 1 for r in rows('PRAGMA index_list(jobs)')), rows('PRAGMA index_list(jobs)')
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert any(r[4] == 1 for r in rows('PRAGMA
+      index_list(jobs)')), rows('PRAGMA index_list(jobs)')\n"
   hidden_tests:
   - name: the poll is answered from the partial index
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20")
-      assert 'USING' in p and 'INDEX' in p and 'idx_jobs_status' not in p, p
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\np = plan(\"SELECT id FROM jobs WHERE
+      status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20\")\nassert 'USING'
+      in p and 'INDEX' in p and 'idx_jobs_status' not in p, p\n"
   - name: the poll returns the same rows as a table scan
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      got = rows("SELECT id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20")
-      want = rows("SELECT id FROM jobs NOT INDEXED WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20")
-      assert len(got) == 20 and got == want
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ngot = rows(\"SELECT id FROM jobs WHERE
+      status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20\")\nwant = rows(\"SELECT
+      id FROM jobs NOT INDEXED WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at,
+      id LIMIT 20\")\nassert len(got) == 20 and got == want\n"
   - name: a job that becomes queued is picked up
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO jobs(queue, status, run_at, payload) VALUES ('default','queued','2000-01-01 00:00:00','x')")
-      assert rows("SELECT id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20")[0][0] == scalar('SELECT MAX(id) FROM jobs')
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"INSERT INTO jobs(queue,
+      status, run_at, payload) VALUES ('default','queued','2000-01-01 00:00:00','x')\")\nassert rows(\"SELECT
+      id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT
+      20\")[0][0] == scalar('SELECT MAX(id) FROM jobs')\n"
   - name: other statuses still work
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar("SELECT COUNT(*) FROM jobs WHERE status = 'running'") == 400
-      assert scalar("SELECT COUNT(*) FROM jobs WHERE status = 'done'") == 39200
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar(\"SELECT COUNT(*) FROM
+      jobs WHERE status = 'running'\") == 400\nassert scalar(\"SELECT COUNT(*) FROM jobs WHERE status
+      = 'done'\") == 39200\n"
   - name: the table is intact
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM jobs') == 40000
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar('SELECT COUNT(*) FROM jobs')
+      == 40000\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
+solution_explanation: 'One correct solution (others pass too: the grader tests behaviour):
+
 
   DROP INDEX idx_jobs_status;
-  CREATE INDEX idx_jobs_ready ON jobs(run_at, id) WHERE status = 'queued';
+
+  CREATE INDEX idx_jobs_ready ON jobs(run_at, id) WHERE status = ''queued'';
+
+
+  Reference solution (solution.sql):
+
+  DROP INDEX idx_jobs_status;
+
+  CREATE INDEX idx_jobs_ready ON jobs(run_at, id) WHERE status = ''queued'';'

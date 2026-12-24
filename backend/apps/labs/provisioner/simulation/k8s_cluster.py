@@ -184,6 +184,7 @@ class K8sCluster:
         # (shared across workers) for cross-technology k8s-on-VMware scenarios.
         self.session_id = session_id
         self.namespaces: list[str] = ["default", "kube-system"]
+        self.ns_labels: dict[str, dict[str, str]] = {}
         self.nodes = [
             K8sNode("master-1", roles=["control-plane"]),
             K8sNode("worker-1", roles=[]),
@@ -948,10 +949,14 @@ class K8sCluster:
             return f"No resources found in {namespace} namespace."
         return "\n".join(lines)
 
-    def get_namespaces(self) -> str:
-        lines = ["NAME              STATUS   AGE"]
+    def get_namespaces(self, show_labels: bool = False) -> str:
+        lines = ["NAME              STATUS   AGE" + ("   LABELS" if show_labels else "")]
         for ns in self.namespaces:
-            lines.append(f"{ns:<17} Active   30d")
+            line = f"{ns:<17} Active   30d"
+            if show_labels:
+                labels = {"kubernetes.io/metadata.name": ns, **self.ns_labels.get(ns, {})}
+                line += "   " + ",".join(f"{k}={v}" for k, v in sorted(labels.items()))
+            lines.append(line)
         return "\n".join(lines)
 
     def get_hpa(self, namespace: str = "default") -> str:
@@ -1515,6 +1520,11 @@ class K8sCluster:
                 namespace=dep.namespace, status="Running", ready="1/1",
                 image=dep.image, labels=dict(dep.selector), owner=dep.name,
             ))
+        if self.ns_labels.get(dep.namespace, {}).get("istio-injection") == "enabled" and any(
+                p.namespace == "istio-system" and p.name.startswith("istiod") for p in self.pods):
+            for p in self.pods:
+                if p.owner == dep.name:
+                    p.containers, p.ready = p.containers + ["istio-proxy"], f"{len(p.containers) + 1}/{len(p.containers) + 1}"
         self._sync_endpoints()
         return f"deployment.apps/{dep.name} restarted"
 
@@ -1589,6 +1599,15 @@ class K8sCluster:
         return "\n".join(out)
 
     def label(self, kind: str, name: str, key: str, value: str | None) -> str:
+        if kind in ("ns", "namespace", "namespaces"):
+            if name not in self.namespaces:
+                return f"Error from server (NotFound): namespaces \"{name}\" not found"
+            labels = self.ns_labels.setdefault(name, {})
+            if value is None:
+                labels.pop(key, None)
+            else:
+                labels[key] = value
+            return f"namespace/{name} " + ("unlabeled" if value is None else "labeled")
         obj = self._resource_for(kind, name)
         if obj is None:
             return f"Error from server (NotFound): {kind} \"{name}\" not found"

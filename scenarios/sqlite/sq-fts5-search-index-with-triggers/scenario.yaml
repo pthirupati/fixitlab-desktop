@@ -11,52 +11,63 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: |-
-  CONTEXT: Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that stays in sync. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3, SQLite 3.37 or newer in the sandbox). Check Solution builds the read-only fixture, applies your solution.sql, then runs hidden queries against the result.
-
-  SYMPTOM / STARTING STATE: The help-centre search runs WHERE body LIKE '%word%' over every article, finds only exact substrings, and returns results in id order, not relevance order. Someone tried a copy of the table for search and it went stale the first time an article was edited.
-
-  OBJECTIVE: Create an FTS5 index over articles, keep it in step with INSERT, UPDATE and DELETE using triggers, and rank results with bm25.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports 'memory').
+description: "CONTEXT: Search is a LIKE '%word%' scan and ranks nothing: build a full-text index that
+  stays in sync. A team runs this SQLite workload and has raised a ticket; the on-call engineer (you)
+  fixes it in the SQL editor.\n\nENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3,
+  SQLite 3.37 or newer in the sandbox). Check Solution builds the read-only fixture, applies your solution.sql,
+  then runs hidden queries against the result.\n\nSYMPTOM / STARTING STATE: The help-centre search runs
+  WHERE body LIKE '%word%' over every article, finds only exact substrings, and returns results in id
+  order, not relevance order. Someone tried a copy of the table for search and it went stale the first
+  time an article was edited.\n\nOBJECTIVE: Create an FTS5 index over articles, keep it in step with INSERT,
+  UPDATE and DELETE using triggers, and rank results with bm25.\nTask: Create an FTS5 virtual table named
+  articles_fts over articles(title, body), using the articles table as its external content (content='articles',
+  content_rowid='id'), and fill it from the existing rows. Keep it in sync with three triggers on articles
+  (after insert, after delete, after update).\n\nAfter your script:\n  - SELECT rowid FROM articles_fts
+  WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts, 10.0, 1.0) returns the matching articles,
+  most relevant first with the title weighted ten times the body (article 1, whose title has WAL, comes
+  first);\n  - a prefix search 'repl*' finds article 5;\n  - inserting, updating and deleting rows in
+  articles is reflected in search results immediately;\n  - articles itself is unchanged (8 rows).\n\nschema.sql
+  is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns,
+  then Check Solution to grade it.\n\nVERIFY: Check Solution applies your script to a fresh database and
+  runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct
+  SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping
+  a constraint fails the tests.\n\nLIMITATIONS: Real SQLite in memory: no file locking, WAL or crash behaviour
+  is exercised here (journal_mode reports 'memory')."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: build an FTS5 external-content index and load it'
-initial_state: The help-centre search runs WHERE body LIKE '%word%' over every article, finds only exact substrings,
-  and returns results in id order, not relevance order. Someone tried a copy of the table for search and it went
-  stale the first time an article was edited. solution.sql contains the starting point; the tests fail until you
-  finish it.
+initial_state: The help-centre search runs WHERE body LIKE '%word%' over every article, finds only exact
+  substrings, and returns results in id order, not relevance order. Someone tried a copy of the table
+  for search and it went stale the first time an article was edited. solution.sql contains the starting
+  point; the tests fail until you finish it.
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - A LIKE ''%word%'' scan cannot use an index and has no relevance. SQLite''s full-text engine
-    is FTS5: CREATE VIRTUAL TABLE articles_fts USING fts5(title, body, content=''articles'', content_rowid=''id'');'
+  content: 'ORIENT - A LIKE ''%word%'' scan cannot use an index and has no relevance. SQLite''s full-text
+    engine is FTS5: CREATE VIRTUAL TABLE articles_fts USING fts5(title, body, content=''articles'', content_rowid=''id'');'
 - order: 2
   cost: 10
-  content: 'APPROACH - content=''articles'' makes it an external-content index: it stores only the index, not a
-    second copy of the text, so it is your job to keep it in sync. First load it: INSERT INTO articles_fts(rowid,
+  content: 'APPROACH - content=''articles'' makes it an external-content index: it stores only the index,
+    not a second copy of the text, so it is your job to keep it in sync. First load it: INSERT INTO articles_fts(rowid,
     title, body) SELECT id, title, body FROM articles;'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Insert trigger: CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN INSERT INTO articles_fts(rowid,
-    title, body) VALUES (new.id, new.title, new.body); END;'
+  content: 'WHICH TOOL - Insert trigger: CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN INSERT
+    INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body); END;'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - Delete and update need the special ''delete'' command with the OLD values: INSERT INTO
-    articles_fts(articles_fts, rowid, title, body) VALUES (''delete'', old.id, old.title, old.body); then (for update)
-    insert the new values.'
+  content: 'NARROW DOWN - Delete and update need the special ''delete'' command with the OLD values: INSERT
+    INTO articles_fts(articles_fts, rowid, title, body) VALUES (''delete'', old.id, old.title, old.body);
+    then (for update) insert the new values.'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - Rank with ORDER BY bm25(articles_fts, 10.0, 1.0) (one weight per column: title counts
-    10x; lower is better). Check: SELECT rowid FROM articles_fts WHERE articles_fts MATCH ''wal'' ORDER BY bm25(articles_fts);
-    and the prefix form MATCH ''repl*''. Write the statements in solution.sql and use Run to check each one.'
-summary: Create an FTS5 index over articles, keep it in step with INSERT, UPDATE and DELETE using triggers, and
-  rank results with bm25.
+  content: 'NEAR-SOLUTION - Rank with ORDER BY bm25(articles_fts, 10.0, 1.0) (one weight per column: title
+    counts 10x; lower is better). Check: SELECT rowid FROM articles_fts WHERE articles_fts MATCH ''wal''
+    ORDER BY bm25(articles_fts); and the prefix form MATCH ''repl*''. Write the statements in solution.sql
+    and use Run to check each one.'
+summary: Create an FTS5 index over articles, keep it in step with INSERT, UPDATE and DELETE using triggers,
+  and rank results with bm25.
 estimated_minutes: 25
 xp_reward: 180
 prerequisites:
@@ -75,7 +86,8 @@ what_you_will_learn:
 - Keep it in sync with insert, update and delete triggers (the 'delete' command)
 - Rank with bm25 and use prefix queries
 limitations:
-- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports ''memory'').'
+- 'Real SQLite in memory: no file locking, WAL or crash behaviour is exercised here (journal_mode reports
+  ''memory'').'
 environment:
   nodes:
   - role: primary
@@ -92,184 +104,124 @@ tasks:
 - id: task_1
   title: 'Search is a LIKE ''%word%'' scan and ranks nothing: build a full-text index that stays in sync'
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - CREATE VIRTUAL TABLE articles_fts USING fts5(title, body, content='articles', content_rowid='id');
-  - INSERT INTO articles_fts(rowid, title, body) SELECT id, title, body FROM articles;
-  - CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN
-  - INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
-  - END;
-  - CREATE TRIGGER articles_ad AFTER DELETE ON articles BEGIN
-  - INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
-  - END;
-  - CREATE TRIGGER articles_au AFTER UPDATE ON articles BEGIN
-  - INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
-  - INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
-  - END;
+  commands_run: []
   reference_docs: sqlite-embedded-zero-hero
 coding_mode: true
 coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  instructions: |
-    Create an FTS5 virtual table named articles_fts over articles(title, body), using the articles table as its external content (content='articles', content_rowid='id'), and fill it from the existing rows. Keep it in sync with three triggers on articles (after insert, after delete, after update).
-
-    After your script:
-      - SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts, 10.0, 1.0) returns the matching articles, most relevant first with the title weighted ten times the body (article 1, whose title has WAL, comes first);
-      - a prefix search 'repl*' finds article 5;
-      - inserting, updating and deleting rows in articles is reflected in search results immediately;
-      - articles itself is unchanged (8 rows).
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  instructions: "Create an FTS5 virtual table named articles_fts over articles(title, body), using the
+    articles table as its external content (content='articles', content_rowid='id'), and fill it from
+    the existing rows. Keep it in sync with three triggers on articles (after insert, after delete, after
+    update).\n\nAfter your script:\n  - SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal'
+    ORDER BY bm25(articles_fts, 10.0, 1.0) returns the matching articles, most relevant first with the
+    title weighted ten times the body (article 1, whose title has WAL, comes first);\n  - a prefix search
+    'repl*' finds article 5;\n  - inserting, updating and deleting rows in articles is reflected in search
+    results immediately;\n  - articles itself is unchanged (8 rows).\n\nschema.sql is read-only and applied
+    before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution
+    to grade it.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE articles (id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL);
-      INSERT INTO articles (id, title, body) VALUES
-       (1, 'WAL mode explained', 'SQLite write-ahead logging lets readers and one writer work at the same time. The wal file is checkpointed back into the database.'),
-       (2, 'Choosing a journal mode', 'DELETE, TRUNCATE, PERSIST, MEMORY, WAL and OFF are the journal modes of SQLite. Use WAL for concurrent readers.'),
-       (3, 'Backups with VACUUM INTO', 'VACUUM INTO writes a compacted copy of the database file. It is a safe way to take an online backup.'),
-       (4, 'Index design for filters', 'Put equality columns first, then the range column. Covering indexes avoid reading table rows.'),
-       (5, 'Replication is not built in', 'SQLite has no replication. Litestream streams the wal file to object storage for disaster recovery.'),
-       (6, 'Foreign keys are off by default', 'Run PRAGMA foreign_keys = ON for every connection. Without it SQLite accepts orphan rows.'),
-       (7, 'Full text search with FTS5', 'FTS5 virtual tables index text. Use MATCH to search and bm25 to rank results. Prefix queries use a star.'),
-       (8, 'Date and time functions', 'SQLite stores dates as text, real numbers or integers. strftime and date functions convert between them.');
+    content: "CREATE TABLE articles (id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL);\nINSERT
+      INTO articles (id, title, body) VALUES\n (1, 'WAL mode explained', 'SQLite write-ahead logging lets
+      readers and one writer work at the same time. The wal file is checkpointed back into the database.'),\n
+      (2, 'Choosing a journal mode', 'DELETE, TRUNCATE, PERSIST, MEMORY, WAL and OFF are the journal modes
+      of SQLite. Use WAL for concurrent readers.'),\n (3, 'Backups with VACUUM INTO', 'VACUUM INTO writes
+      a compacted copy of the database file. It is a safe way to take an online backup.'),\n (4, 'Index
+      design for filters', 'Put equality columns first, then the range column. Covering indexes avoid
+      reading table rows.'),\n (5, 'Replication is not built in', 'SQLite has no replication. Litestream
+      streams the wal file to object storage for disaster recovery.'),\n (6, 'Foreign keys are off by
+      default', 'Run PRAGMA foreign_keys = ON for every connection. Without it SQLite accepts orphan rows.'),\n
+      (7, 'Full text search with FTS5', 'FTS5 virtual tables index text. Use MATCH to search and bm25
+      to rank results. Prefix queries use a star.'),\n (8, 'Date and time functions', 'SQLite stores dates
+      as text, real numbers or integers. strftime and date functions convert between them.');\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- CREATE VIRTUAL TABLE articles_fts USING fts5(...);
+    content: '-- CREATE VIRTUAL TABLE articles_fts USING fts5(...);
+
       -- then INSERT the existing rows into the index and add the three sync triggers
+
+      '
     readonly: false
   visible_tests:
   - name: a search returns the most relevant article first
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts, 10.0, 1.0)")
-      assert r and r[0][0] == 1, r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = rows(\"SELECT rowid FROM articles_fts
+      WHERE articles_fts MATCH 'wal' ORDER BY bm25(articles_fts, 10.0, 1.0)\")\nassert r and r[0][0] ==
+      1, r\n"
   - name: prefix search works
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'repl*'")] == [5]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert [x[0] for x in rows(\"SELECT rowid
+      FROM articles_fts WHERE articles_fts MATCH 'repl*'\")] == [5]\n"
   hidden_tests:
   - name: it is an FTS5 table over the articles content
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      sql_ = scalar("SELECT sql FROM sqlite_master WHERE name = 'articles_fts'")
-      assert 'fts5' in sql_.lower() and 'content' in sql_.lower(), sql_
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nsql_ = scalar(\"SELECT sql FROM sqlite_master
+      WHERE name = 'articles_fts'\")\nassert 'fts5' in sql_.lower() and 'content' in sql_.lower(), sql_\n"
   - name: every existing article is searchable
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sorted(x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'sqlite OR fts5 OR index OR vacuum'")) == [1, 2, 3, 4, 5, 6, 7, 8]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert sorted(x[0] for x in rows(\"SELECT
+      rowid FROM articles_fts WHERE articles_fts MATCH 'sqlite OR fts5 OR index OR vacuum'\")) == [1,
+      2, 3, 4, 5, 6, 7, 8]\n"
   - name: an inserted article is found at once
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO articles (id, title, body) VALUES (9, 'Tuning checkpoints', 'Adjust wal_autocheckpoint to control checkpoint frequency.')")
-      assert [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'checkpoint*' ORDER BY rowid")][-1] == 9
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"INSERT INTO articles (id,
+      title, body) VALUES (9, 'Tuning checkpoints', 'Adjust wal_autocheckpoint to control checkpoint frequency.')\")\nassert
+      [x[0] for x in rows(\"SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'checkpoint*' ORDER
+      BY rowid\")][-1] == 9\n"
   - name: an updated article is re-indexed
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE articles SET body = 'Nothing about that topic remains here.' WHERE id = 5")
-      assert rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'litestream'") == []
-      assert 5 in [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'remains'")]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE articles SET body
+      = 'Nothing about that topic remains here.' WHERE id = 5\")\nassert rows(\"SELECT rowid FROM articles_fts
+      WHERE articles_fts MATCH 'litestream'\") == []\nassert 5 in [x[0] for x in rows(\"SELECT rowid FROM
+      articles_fts WHERE articles_fts MATCH 'remains'\")]\n"
   - name: a deleted article disappears from search
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute('DELETE FROM articles WHERE id = 1')
-      assert 1 not in [x[0] for x in rows("SELECT rowid FROM articles_fts WHERE articles_fts MATCH 'wal'")]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute('DELETE FROM articles WHERE
+      id = 1')\nassert 1 not in [x[0] for x in rows(\"SELECT rowid FROM articles_fts WHERE articles_fts
+      MATCH 'wal'\")]\n"
   - name: three sync triggers exist on articles
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'articles'") == 3
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar(\"SELECT COUNT(*) FROM
+      sqlite_master WHERE type = 'trigger' AND tbl_name = 'articles'\") == 3\n"
   - name: the base table is unchanged
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM articles') == 8
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar('SELECT COUNT(*) FROM articles')
+      == 8\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
-
-  CREATE VIRTUAL TABLE articles_fts USING fts5(title, body, content='articles', content_rowid='id');
-  INSERT INTO articles_fts(rowid, title, body) SELECT id, title, body FROM articles;
-  CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN
-    INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
-  END;
-  CREATE TRIGGER articles_ad AFTER DELETE ON articles BEGIN
-    INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
-  END;
-  CREATE TRIGGER articles_au AFTER UPDATE ON articles BEGIN
-    INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
-    INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
-  END;
+solution_explanation: "One correct solution (others pass too: the grader tests behaviour):\n\nCREATE VIRTUAL
+  TABLE articles_fts USING fts5(title, body, content='articles', content_rowid='id');\nINSERT INTO articles_fts(rowid,
+  title, body) SELECT id, title, body FROM articles;\nCREATE TRIGGER articles_ai AFTER INSERT ON articles
+  BEGIN\n  INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);\nEND;\nCREATE
+  TRIGGER articles_ad AFTER DELETE ON articles BEGIN\n  INSERT INTO articles_fts(articles_fts, rowid,
+  title, body) VALUES ('delete', old.id, old.title, old.body);\nEND;\nCREATE TRIGGER articles_au AFTER
+  UPDATE ON articles BEGIN\n  INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete',
+  old.id, old.title, old.body);\n  INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title,
+  new.body);\nEND;\n\nReference solution (solution.sql):\nCREATE VIRTUAL TABLE articles_fts USING fts5(title,
+  body, content='articles', content_rowid='id');\nINSERT INTO articles_fts(rowid, title, body) SELECT
+  id, title, body FROM articles;\nCREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN\n  INSERT
+  INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);\nEND;\nCREATE TRIGGER articles_ad
+  AFTER DELETE ON articles BEGIN\n  INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES
+  ('delete', old.id, old.title, old.body);\nEND;\nCREATE TRIGGER articles_au AFTER UPDATE ON articles
+  BEGIN\n  INSERT INTO articles_fts(articles_fts, rowid, title, body) VALUES ('delete', old.id, old.title,
+  old.body);\n  INSERT INTO articles_fts(rowid, title, body) VALUES (new.id, new.title, new.body);\nEND;"

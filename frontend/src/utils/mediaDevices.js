@@ -41,8 +41,9 @@ export function getMediaErrorMessage(err) {
   const name = err?.name || ''
   if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
     return (
-      'Camera or microphone access is blocked. Open your computer\'s privacy settings, ' +
-      'allow Camera and Microphone for FixItLab, then click Enable again.'
+      'Camera or microphone access is blocked. Open your computer\'s privacy settings and ' +
+      'allow Camera and Microphone for FixItLab, then try again. On a Mac, if FixItLab already ' +
+      'looks allowed after an update, turn it off and on there and reopen FixItLab.'
     )
   }
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {

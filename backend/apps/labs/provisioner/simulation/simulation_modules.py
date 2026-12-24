@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import random
 import re
 import time
@@ -12,6 +13,7 @@ from .docker_state import DockerState
 from .k8s_cluster import MIG_DISABLED_VALUES, K8sCluster
 from .networking_state import NetworkingState
 from .rhel_os import SimService, build_gpu_inventory
+from .lw_core import CmdOut
 from .rhel_shell import RHELShell
 
 if TYPE_CHECKING:
@@ -90,21 +92,9 @@ def apply_simulation_context(engine: "UnifiedSimulationEngine") -> None:
     elif sim_type == "baremetal":
         state.hostname = "bmc-host"
     elif sim_type == "python" or slug.startswith("sim-python"):
-        # `sim-python-*` labs ship without a simulation_type (so they seed as
-        # "generic"); trigger the broken-Python persona by slug too, otherwise
-        # /opt/app/main.py is never written and `py_compile` passes fail-open.
         state.hostname = "dev-server"
         state._mkdir("/home/dev")
         state._mkdir("/opt/app")
-        if not state.read_file("/home/dev/app.py"):
-            state._write_file("/home/dev/app.py", '#!/usr/bin/env python3\nprint("hello"\n')
-        if "pip" in slug:
-            # Keep the missing-package narrative but ship a genuinely broken file
-            # (unclosed call) so the `py_compile` check stays fail-closed — a
-            # syntactically-valid import would compile and pass before any fix.
-            state._write_file("/opt/app/main.py", 'import requests\nprint("starting"\n')
-        else:
-            state._write_file("/opt/app/main.py", 'print("hello"\n')
     elif (
         sim_type == "devops"
         or "devops" in slug
@@ -201,6 +191,9 @@ def register_modules(engine: "UnifiedSimulationEngine", shell: RHELShell | None 
     # Graded Linux labs (rhel-linux / linux / shell-script): strict command layer, see linux_world.py.
     from .linux_world import install_if_lab
     install_if_lab(engine, sh)
+    from . import py_labs
+    if py_labs.has_lab(slug):
+        py_labs.install(sh, slug)
 
     # Every simulation includes full RHEL; generic enables all tech stacks
     modules = _modules_for_type(sim_type)
@@ -235,6 +228,9 @@ def register_modules(engine: "UnifiedSimulationEngine", shell: RHELShell | None 
         _register_terraform(engine, sh)
     if "windows" in modules:
         _register_windows(engine, sh)
+    # Last, so that a lab which models one of these tools itself keeps its own handler.
+    from . import tech_cli
+    tech_cli.install(sh)
 
 
 def _modules_for_type(sim_type: str) -> set[str]:
@@ -923,7 +919,7 @@ def _register_gpu(engine: "UnifiedSimulationEngine", shell: RHELShell) -> None:
                     "  serveraction <action>      Power operations\n"
                     "  get NIC.Integrated.1-1-1   NIC / MAC inventory"
                 )
-            return f"racadm: OK ({' '.join(parts[1:]) or 'executed'})"
+            return CmdOut("ERROR: RAC1003: Invalid subcommand specified. Use `racadm help` for the list of subcommands.", 1)
         # NVIDIA internal GPU tools — PSB / PPCIe / confidential-compute probes.
         if low.startswith("nvidia_gpu_tools") or "nvidia_gpu_tools.py" in low:
             if "psb" in low or "--psb" in low:
@@ -1987,7 +1983,8 @@ def _register_gpu(engine: "UnifiedSimulationEngine", shell: RHELShell) -> None:
                 "INFO  step=10 loss=1.882\n"
                 "Training completed successfully."
             )
-        return f"{line}: OK (GPU simulation)"
+        tool = line.strip().split()[0]
+        return CmdOut(f"{tool}: Invalid combination of input arguments: {' '.join(line.strip().split()[1:])}\nPlease run '{tool} -h' for help.", 2)
     shell.register_handler(handler)
 
 
@@ -1997,78 +1994,15 @@ def bootstrap_standalone_cli_modules(shell: RHELShell) -> None:
 
 
 def _register_aws_cli(shell: RHELShell) -> None:
-    """AWS CLI in RHEL terminals — session-linked when available, else local simulation."""
+    """AWS CLI in RHEL terminals: the same account the AWS console shows (aws_cli.py)."""
 
     def handler(parts: list[str], line: str) -> str | None:
-        low = line.strip().lower()
-        if not low.startswith("aws "):
+        if not parts or parts[0] != "aws":
             return None
-        sid = getattr(shell.state, "session_id", "") or ""
-        if sid:
-            try:
-                from apps.vmware_sim import terraform_engine as te
-
-                slug = getattr(shell.state, "scenario_slug", "") or ""
-                te._ensure(sid, slug)
-                res = te.apply_action(sid, "aws_cli", {"command": line.strip()})
-                if not res.get("ok"):
-                    shell.state.last_exit_code = 1
-                    return res.get("error") or "Error"
-                shell.state.last_exit_code = 0
-                return res.get("output") or ""
-            except Exception:  # noqa: BLE001
-                pass
-        return _handle_aws_cli_local(line.strip())
+        from .aws_cli import run
+        return run(shell, parts)
 
     shell.register_handler(handler)
-
-
-def _handle_aws_cli_local(command: str) -> str:
-    """Offline AWS CLI simulation when no lab session is linked."""
-    import json
-
-    low = command.lower()
-    if low.startswith("aws sts get-caller-identity"):
-        return json.dumps(
-            {
-                "UserId": "AIDAIOSFODNN7EXAMPLE",
-                "Account": "123456789012",
-                "Arn": "arn:aws:iam::123456789012:user/training",
-            },
-            indent=2,
-        )
-    if "s3 ls" in low:
-        return "2024-01-15 10:00:00 app-logs-prod\n2024-06-01 08:30:00 fixitlab-artifacts"
-    if "s3api get-bucket-policy" in low or "s3api get-bucket-acl" in low:
-        return json.dumps({"Version": "2012-10-17", "Statement": []}, indent=2)
-    if "ec2 describe-instances" in low:
-        return (
-            "-----------------------------------------------------------------\n"
-            "|                     DescribeInstances                         |\n"
-            "-----------------------------------------------------------------\n"
-            "i-0abc123def4567890  t3.medium  running  ap-south-1a"
-        )
-    if "ec2 describe-vpcs" in low:
-        return "vpc-0abc123  10.0.0.0/16  available"
-    if "ec2 describe-security-groups" in low:
-        return "sg-0abc123  web-sg  vpc-0abc123"
-    if "iam list-users" in low:
-        return "Users:\n- training\n- automation"
-    if "iam get-user" in low:
-        return json.dumps({"User": {"UserName": "training", "UserId": "AIDAIOSFODNN7EXAMPLE"}}, indent=2)
-    if "eks list-clusters" in low:
-        return "fixitlab-training"
-    if "eks describe-cluster" in low:
-        return json.dumps({"cluster": {"name": "fixitlab-training", "status": "ACTIVE"}}, indent=2)
-    if "lambda list-functions" in low:
-        return "Functions:\n- fixitlab-handler"
-    if "cloudwatch describe-alarms" in low:
-        return "ALARM_NAME  STATE\nhigh-cpu    OK"
-    if "logs describe-log-groups" in low:
-        return "logGroupName\n/aws/lambda/fixitlab-handler"
-    if "autoscaling describe-auto-scaling-groups" in low:
-        return "AutoScalingGroupName  DesiredCapacity  MinSize  MaxSize\nweb-asg  2  2  6"
-    return f"(simulated) {command}"
 
 
 def _is_graded_k8s_lab(slug: str) -> bool:
@@ -2133,7 +2067,11 @@ def _register_k8s(engine: "UnifiedSimulationEngine", shell: RHELShell) -> None:
             if not getattr(cluster, "session_id", ""):
                 cluster.session_id = getattr(getattr(shell, "state", None), "session_id", "") or ""
             cluster.sync_from_vmware_bridge()
-        return _handle_kubectl(cluster, parts, line, shell)
+        out = _handle_kubectl(cluster, parts, line, shell)
+        # A refused command exits non-zero, as kubectl does.
+        if isinstance(out, str) and not isinstance(out, CmdOut) and out.startswith(("error:", "Error from server")):
+            return CmdOut(out, 1)
+        return out
 
     shell.register_handler(handler)
 
@@ -2367,7 +2305,7 @@ def _dispatch_kubectl(c, parts: list[str], line: str, shell: RHELShell) -> str:
         if kind == "ing":
             return c.get_ingresses(ns)
         if kind == "ns":
-            return c.get_namespaces()
+            return c.get_namespaces("--show-labels" in parts)
         if kind == "ep":
             return c.get_endpoints(name)
         if kind == "hpa":
@@ -2497,6 +2435,8 @@ def _dispatch_kubectl(c, parts: list[str], line: str, shell: RHELShell) -> str:
     # ---- set image ----
     if verb == "set" and pos and pos[0] == "image":
         target = pos[1] if len(pos) > 1 else ""
+        if target in ("deploy", "deployment", "deployments") and len(pos) > 2:
+            target = pos[2]
         dep = target.split("/")[-1]
         image = ""
         for tok in pos[2:]:
@@ -2508,6 +2448,8 @@ def _dispatch_kubectl(c, parts: list[str], line: str, shell: RHELShell) -> str:
     if verb == "rollout":
         sub = pos[0] if pos else ""
         target = pos[1] if len(pos) > 1 else ""
+        if target in ("deploy", "deployment", "deployments") and len(pos) > 2:
+            target = pos[2]
         dep = target.split("/")[-1]
         if sub == "restart":
             return c.rollout_restart(dep)
@@ -2676,11 +2618,15 @@ def _register_ansible(engine: "UnifiedSimulationEngine", shell: RHELShell) -> No
                 "       awx inventory list\n"
                 "       awx jobs get <id>"
             )
-        if not (low.startswith("ansible ") or low.startswith("ansible-playbook") or low.startswith("ansible-inventory")):
+        if not (low.startswith("ansible ") or low.startswith("ansible-playbook")):
             return None
         if low in ("ansible --version", "ansible-playbook --version"):
             return "ansible [core 2.15.3]\n  python version = 3.11.6"
-        if "ping" in low:
+        if low.startswith("ansible "):
+            out = _ansible_adhoc(shell, parts, slug)
+            if out is not None:
+                return out
+        if low.startswith("ansible ") and "ping" in low:
             if engine._ssh_key_fixed:
                 return "web1 | SUCCESS => {\"ping\": \"pong\"}\nweb2 | SUCCESS => {\"ping\": \"pong\"}"
             # AI Infra MAAS inventory nodes (when scenario mentions gpu/maas)
@@ -2703,12 +2649,53 @@ def _register_ansible(engine: "UnifiedSimulationEngine", shell: RHELShell) -> No
                 )
                 return f"PLAY RECAP *****\n{recap}"
             return "fatal: [web2]: FAILED! => Unable to start service nginx"
-        if "ansible-inventory" in low:
-            if "ai-infra" in slug or "gpu" in slug:
-                return '{"gpu_nodes": {"hosts": ["gpu-node-01", "gpu-node-02", "gpu-node-03"]}}'
-            return '{"webservers": {"hosts": ["web1", "web2"]}}'
-        return f"{line}: OK"
+        return CmdOut("ERROR! No action or host pattern to run. Usage: ansible <pattern> -m <module> [-a <args>]", 2)
     shell.register_handler(handler)
+
+
+def _ansible_adhoc(shell: RHELShell, parts: list[str], slug: str):
+    """Ad-hoc modules other than ping, run against this training node; None lets the caller answer ping."""
+    args = parts[1:]
+    module, module_args, pattern = "command", "", ""
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-m", "--module-name", "-a", "--args", "-i", "--inventory", "-u", "-f", "-l", "--limit", "-e"):
+            value = args[i + 1] if i + 1 < len(args) else ""
+            if a in ("-m", "--module-name"):
+                module = value.removeprefix("ansible.builtin.")
+            elif a in ("-a", "--args"):
+                module_args = value
+            i += 2
+            continue
+        if not a.startswith("-") and not pattern:
+            pattern = a
+        i += 1
+    if module == "ping" or not pattern:
+        return None
+    hosts = ["gpu-node-01", "gpu-node-02"] if ("ai-infra" in slug or "gpu" in slug) else ["web1", "web2"]
+    if pattern not in ("all", "*", "webservers", "gpu_nodes", "localhost") and pattern not in hosts:
+        return CmdOut(f"[WARNING]: Could not match supplied host pattern, ignoring: {pattern}\n"
+                      "[WARNING]: No hosts matched, nothing to do", 0)
+    if pattern in hosts or pattern == "localhost":
+        hosts = [pattern]
+    if module in ("command", "shell"):
+        if not module_args:
+            return CmdOut(f"{hosts[0]} | FAILED | rc=256 >>\nno command given", 2)
+        out = shell.run(module_args)
+        rc = shell.state.last_exit_code
+        status = "CHANGED" if rc == 0 else "FAILED"
+        return CmdOut("\n".join(f"{h} | {status} | rc={rc} >>\n{out}" for h in hosts), 0 if rc == 0 else 2)
+    if module in ("setup", "gather_facts"):
+        facts = {"ansible_distribution": "RedHat", "ansible_distribution_major_version": "9", "ansible_os_family": "RedHat",
+                 "ansible_processor_vcpus": shell.state.cpu_count, "ansible_memtotal_mb": shell.state.mem_mb,
+                 "ansible_pkg_mgr": "dnf", "ansible_service_mgr": "systemd"}
+        return CmdOut("\n".join(f"{h} | SUCCESS => " + json.dumps({"ansible_facts": {**facts, "ansible_hostname": h}, "changed": False}, indent=4) for h in hosts), 0)
+    if module == "service_facts":
+        services = {f"{n}.service": {"name": f"{n}.service", "source": "systemd", "state": "running" if s.active == "active" else "stopped",
+                                     "status": s.enabled} for n, s in sorted(shell.state.services.items())}
+        return CmdOut("\n".join(f"{h} | SUCCESS => " + json.dumps({"ansible_facts": {"services": services}, "changed": False}, indent=4) for h in hosts), 0)
+    return CmdOut(f"[ERROR]: couldn't resolve module/action '{module}'. This often indicates a misspelling, missing collection, or incorrect module path.", 1)
 
 
 def _seed_devops_git_repo(state) -> None:
@@ -3832,7 +3819,7 @@ def _register_baremetal(engine: "UnifiedSimulationEngine", shell: RHELShell) -> 
         if low.startswith("virsh"):
             if "list" in low:
                 return " Id   Name         State\n------------------------\n 1    vm-k8s-node  running"
-            return "virsh: OK"
+            return CmdOut(f"error: unknown command: '{low.split()[1] if len(low.split()) > 1 else ''}'", 1)
         if low.startswith("packer"):
             if "version" in low or "-v" in parts:
                 return "Packer v1.11.2"
@@ -3958,7 +3945,7 @@ def _register_baremetal(engine: "UnifiedSimulationEngine", shell: RHELShell) -> 
                     "show interfaces / show dhcp server leases / show configuration / show ip bgp summary"
                 )
             return out
-        return f"{line}: OK"
+        return CmdOut(f"{line.split()[0]}: unrecognized command or arguments: {line}", 1)
     shell.register_handler(handler)
 
 
@@ -4022,7 +4009,12 @@ def _register_docker(engine: "UnifiedSimulationEngine", shell: RHELShell) -> Non
         svc = shell.state.services.get("docker")
         if svc is not None:
             engine.docker.daemon_running = svc.active == "active"
-        return _handle_docker(engine, parts, line, shell)
+        out = _handle_docker(engine, parts, line, shell)
+        # A refused command exits non-zero; container output (logs, run, exec) is left as it is.
+        if isinstance(out, str) and not isinstance(out, CmdOut) and out.startswith(("docker:", "Error", "Cannot connect")) \
+                and parts[1:2] not in (["logs"], ["run"], ["exec"]):
+            return CmdOut(out, 1)
+        return out
 
     shell.register_handler(handler)
 
@@ -4077,6 +4069,21 @@ def _handle_docker(engine: "UnifiedSimulationEngine", parts: list[str], line: st
 
     if sub in ("version", "--version"):
         return "Docker version 24.0.7, build afdd53b"
+    if sub == "events":
+        return ""  # a bounded window with no events prints nothing
+    if sub == "context":
+        return ("NAME        DESCRIPTION                               DOCKER ENDPOINT               ERROR\n"
+                "default *   Current DOCKER_HOST based configuration   unix:///var/run/docker.sock")
+    if sub == "images" and ("-q" in parts or "--quiet" in parts):
+        return "\n".join(img["id"] for img in d.images)
+    if sub == "history":
+        ref = next((a for a in parts[2:] if not a.startswith("-")), "")
+        image = next((i for i in d.images if ref in (i["id"], i["repository"], f"{i['repository']}:{i['tag']}")), None)
+        if image is None:
+            return f"Error response from daemon: No such image: {ref}" if ref else '"docker history" requires exactly 1 argument.'
+        return ("IMAGE          CREATED BY                                SIZE\n"
+                f"{image['id']:<14} CMD [\"/bin/sh\"]                          0B\n"
+                f"<missing>      /bin/sh -c #(nop) ADD file:rootfs in /    {image['sizeMb']}MB")
     if sub == "info":
         running = sum(1 for c in d.containers if c["state"] == "running")
         return (f"Server Version: 24.0.7\n Containers: {len(d.containers)}\n  Running: {running}\n"
@@ -4440,7 +4447,8 @@ def _handle_nmcli(engine: "UnifiedSimulationEngine", parts: list[str], line: str
             return ""
         return ""
 
-    return "nmcli: OK"
+    shell.state.last_exit_code = 2
+    return f"Error: argument '{obj}' not understood. Try passing --help instead."
 
 
 def _register_terraform(engine: "UnifiedSimulationEngine", shell: RHELShell) -> None:
@@ -4448,9 +4456,10 @@ def _register_terraform(engine: "UnifiedSimulationEngine", shell: RHELShell) -> 
 
     def handler(parts: list[str], line: str) -> str | None:
         low = line.strip().lower()
-        is_tf = low.startswith("terraform")
+        is_tf = low.split()[:1] == ["terraform"]
         if not (is_tf or low.startswith("aws ")):
             return None
+        from .aws_cli import run as aws_run
         sid = getattr(shell.state, "session_id", "") or ""
         if not sid:
             return "iac: lab session not linked"
@@ -4460,6 +4469,8 @@ def _register_terraform(engine: "UnifiedSimulationEngine", shell: RHELShell) -> 
         te._ensure(sid, slug)
 
         entry_state = (te._load(sid) or {}).get("state") or {}
+        if not is_tf and not entry_state.get("graded"):
+            return aws_run(shell, parts)
         if entry_state.get("graded"):
             # Graded labs: the real CLI grammar over the engine (unsupported flags/commands fail honestly).
             res = te.apply_action(sid, "terraform_cli" if is_tf else "aws_cli", {"command": line.strip()})
@@ -4478,14 +4489,12 @@ def _register_terraform(engine: "UnifiedSimulationEngine", shell: RHELShell) -> 
             res = te.apply_action(sid, "terraform_destroy")
         elif low.startswith("terraform validate"):
             res = te.apply_action(sid, "terraform_validate")
-        elif low.startswith("aws "):
-            res = te.apply_action(sid, "aws_cli", {"command": line.strip()})
         else:
-            return (
-                "Usage: terraform init | plan | apply | destroy | validate | force-unlock\n"
-                "       aws <service> <command> …\n"
-                "(state synced with Terraform workspace simulator)"
-            )
+            verb = parts[1] if len(parts) > 1 else ""
+            usage = "Usage: terraform [global options] <subcommand> [args]\n\nMain commands: init, validate, plan, apply, destroy, force-unlock"
+            if verb in ("", "-help", "--help"):
+                return usage
+            return CmdOut(f'Terraform has no command named "{verb}".\n\n{usage}', 1)
 
         if not res.get("ok"):
             shell.state.last_exit_code = 1

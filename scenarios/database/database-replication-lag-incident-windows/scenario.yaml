@@ -1,4 +1,5 @@
-title: 'The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)'
+title: 'The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above
+  60 s)'
 slug: database-replication-lag-incident-windows
 technology: database
 category: Fix
@@ -11,51 +12,79 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: High
-description: |-
-  CONTEXT: The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s). A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
+description: 'CONTEXT: The lag alert fires on every blip: report real incidents (3 or more consecutive
+  minutes above 60 s). A team runs this database administration workload and has raised a ticket; the
+  on-call engineer (you) fixes it in the SQL editor.
 
-  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
 
-  SYMPTOM / STARTING STATE: The pager fires whenever a single sample exceeds 60 seconds, including one-minute blips. The SRE team wants an incident report: only runs of at least three consecutive one-minute samples above 60 seconds count, and each should show how bad it got.
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python''s sqlite3): the tables below stand in
+  for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity
+  samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries
+  against the result.
 
-  OBJECTIVE: Find runs of consecutive samples above the threshold with a gaps-and-islands query and report each incident's start, end, length and worst lag.
 
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+  SYMPTOM / STARTING STATE: The pager fires whenever a single sample exceeds 60 seconds, including one-minute
+  blips. The SRE team wants an incident report: only runs of at least three consecutive one-minute samples
+  above 60 seconds count, and each should show how bad it got.
 
-  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+
+  OBJECTIVE: Find runs of consecutive samples above the threshold with a gaps-and-islands query and report
+  each incident''s start, end, length and worst lag.
+
+  Task: Create a view lag_incidents(replica, started_at, ended_at, minutes, worst_lag_seconds): one row
+  per run of CONSECUTIVE samples (per replica, ordered by ts) with lag_seconds > 60 and at least 3 samples
+  in the run. An incident that is still open at the last sample is reported with the last sample as ended_at.
+
+
+  Expected: r1 10:02 to 10:05 (4 minutes, worst 210) and r2 10:08 to 10:09 is only 2 samples: not an incident;
+  r2 10:02-10:04 (3 minutes, worst 63) is one.
+
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each
+  statement returns, then Check Solution to grade it.
+
+
+  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against
+  the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour,
+  not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
+
+
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not
+  the output of a live server.'
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: turn noisy samples into incidents with a gaps-and-islands query'
-initial_state: 'The pager fires whenever a single sample exceeds 60 seconds, including one-minute blips. The SRE
-  team wants an incident report: only runs of at least three consecutive one-minute samples above 60 seconds count,
-  and each should show how bad it got. solution.sql contains the starting point; the tests fail until you finish
-  it.'
+initial_state: 'The pager fires whenever a single sample exceeds 60 seconds, including one-minute blips.
+  The SRE team wants an incident report: only runs of at least three consecutive one-minute samples above
+  60 seconds count, and each should show how bad it got. solution.sql contains the starting point; the
+  tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Mark the samples above the threshold, then group consecutive ones. The classic trick: ROW_NUMBER()
-    OVER (PARTITION BY replica ORDER BY ts) minus ROW_NUMBER() over only the high samples gives a constant per run.'
+  content: 'ORIENT - Mark the samples above the threshold, then group consecutive ones. The classic trick:
+    ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) minus ROW_NUMBER() over only the high samples
+    gives a constant per run.'
 - order: 2
   cost: 10
-  content: 'APPROACH - WITH hi AS (SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER
-    BY ts) AS rn_all FROM lag_samples) then for the high rows: rn_all - ROW_NUMBER() OVER (PARTITION BY replica
-    ORDER BY ts) AS grp (computed over a CTE that keeps only lag_seconds > 60).'
+  content: 'APPROACH - WITH hi AS (SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica
+    ORDER BY ts) AS rn_all FROM lag_samples) then for the high rows: rn_all - ROW_NUMBER() OVER (PARTITION
+    BY replica ORDER BY ts) AS grp (computed over a CTE that keeps only lag_seconds > 60).'
 - order: 3
   cost: 25
   content: WHICH TOOL - Because the ROW_NUMBER over ALL samples is taken before filtering, a run of consecutive
     high samples shares the same (rn_all - rn_high) value. Group by replica and that value.
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - Aggregate: MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds)
-    AS worst_lag_seconds, then HAVING COUNT(*) >= 3.'
+  content: 'NARROW DOWN - Aggregate: MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes,
+    MAX(lag_seconds) AS worst_lag_seconds, then HAVING COUNT(*) >= 3.'
 - order: 5
   cost: 60
-  content: NEAR-SOLUTION - Strictly greater than 60 (exactly 60 is fine). Check r1 gives one incident of 4 minutes,
-    r2 gives one of 3, and the single 65 s blip is ignored. Write the statements in solution.sql and use Run to
-    check each one.
-summary: Find runs of consecutive samples above the threshold with a gaps-and-islands query and report each incident's
-  start, end, length and worst lag.
+  content: NEAR-SOLUTION - Strictly greater than 60 (exactly 60 is fine). Check r1 gives one incident
+    of 4 minutes, r2 gives one of 3, and the single 65 s blip is ignored. Write the statements in solution.sql
+    and use Run to check each one.
+summary: Find runs of consecutive samples above the threshold with a gaps-and-islands query and report
+  each incident's start, end, length and worst lag.
 estimated_minutes: 30
 xp_reward: 230
 prerequisites:
@@ -75,7 +104,8 @@ what_you_will_learn:
 - Apply a minimum-duration rule with HAVING
 - 'Handle boundaries: strict threshold and an incident still open at the end'
 limitations:
-- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of
+  a live server.
 environment:
   nodes:
   - role: primary
@@ -90,134 +120,102 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)'
+  title: 'The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above
+    60 s)'
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - CREATE VIEW lag_incidents AS
-  - WITH numbered AS (
-  - SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_sampl
-  - ),
-  - high AS (
-  - 'SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM '
-  - )
-  - SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag
-  - FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
+  commands_run: []
   reference_docs: database-engineering-zero-hero
 coding_mode: true
 coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  instructions: |
-    Create a view lag_incidents(replica, started_at, ended_at, minutes, worst_lag_seconds): one row per run of CONSECUTIVE samples (per replica, ordered by ts) with lag_seconds > 60 and at least 3 samples in the run. An incident that is still open at the last sample is reported with the last sample as ended_at.
+  instructions: 'Create a view lag_incidents(replica, started_at, ended_at, minutes, worst_lag_seconds):
+    one row per run of CONSECUTIVE samples (per replica, ordered by ts) with lag_seconds > 60 and at least
+    3 samples in the run. An incident that is still open at the last sample is reported with the last
+    sample as ended_at.
 
-    Expected: r1 10:02 to 10:05 (4 minutes, worst 210) and r2 10:08 to 10:09 is only 2 samples: not an incident; r2 10:02-10:04 (3 minutes, worst 63) is one.
 
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+    Expected: r1 10:02 to 10:05 (4 minutes, worst 210) and r2 10:08 to 10:09 is only 2 samples: not an
+    incident; r2 10:02-10:04 (3 minutes, worst 63) is one.
+
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each
+    statement returns, then Check Solution to grade it.
+
+    '
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE lag_samples (replica TEXT NOT NULL, ts TEXT NOT NULL, lag_seconds INTEGER NOT NULL, PRIMARY KEY (replica, ts));
-      INSERT INTO lag_samples VALUES
-       ('r1','2026-10-26 10:00:00',2),('r1','2026-10-26 10:01:00',3),('r1','2026-10-26 10:02:00',75),('r1','2026-10-26 10:03:00',140),('r1','2026-10-26 10:04:00',210),('r1','2026-10-26 10:05:00',90),
-       ('r1','2026-10-26 10:06:00',4),('r1','2026-10-26 10:07:00',65),('r1','2026-10-26 10:08:00',3),('r1','2026-10-26 10:09:00',2),
-       ('r2','2026-10-26 10:00:00',1),('r2','2026-10-26 10:01:00',1),('r2','2026-10-26 10:02:00',61),('r2','2026-10-26 10:03:00',62),('r2','2026-10-26 10:04:00',63),('r2','2026-10-26 10:05:00',2),
-       ('r2','2026-10-26 10:06:00',2),('r2','2026-10-26 10:07:00',2),('r2','2026-10-26 10:08:00',500),('r2','2026-10-26 10:09:00',800);
+    content: "CREATE TABLE lag_samples (replica TEXT NOT NULL, ts TEXT NOT NULL, lag_seconds INTEGER NOT
+      NULL, PRIMARY KEY (replica, ts));\nINSERT INTO lag_samples VALUES\n ('r1','2026-10-26 10:00:00',2),('r1','2026-10-26
+      10:01:00',3),('r1','2026-10-26 10:02:00',75),('r1','2026-10-26 10:03:00',140),('r1','2026-10-26
+      10:04:00',210),('r1','2026-10-26 10:05:00',90),\n ('r1','2026-10-26 10:06:00',4),('r1','2026-10-26
+      10:07:00',65),('r1','2026-10-26 10:08:00',3),('r1','2026-10-26 10:09:00',2),\n ('r2','2026-10-26
+      10:00:00',1),('r2','2026-10-26 10:01:00',1),('r2','2026-10-26 10:02:00',61),('r2','2026-10-26 10:03:00',62),('r2','2026-10-26
+      10:04:00',63),('r2','2026-10-26 10:05:00',2),\n ('r2','2026-10-26 10:06:00',2),('r2','2026-10-26
+      10:07:00',2),('r2','2026-10-26 10:08:00',500),('r2','2026-10-26 10:09:00',800);\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- CREATE VIEW lag_incidents AS ... (gaps and islands: ROW_NUMBER differences)
+    content: '-- CREATE VIEW lag_incidents AS ... (gaps and islands: ROW_NUMBER differences)
+
+      '
     readonly: false
   visible_tests:
   - name: the incidents found
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT replica, started_at, ended_at, minutes, worst_lag_seconds FROM lag_incidents ORDER BY replica, started_at') == [('r1','2026-10-26 10:02:00','2026-10-26 10:05:00',4,210),('r2','2026-10-26 10:02:00','2026-10-26 10:04:00',3,63)]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT replica, started_at,
+      ended_at, minutes, worst_lag_seconds FROM lag_incidents ORDER BY replica, started_at') == [('r1','2026-10-26
+      10:02:00','2026-10-26 10:05:00',4,210),('r2','2026-10-26 10:02:00','2026-10-26 10:04:00',3,63)]\n"
   hidden_tests:
   - name: a single blip is not an incident
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r1' AND started_at = '2026-10-26 10:07:00'")[0][0] == 0
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows(\"SELECT COUNT(*) FROM lag_incidents
+      WHERE replica = 'r1' AND started_at = '2026-10-26 10:07:00'\")[0][0] == 0\n"
   - name: two samples are not enough
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r2' AND started_at = '2026-10-26 10:08:00'")[0][0] == 0
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows(\"SELECT COUNT(*) FROM lag_incidents
+      WHERE replica = 'r2' AND started_at = '2026-10-26 10:08:00'\")[0][0] == 0\n"
   - name: an open incident ends at the last sample once it has three samples
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO lag_samples VALUES ('r2','2026-10-26 10:10:00',900)")
-      assert rows("SELECT started_at, ended_at, minutes, worst_lag_seconds FROM lag_incidents WHERE replica = 'r2' AND started_at = '2026-10-26 10:08:00'") == [('2026-10-26 10:08:00','2026-10-26 10:10:00',3,900)]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"INSERT INTO lag_samples
+      VALUES ('r2','2026-10-26 10:10:00',900)\")\nassert rows(\"SELECT started_at, ended_at, minutes,
+      worst_lag_seconds FROM lag_incidents WHERE replica = 'r2' AND started_at = '2026-10-26 10:08:00'\")
+      == [('2026-10-26 10:08:00','2026-10-26 10:10:00',3,900)]\n"
   - name: exactly 60 seconds is not above the threshold
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE lag_samples SET lag_seconds = 60 WHERE replica = 'r1' AND ts = '2026-10-26 10:03:00'")
-      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r1'")[0][0] == 0
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE lag_samples SET lag_seconds
+      = 60 WHERE replica = 'r1' AND ts = '2026-10-26 10:03:00'\")\nassert rows(\"SELECT COUNT(*) FROM
+      lag_incidents WHERE replica = 'r1'\")[0][0] == 0\n"
   - name: samples are untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM lag_samples') == 20
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar('SELECT COUNT(*) FROM lag_samples')
+      == 20\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
-
-  CREATE VIEW lag_incidents AS
-  WITH numbered AS (
-    SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
-  ),
-  high AS (
-    SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
-  )
-  SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
-  FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
+solution_explanation: "One correct solution (others pass too: the grader tests behaviour):\n\nCREATE VIEW
+  lag_incidents AS\nWITH numbered AS (\n  SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION
+  BY replica ORDER BY ts) AS rn_all FROM lag_samples\n),\nhigh AS (\n  SELECT replica, ts, lag_seconds,
+  rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds
+  > 60\n)\nSELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds)
+  AS worst_lag_seconds\nFROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;\n\nReference
+  solution (solution.sql):\nCREATE VIEW lag_incidents AS\nWITH numbered AS (\n  SELECT replica, ts, lag_seconds,
+  ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples\n),\nhigh AS (\n  SELECT
+  replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM
+  numbered WHERE lag_seconds > 60\n)\nSELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*)
+  AS minutes, MAX(lag_seconds) AS worst_lag_seconds\nFROM high GROUP BY replica, rn_all - rn_high HAVING
+  COUNT(*) >= 3;"

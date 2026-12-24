@@ -180,13 +180,17 @@ class WhisperModelIdTests(SimpleTestCase):
 
 
 class SttConfigSegmentedTests(SimpleTestCase):
-    def test_segmented_stt_only_for_http_whisper(self):
+    def test_segmented_stt_for_whisper_engines(self):
         from apps.interviews.services import stt_service
 
         base = {k: v for k, v in os.environ.items() if k not in ("FIXITLAB_FASTER_WHISPER_URL", "FIXITLAB_INDIC_WHISPER_URL")}
-        with mock.patch.dict(os.environ, base, clear=True):
-            self.assertFalse(stt_service.stt_config_for_frontend()["segmented_stt"])
-        with mock.patch.dict(os.environ, {**base, "FIXITLAB_FASTER_WHISPER_URL": "http://w:8000"}, clear=True):
+        with mock.patch.object(stt_service, "_local_ready", return_value=False):
+            with mock.patch.dict(os.environ, base, clear=True):
+                self.assertFalse(stt_service.stt_config_for_frontend()["segmented_stt"])
+            with mock.patch.dict(os.environ, {**base, "FIXITLAB_FASTER_WHISPER_URL": "http://w:8000"}, clear=True):
+                self.assertTrue(stt_service.stt_config_for_frontend()["segmented_stt"])
+        # The on-device engine decodes pieces too: their words say whether the answer is finished.
+        with mock.patch.object(stt_service, "_local_ready", return_value=True), mock.patch.dict(os.environ, base, clear=True):
             self.assertTrue(stt_service.stt_config_for_frontend()["segmented_stt"])
 
 

@@ -31,13 +31,16 @@ export function createBargeInDetector(cfg = {}) {
   let overSince = 0
   let lastOverAt = 0
   let fired = false
+  let ambient = 0         // the room's own level while the interviewer is not talking
 
   // Speaker->mic bleed only exists while audio is audible (plus a short reverb tail).
   // In a pause between sentences, or during a lead-in pause, anything above the
   // absolute floor is the candidate, so they can cut in there too.
   const echoLikely = (now) => audible || now - audioOffAt < c.tailMs
+  // A fan that is louder than the fixed floor must not count as the candidate interrupting.
+  const floor = () => Math.max(c.minLevel, ambient * 1.4 + c.headroom)
   const threshold = (now = audioOnAt) => (
-    echoLikely(now) ? Math.max(c.minLevel, baseline * c.ratio + c.headroom) : c.minLevel
+    echoLikely(now) ? Math.max(floor(), baseline * c.ratio + c.headroom) : floor()
   )
 
   const api = {
@@ -69,6 +72,10 @@ export function createBargeInDetector(cfg = {}) {
         audible = false
         audioOffAt = now
       }
+    },
+    /** A level heard while nobody should be making a sound: falls at once, rises slowly. */
+    room(level) {
+      ambient = level < ambient ? level : ambient + (level - ambient) * 0.01
     },
     ttsEnded() {
       active = false

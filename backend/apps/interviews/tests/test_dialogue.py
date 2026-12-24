@@ -147,3 +147,24 @@ class ConvWeightTest(SimpleTestCase):
         self.assertIn(msg(8, b"w") + key(2 << 3) + key(2) + msg(9, bytes([0, 128, 255])), out)
         self.assertIn(msg(8, b"wz") + key(2 << 3) + key(2) + msg(9, bytes([128])), out)
         self.assertIn(msg(5, tensor(b"other", 3, bytes([5]))), out)
+
+
+class AnswersAreNotCommandsTests(SimpleTestCase):
+    """Short answers that merely contain "repeat", "skip" or "pass" are answers."""
+
+    def test_intent(self):
+        from apps.interviews.services.dialogue import brain
+
+        for answer in ("I would repeat the deployment after fixing it.", "I never skip the tests before a release.",
+                       "Then I check that the health checks pass."):
+            self.assertEqual(brain.intent(answer), "answer", answer)
+        self.assertEqual(brain.intent("Could you repeat the question, please?"), "repeat")
+        self.assertEqual(brain.intent("Please skip this one."), "unsure")
+        self.assertEqual(brain.intent("I don't know."), "unsure")
+
+    def test_follow_up_names_what_was_said_once(self):
+        from apps.interviews.services.dialogue import brain
+
+        state = {}
+        self.assertEqual(brain.term_to_follow(state, "I would read journalctl for the unit", ["journalctl", "unit"]), "journalctl")
+        self.assertIsNone(brain.term_to_follow(state, "journalctl again", ["journalctl"]))

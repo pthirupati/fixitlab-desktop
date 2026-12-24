@@ -132,6 +132,24 @@ def matched_keywords(answer: str, keywords: list[str]) -> list[str]:
     return [k for k in keywords if re.search(r"(?<![a-z])" + re.escape(k.lower()), low)]
 
 
+# Tools and ideas specific enough to ask about by name when the candidate brings one up.
+FOLLOWABLE = frozenset((
+    "journalctl", "systemctl", "dmesg", "lsof", "inode", "df", "du", "selinux", "acl", "chmod", "vmstat", "swap", "oom",
+    "describe", "events", "probe", "readiness", "rollback", "canary", "selector", "endpoints", "taint", "affinity",
+    "entrypoint", "inspect", "dockerignore", "alpine", "cache", "vault", "nat", "firewall", "autoscaling", "monitoring",
+))
+
+
+def term_to_follow(state: dict, answer: str, keywords: list[str]) -> str | None:
+    """A specific thing the candidate named that has not been asked about yet in this round."""
+    used = state.setdefault("followed", [])
+    for term in matched_keywords(answer, keywords):
+        if term.lower() in FOLLOWABLE and term.lower() not in used:
+            used.append(term.lower())
+            return term
+    return None
+
+
 def score_indic(answer: str, keywords: list[str], *, round_type: str) -> dict:
     """Grade a Hindi or Telugu answer by length and the technical terms it uses."""
     text = (answer or "").strip()

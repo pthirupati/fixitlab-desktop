@@ -2,39 +2,19 @@ title: Fix the Revenue That Double-Counts on a JOIN
 slug: pg-fix-join-fanout-double-count
 technology: postgresql
 category: Build
-description: 'CONTEXT: A team operating PostgreSQL has raised a ticket for `Fix the Revenue That Double-Counts
-  on a JOIN`. A customer-facing workflow is degraded and the on-call engineer (you) must diagnose and
-  resolve it. Business impact: reduced service reliability and blocked users until the underlying state
-  is repaired.
+description: 'CONTEXT: Ticket: Fix the Revenue That Double-Counts on a JOIN.
 
-  ENVIRONMENT: You are working in FixitLab''s offline PostgreSQL cluster. The architecture is a single
-  lab-primary node exposing psql, pg_hba.conf, roles, and WAL; treat it as the production host for this
-  incident. All tools run locally — no paid APIs or external cloud calls are required.
 
-  SYMPTOM / STARTING STATE: A per-customer revenue report joins orders to order_items and does SUM(orders.amount),
-  but the one-to-many join fans each order out once per item, multiplying its amount. Restructure so each
-  order is counted once while still excluding orders with no items.
+  TASK: Fix solution(conn). It must return (customer_id, total_revenue) for each customer, where total_revenue
 
-  OBJECTIVE: {''Recognize a JOIN fan-out'': ''a 1-to-many join multiplies the parent rows''}; See how
-  SUM over fanned-out rows inflates the total; Count each order amount once while still requiring at least
-  one line item. Acceptance criteria: the change is minimal and reversible, and success means all hidden
-  tests pass.
+  is the SUM of that customer''s order amounts, counting each order exactly once. Only include orders
+  that
 
-  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
-  already on the host. Make the smallest configuration change that moves the system toward the objective
-  (edit the relevant psql, pg_hba.conf, roles, and WAL), changing one thing at a time. Check your work
-  continuously against the objective — success means all hidden tests pass.
+  have at least one row in order_items (orders with no line items are excluded). Order by customer_id.
 
-  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
-  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
-  once.
+  The conn argument is a fresh sqlite3 connection with `orders(id, customer_id, amount)` and
 
-  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
-  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
-  Never stack unverified changes.
-
-  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
-  marker files — the checker validates real system state.'
+  `order_items(id, order_id, sku)`.'
 difficulty: medium
 scenario_type: fix
 lab_mode: simulation
@@ -52,18 +32,14 @@ objectives:
 initial_state: A per-customer revenue report joins orders to order_items and does SUM(orders.amount),
   but the one-to-many join fans each order out once per item, multiplying its amount. Restructure so each
   order is counted once while still excluding orders with no items.
-solution_explanation: 'Joining a parent table to a one-to-many child duplicates each parent row once per
-  matching child. When
-
-  you then SUM a parent column, every duplicate is added again — an order with 3 items contributes its
-
-  amount 3 times. The clean fix decouples the two concerns: SUM the order amounts directly from `orders`
-
-  (one row per order), and express "has at least one line item" as an EXISTS subquery (a semi-join) rather
-
-  than a real JOIN, so the membership test never multiplies rows.
-
-  '
+solution_explanation: "Joining a parent table to a one-to-many child duplicates each parent row once per
+  matching child. When\nyou then SUM a parent column, every duplicate is added again — an order with 3
+  items contributes its\namount 3 times. The clean fix decouples the two concerns: SUM the order amounts
+  directly from `orders`\n(one row per order), and express \"has at least one line item\" as an EXISTS
+  subquery (a semi-join) rather\nthan a real JOIN, so the membership test never multiplies rows.\n\nReference
+  solution (solution.py):\n\ndef solution(conn):\n    return conn.execute(\"SELECT customer_id, SUM(amount)
+  FROM orders WHERE EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = orders.id) \"\n                        \"GROUP
+  BY customer_id ORDER BY customer_id\").fetchall()"
 coding_spec:
   language: python
   entrypoint: solution.py
@@ -85,94 +61,81 @@ coding_spec:
     '
   files:
   - path: solution.py
-    content: "import sqlite3\n\ndef solution(conn):\n    # BUG: joining orders to its one-to-many order_items\
-      \ fans each order\n    # out once per item, so SUM(o.amount) counts an order's amount once\n   \
-      \ # per line item instead of once per order.\n    return conn.execute(\n        \"\"\"\n       \
-      \ SELECT o.customer_id, SUM(o.amount) AS total_revenue\n        FROM orders o\n        JOIN order_items\
-      \ i ON i.order_id = o.id\n        GROUP BY o.customer_id\n        ORDER BY o.customer_id\n     \
-      \   \"\"\"\n    ).fetchall()\n"
+    content: "import sqlite3\n\ndef solution(conn):\n    # BUG: joining orders to its one-to-many order_items
+      fans each order\n    # out once per item, so SUM(o.amount) counts an order's amount once\n    #
+      per line item instead of once per order.\n    return conn.execute(\n        \"\"\"\n        SELECT
+      o.customer_id, SUM(o.amount) AS total_revenue\n        FROM orders o\n        JOIN order_items i
+      ON i.order_id = o.id\n        GROUP BY o.customer_id\n        ORDER BY o.customer_id\n        \"\"\"\n
+      \   ).fetchall()\n"
     readonly: false
   visible_tests:
   - name: amount counted once despite many items
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ orders (id INTEGER PRIMARY KEY, customer_id INTEGER, amount INTEGER);\"\n    \"CREATE TABLE order_items\
-      \ (id INTEGER PRIMARY KEY, order_id INTEGER, sku TEXT);\"\n    \"INSERT INTO orders VALUES (1,100,50),(2,100,30),(3,200,80);\"\
-      \n    \"INSERT INTO order_items VALUES (1,1,'a'),(2,1,'b'),(3,1,'c'),(4,2,'d'),(5,3,'e'),(6,3,'f');\"\
-      \n)\nassert solution(conn) == [(100, 80), (200, 80)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      orders (id INTEGER PRIMARY KEY, customer_id INTEGER, amount INTEGER);\"\n    \"CREATE TABLE order_items
+      (id INTEGER PRIMARY KEY, order_id INTEGER, sku TEXT);\"\n    \"INSERT INTO orders VALUES (1,100,50),(2,100,30),(3,200,80);\"\n
+      \   \"INSERT INTO order_items VALUES (1,1,'a'),(2,1,'b'),(3,1,'c'),(4,2,'d'),(5,3,'e'),(6,3,'f');\"\n)\nassert
+      solution(conn) == [(100, 80), (200, 80)], solution(conn)\n"
   - name: customer total not inflated
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ orders (id INTEGER PRIMARY KEY, customer_id INTEGER, amount INTEGER);\"\n    \"CREATE TABLE order_items\
-      \ (id INTEGER PRIMARY KEY, order_id INTEGER, sku TEXT);\"\n    \"INSERT INTO orders VALUES (1,100,50),(2,100,30),(3,200,80);\"\
-      \n    \"INSERT INTO order_items VALUES (1,1,'a'),(2,1,'b'),(3,1,'c'),(4,2,'d'),(5,3,'e'),(6,3,'f');\"\
-      \n)\nassert dict(solution(conn))[100] == 80, solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      orders (id INTEGER PRIMARY KEY, customer_id INTEGER, amount INTEGER);\"\n    \"CREATE TABLE order_items
+      (id INTEGER PRIMARY KEY, order_id INTEGER, sku TEXT);\"\n    \"INSERT INTO orders VALUES (1,100,50),(2,100,30),(3,200,80);\"\n
+      \   \"INSERT INTO order_items VALUES (1,1,'a'),(2,1,'b'),(3,1,'c'),(4,2,'d'),(5,3,'e'),(6,3,'f');\"\n)\nassert
+      dict(solution(conn))[100] == 80, solution(conn)\n"
   hidden_tests:
   - name: order with no items is excluded
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ orders (id INTEGER PRIMARY KEY, customer_id INTEGER, amount INTEGER);\"\n    \"CREATE TABLE order_items\
-      \ (id INTEGER PRIMARY KEY, order_id INTEGER, sku TEXT);\"\n    \"INSERT INTO orders VALUES (1,5,40),(2,5,10);\"\
-      \n    \"INSERT INTO order_items VALUES (1,1,'x'),(2,1,'y');\"\n)\nassert solution(conn) == [(5,\
-      \ 40)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      orders (id INTEGER PRIMARY KEY, customer_id INTEGER, amount INTEGER);\"\n    \"CREATE TABLE order_items
+      (id INTEGER PRIMARY KEY, order_id INTEGER, sku TEXT);\"\n    \"INSERT INTO orders VALUES (1,5,40),(2,5,10);\"\n
+      \   \"INSERT INTO order_items VALUES (1,1,'x'),(2,1,'y');\"\n)\nassert solution(conn) == [(5, 40)],
+      solution(conn)\n"
   - name: heavy fan-out still counts once
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ orders (id INTEGER PRIMARY KEY, customer_id INTEGER, amount INTEGER);\"\n    \"CREATE TABLE order_items\
-      \ (id INTEGER PRIMARY KEY, order_id INTEGER, sku TEXT);\"\n    \"INSERT INTO orders VALUES (1,7,100);\"\
-      \n    \"INSERT INTO order_items VALUES (1,1,'a'),(2,1,'b'),(3,1,'c'),(4,1,'d'),(5,1,'e');\"\n)\n\
-      assert solution(conn) == [(7, 100)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      orders (id INTEGER PRIMARY KEY, customer_id INTEGER, amount INTEGER);\"\n    \"CREATE TABLE order_items
+      (id INTEGER PRIMARY KEY, order_id INTEGER, sku TEXT);\"\n    \"INSERT INTO orders VALUES (1,7,100);\"\n
+      \   \"INSERT INTO order_items VALUES (1,1,'a'),(2,1,'b'),(3,1,'c'),(4,1,'d'),(5,1,'e');\"\n)\nassert
+      solution(conn) == [(7, 100)], solution(conn)\n"
   - name: multiple customers and orders
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ orders (id INTEGER PRIMARY KEY, customer_id INTEGER, amount INTEGER);\"\n    \"CREATE TABLE order_items\
-      \ (id INTEGER PRIMARY KEY, order_id INTEGER, sku TEXT);\"\n    \"INSERT INTO orders VALUES (1,1,10),(2,1,20),(3,2,5);\"\
-      \n    \"INSERT INTO order_items VALUES (1,1,'a'),(2,1,'b'),(3,2,'c'),(4,3,'d'),(5,3,'e');\"\n)\n\
-      assert solution(conn) == [(1, 30), (2, 5)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      orders (id INTEGER PRIMARY KEY, customer_id INTEGER, amount INTEGER);\"\n    \"CREATE TABLE order_items
+      (id INTEGER PRIMARY KEY, order_id INTEGER, sku TEXT);\"\n    \"INSERT INTO orders VALUES (1,1,10),(2,1,20),(3,2,5);\"\n
+      \   \"INSERT INTO order_items VALUES (1,1,'a'),(2,1,'b'),(3,2,'c'),(4,3,'d'),(5,3,'e');\"\n)\nassert
+      solution(conn) == [(1, 30), (2, 5)], solution(conn)\n"
   timeout: 8
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — what to observe and why:
+  content: 'Read the task closely:
 
-    Do not touch anything yet. First observe the symptom: fix the revenue that Double-Counts on a JOIN
-    is not behaving as the scenario objectives require. This lab is about fix the revenue that Double-Counts
-    on a JOIN — how fix the revenue that Double-Counts on a JOIN behaves in a PostgreSQL environment.
-    Read the objectives and the current state, and note precisely what looks wrong versus healthy before
-    you form any theory.'
+    Fix solution(conn). It must return (customer_id, total_revenue) for each customer, where total_revenue
+
+    is the SUM of that customer''s order amounts, counting each order exactly once. Only include orders
+    that
+
+    have at least one row in order_items (orders with no line items are excluded). Order by customer_id.
+
+    The conn argument is a fresh sqlite3 connection with `orders(id, customer_id, amount)` ...'
 - order: 2
   cost: 10
-  content: 'APPROACH — the troubleshooting method:
-
-    Work from evidence, not guesses. For fix the revenue that Double-Counts on a JOIN problems the reliable
-    method is: (1) reproduce/observe the failure, (2) narrow from the whole system down to the one component
-    that owns the symptom, (3) change exactly one thing, (4) re-check. Fix the underlying misconfiguration
-    you identified (not just the noisy log line), changing one thing at a time.'
+  content: "Press Run and study the first failing check. A passing answer satisfies:\nimport sqlite3\nconn
+    = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE orders (id INTEGER PRIMARY
+    KEY, customer_id INTEGER, amount INTEGER);\"\n    \"CREATE TABLE order_items (id INTEGER PRIMARY KEY,
+    order_id INTEGER, sku TEXT);\"\n    \"INSERT INTO orders VALUES (1,100,50),(2,100,30),(3,"
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — the diagnostic command(s):
-
-    Open `solution.py`, read the instructions, and run the visible tests to see which assertion fails
-    first.'
+  content: 'The starter already has code: find the line that disagrees with the example and change only
+    that. Hidden checks also cover: order with no items is excluded, heavy fan-out still counts once,
+    multiple customers and orders.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN — isolate the subsystem:
+  content: 'One line of a working answer:
 
-    1. From the evidence above, decide which single part of fix the revenue that Double-Counts on a JOIN
-    is at fault.
-
-    2. Re-run the most relevant of psql, pg_hba.conf, roles, and WAL focused on just that part to confirm
-    it.
-
-    3. State a one-line hypothesis: the smallest change that would move the state from ''fix the revenue
-    that Double-Counts on a JOIN is not behaving as the scenario objectives require'' toward ''all hidden
-    tests pass''.'
+    return conn.execute("SELECT customer_id, SUM(amount) FROM orders WHERE EXISTS (SELECT 1 FROM order_items
+    i WHERE i.order_id = orders.id) "'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
-
-    1. Edit `solution.py` with the smallest correct change.
-
-    2. Re-run visible tests, then Check Solution (includes hidden tests).
-
-    3. Confirm every test passes.
-
-    WHY: coding labs grade against hidden test cases, not marker files.'
+  content: "Reference solution (solution.py):\n\ndef solution(conn):\n    return conn.execute(\"SELECT
+    customer_id, SUM(amount) FROM orders WHERE EXISTS (SELECT 1 FROM order_items i WHERE i.order_id =
+    orders.id) \"\n                        \"GROUP BY customer_id ORDER BY customer_id\").fetchall()"
 summary: Complete the fix the revenue that double-counts on a join postgresql lab and verify success with
   the checker
 estimated_minutes: 20
@@ -216,8 +179,9 @@ tasks:
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: The solution passes all hidden tests by implementing the required behavior in code.
-  files_changed: []
+  summary: Edit solution.py so that every visible and hidden check passes.
+  files_changed:
+  - solution.py
   commands_run: []
   reference_docs: postgresql-fundamentals
 guided_mode:

@@ -12,30 +12,31 @@ is_free: false
 infrastructure_type: docker
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: ingestd must accept 20000 connections and dies at start with `too many open files`. Someone
-  raised the nofile limit for user ingest in limits.d and it changed nothing. Make the service start, survive a
-  reboot and keep max_connections=20000.
+description: 'CONTEXT: ingestd must accept 20000 connections and dies at start with `too many open files`.
+  Someone raised the nofile limit for user ingest in limits.d and it changed nothing. Make the service
+  start, survive a reboot and keep max_connections=20000.
 
 
-  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
-  a real server; there is no other machine to log in to.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that
+  behaves like a real server; there is no other machine to log in to.
 
 
   SYMPTOM: `journalctl -u ingestd` shows an accept4 error naming a limit of 1024.
 
 
-  OBJECTIVE: PAM limits only apply to login sessions: a systemd service needs LimitNOFILE in its unit (or a drop-in).
-  Fix it without lowering the configured connection count.
+  OBJECTIVE: PAM limits only apply to login sessions: a systemd service needs LimitNOFILE in its unit
+  (or a drop-in). Fix it without lowering the configured connection count.
 
 
-  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
-  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
-  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
-  string.
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit
+  files, permissions, disk accounting, firewall zones, labels ...), and the collateral-damage constraint
+  must still hold. The checklist updates as you work and each task can be checked on its own. Nothing
+  is graded by looking for a marker or a magic string.
 
 
-  LIMITATIONS: limits.conf/limits.d are evaluated for login sessions (`su -`); a service''s limits come from LimitNOFILE=
-  of the unit. LimitNPROC, cgroup limits and ulimit -S/-H changes inside a session are only partly modelled.'
+  LIMITATIONS: limits.conf/limits.d are evaluated for login sessions (`su -`); a service''s limits come
+  from LimitNOFILE= of the unit. LimitNPROC, cgroup limits and ulimit -S/-H changes inside a session are
+  only partly modelled.'
 objectives:
 - Read the journal and the effective limit (systemctl show -p LimitNOFILE)
 - Explain why limits.d does not apply to a unit
@@ -45,12 +46,12 @@ initial_state: '`journalctl -u ingestd` shows an accept4 error naming a limit of
 hints:
 - order: 1
   cost: 0
-  content: '`journalctl -u ingestd -n 5` then `systemctl show ingestd -p LimitNOFILE` (1024) and `su - ingest -s
-    /bin/bash -c ''ulimit -n''` for comparison.'
+  content: '`journalctl -u ingestd -n 5` then `systemctl show ingestd -p LimitNOFILE` (1024) and `su -
+    ingest -s /bin/bash -c ''ulimit -n''` for comparison.'
 - order: 2
   cost: 10
-  content: /etc/security/limits.d is applied by pam_limits at LOGIN. Processes started by systemd never go through
-    PAM; their limits come from the unit (LimitNOFILE=).
+  content: /etc/security/limits.d is applied by pam_limits at LOGIN. Processes started by systemd never
+    go through PAM; their limits come from the unit (LimitNOFILE=).
 - order: 3
   cost: 25
   content: 'Add `LimitNOFILE=65536` under [Service], preferably in a drop-in: /etc/systemd/system/ingestd.service.d/limits.conf.
@@ -63,8 +64,8 @@ hints:
   cost: 60
   content: mkdir -p /etc/systemd/system/ingestd.service.d; printf '[Service]\nLimitNOFILE=65536\n' > /etc/systemd/system/ingestd.service.d/limits.conf;
     systemctl daemon-reload; systemctl restart ingestd; reboot
-summary: 'PAM limits only apply to login sessions: a systemd service needs LimitNOFILE in its unit (or a drop-in).
-  Fix it without lowering the configured connection count.'
+summary: 'PAM limits only apply to login sessions: a systemd service needs LimitNOFILE in its unit (or
+  a drop-in). Fix it without lowering the configured connection count.'
 estimated_minutes: 25
 xp_reward: 300
 prerequisites:
@@ -102,18 +103,23 @@ environment:
 tasks:
 - id: task_1
   title: ingestd Dies With 'Too Many Open Files' and limits.conf Did Not Help
-  description: 'PAM limits only apply to login sessions: a systemd service needs LimitNOFILE in its unit (or a drop-in).
-    Fix it without lowering the configured connection count.'
+  description: 'PAM limits only apply to login sessions: a systemd service needs LimitNOFILE in its unit
+    (or a drop-in). Fix it without lowering the configured connection count.'
   background: '`journalctl -u ingestd` shows an accept4 error naming a limit of 1024.'
   validation:
     type: custom_script
     script: check.sh
     error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
 solution:
-  summary: Add LimitNOFILE=65536 in a drop-in for ingestd.service, daemon-reload, restart and reboot to prove it.
+  summary: Add LimitNOFILE=65536 in a drop-in for ingestd.service, daemon-reload, restart and reboot to
+    prove it.
   files_changed: []
   commands_run:
-  - Add LimitNOFILE=65536 in a drop-in for ingestd.service, daemon-reload, restart and reboot to prove it.
+  - mkdir -p /etc/systemd/system/ingestd.service.d
+  - printf '[Service]\nLimitNOFILE=65536\n' > /etc/systemd/system/ingestd.service.d/limits.conf
+  - systemctl daemon-reload
+  - systemctl restart ingestd
+  - reboot
   reference_docs: linux-zero-hero
 guided_mode:
   authored: true
@@ -124,25 +130,40 @@ guided_mode:
     command: '# task:t1'
     next_on: task_check
     title: The ingestd unit sets LimitNOFILE high enough for 20000 connections
-    instruction: The ingestd unit sets LimitNOFILE high enough for 20000 connections. Work in the terminal, then
-      press Check this task; the check reads the live state of the host.
+    instruction: The ingestd unit sets LimitNOFILE high enough for 20000 connections. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
     expected_output: The ingestd unit sets LimitNOFILE high enough for 20000 connections
   - step: 2
     task: t2
     command: '# task:t2'
     next_on: task_check
     title: systemd runs the on-disk definition and ingestd is active
-    instruction: systemd runs the on-disk definition and ingestd is active. Work in the terminal, then press Check
-      this task; the check reads the live state of the host.
+    instruction: systemd runs the on-disk definition and ingestd is active. Work in the terminal, then
+      press Check this task; the check reads the live state of the host.
     expected_output: systemd runs the on-disk definition and ingestd is active
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
     title: After a reboot the boot started ingestd
-    instruction: After a reboot the boot started ingestd. Work in the terminal, then press Check this task; the
-      check reads the live state of the host.
+    instruction: After a reboot the boot started ingestd. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
     expected_output: After a reboot the boot started ingestd
 limitations:
-- limits.conf/limits.d are evaluated for login sessions (`su -`); a service's limits come from LimitNOFILE= of the
-  unit. LimitNPROC, cgroup limits and ulimit -S/-H changes inside a session are only partly modelled.
+- limits.conf/limits.d are evaluated for login sessions (`su -`); a service's limits come from LimitNOFILE=
+  of the unit. LimitNPROC, cgroup limits and ulimit -S/-H changes inside a session are only partly modelled.
+solution_explanation: 'Reference solution: Add LimitNOFILE=65536 in a drop-in for ingestd.service, daemon-reload,
+  restart and reboot to prove it.
+
+
+  Commands:
+
+  1. mkdir -p /etc/systemd/system/ingestd.service.d
+
+  2. printf ''[Service]\nLimitNOFILE=65536\n'' > /etc/systemd/system/ingestd.service.d/limits.conf
+
+  3. systemctl daemon-reload
+
+  4. systemctl restart ingestd
+
+  5. reboot'

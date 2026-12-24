@@ -14,8 +14,8 @@ jira_priority: Low
 description: 'CONTEXT: This is your first GPU lab. Nothing here is an outage — you have been handed a
   freshly imaged 8-GPU training node and asked to certify it before the ML team schedules work on it.
   Read the whole ticket before you type anything; the point of this lab is learning to tell "the hardware
-  is missing" apart from "the driver is missing", which is the single most common wrong diagnosis on
-  GPU fleets.
+  is missing" apart from "the driver is missing", which is the single most common wrong diagnosis on GPU
+  fleets.
 
   ENVIRONMENT: One node, `lab-primary`, with 8× NVIDIA H100 80GB HBM3 cards. Two pieces of software sit
   between you and those cards, and you must keep them straight:
@@ -38,8 +38,8 @@ description: 'CONTEXT: This is your first GPU lab. Nothing here is an outage —
 
   OBJECTIVE: Learn to read the GPU software stack from the bottom up, and prove the node is usable. Work
   out for yourself, from evidence, whether the cards are absent or merely unclaimed by a driver, then
-  bring the node to a healthy state. Acceptance criteria: `nvidia-smi` returns the device table (its
-  banner line contains `NVIDIA-SMI`) instead of the driver-communication error.
+  bring the node to a healthy state. Acceptance criteria: `nvidia-smi` returns the device table (its banner
+  line contains `NVIDIA-SMI`) instead of the driver-communication error.
 
   WORK TO DO: Answer these three questions in order, with a command for each, and note the answer before
   moving on. (1) Are the cards physically present on the PCIe bus? (2) Is the kernel module loaded? (3)
@@ -72,53 +72,36 @@ initial_state: A freshly imaged 8× H100 training node is up and reachable, but 
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — what to observe and why:
-
-    Do not fix anything yet. Run `nvidia-smi` and read its error carefully: "couldn''t communicate with
-    the NVIDIA driver". Note the word *communicate* — the tool ran, so the tool is installed; it could
-    not reach a driver. That single sentence already rules out "nvidia-smi is missing" and points at the
-    kernel module layer. Write down what you expect to find before you look.'
+  content: 'Symptom: A freshly imaged 8× H100 training node is up and reachable, but no NVIDIA kernel
+    module has been loaded yet, so nvidia-smi cannot reach the cards. The cards themselves are seated
+    and visible on the PCIe bus. Nothing is on fire — this is pre-production certification, so focus on
+    observation. Look before changing anything.'
 - order: 2
   cost: 10
-  content: 'APPROACH — the troubleshooting method:
-
-    Work bottom-up through the stack, because each layer depends on the one below: hardware on the PCIe
-    bus → kernel module bound to it → userspace tools talking to the module. Confirm each layer before
-    suspecting the next. This ordering is why GPU issues get misdiagnosed: people start at `nvidia-smi`
-    (the top) and conclude the cards are dead, when the bottom two layers were never checked.'
+  content: 'First goal: Distinguish the NVIDIA kernel module from the userspace CUDA tooling, and name
+    which one each command inspects.'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — the diagnostic command(s):
-
-    One command per layer. `lspci | grep -i nvidia` shows what is on the PCIe bus (hardware). `lsmod |
-    grep nvidia` lists loaded kernel modules (driver). `modinfo nvidia` asks whether the module exists
-    to be loaded at all. `nvcc --version` shows the installed CUDA toolkit (userspace).'
+  content: Start by running `lspci | grep -i nvidia` and read what it tells you.
 - order: 4
   cost: 40
-  content: 'NARROW DOWN — isolate the subsystem:
-
-    1. `lspci | grep -i nvidia` — eight 3D controller lines means the hardware is present and seated. Hardware
-    layer: healthy.
-
-    2. `lsmod | grep nvidia` — empty output means no NVIDIA module is resident in the kernel. Driver layer:
-    this is your fault domain.
-
-    3. `modinfo nvidia` — tells you whether the module is merely unloaded versus genuinely not installed.
-    An "unloaded but installed" module is a one-command fix; a missing one would mean a driver install.'
+  content: 'Then: Prove from PCIe evidence that the GPUs are physically present before blaming the hardware.'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
+  content: 'Full walkthrough:
 
-    1. Load the kernel module: `modprobe nvidia`.
+    1. lspci | grep -i nvidia
 
-    2. Confirm it is now resident: `lsmod | grep nvidia` should list `nvidia`, plus `nvidia_uvm` (unified
-    memory) and `nvidia_drm`.
+    2. lsmod | grep nvidia
 
-    3. Re-run `nvidia-smi` and read the table: 8 GPUs, driver and CUDA version in the banner, and per-card
-    HBM usage in MiB out of ~81559 MiB.
+    3. modinfo nvidia
 
-    WHY: the grader queries real device state through the driver, so it only passes once the module is
-    actually loaded — there is no marker file to write.'
+    4. modprobe nvidia
+
+    5. nvidia-smi
+
+    Finish by checking: Load the driver and read the nvidia-smi table — GPU count, driver and CUDA version,
+    and HBM usage per card.'
 summary: Learn the GPU software stack — PCIe hardware, kernel module, and userspace CUDA tooling — by
   diagnosing why nvidia-smi cannot see eight healthy H100s
 estimated_minutes: 15
@@ -224,3 +207,19 @@ guided_mode:
     explanation: Note the driver and CUDA versions in the banner and the per-card HBM usage — that memory
       is on the GPU die, not host RAM. The lab passes only when real device state is healthy.
     next_on: command_success
+solution_explanation: 'Reference solution: The eight H100s are present on the PCIe bus but no NVIDIA kernel
+  module is loaded, so the userspace tools have nothing to communicate with. Loading `nvidia` restores
+  the whole stack.
+
+
+  Commands:
+
+  1. lspci | grep -i nvidia
+
+  2. lsmod | grep nvidia
+
+  3. modinfo nvidia
+
+  4. modprobe nvidia
+
+  5. nvidia-smi'

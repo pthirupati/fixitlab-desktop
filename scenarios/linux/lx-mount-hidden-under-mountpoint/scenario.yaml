@@ -12,60 +12,62 @@ is_free: false
 infrastructure_type: docker
 jira_priority: High
 dual_terminal: false
-description: 'CONTEXT: Disk alert: / is at 93%. `du` on the obvious directories adds up to a few GB and `ls /backup`
-  looks normal. Something is using 12 GB that nobody can see. Free the space without touching the backup volume''s
-  weekly archives.
+description: 'CONTEXT: Disk alert: / is at 93%. `du` on the obvious directories adds up to a few GB and
+  `ls /backup` looks normal. Something is using 12 GB that nobody can see. Free the space without touching
+  the backup volume''s weekly archives.
 
 
-  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
-  a real server; there is no other machine to log in to.
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that
+  behaves like a real server; there is no other machine to log in to.
 
 
-  SYMPTOM: `df -h /` says 93% used; `du -sh /backup` is tiny; the backup-sync service has files open on /backup.
+  SYMPTOM: `df -h /` says 93% used; `du -sh /backup` is tiny; the backup-sync service has files open on
+  /backup.
 
 
-  OBJECTIVE: Archives written to /backup while the volume was not mounted still occupy the root filesystem: unmount,
-  remove them, remount.
+  OBJECTIVE: Archives written to /backup while the volume was not mounted still occupy the root filesystem:
+  unmount, remove them, remount.
 
 
-  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
-  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
-  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
-  string.
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit
+  files, permissions, disk accounting, firewall zones, labels ...), and the collateral-damage constraint
+  must still hold. The checklist updates as you work and each task can be checked on its own. Nothing
+  is graded by looking for a marker or a magic string.
 
 
-  LIMITATIONS: Mounts, umount (busy detection by open files and the current directory) and hidden files are modelled;
-  mount namespaces, bind mounts and lazy unmount are not. Sizes are accounted per file (reported size) on the filesystem
-  the file lives on.'
+  LIMITATIONS: Mounts, umount (busy detection by open files and the current directory) and hidden files
+  are modelled; mount namespaces, bind mounts and lazy unmount are not. Sizes are accounted per file (reported
+  size) on the filesystem the file lives on.'
 objectives:
 - Show that df and du disagree and why
 - Release the mount point (stop what is holding it)
 - Delete the stray files that were hidden
 - Mount the backup volume again from /etc/fstab
-initial_state: '`df -h /` says 93% used; `du -sh /backup` is tiny; the backup-sync service has files open on /backup.'
+initial_state: '`df -h /` says 93% used; `du -sh /backup` is tiny; the backup-sync service has files open
+  on /backup.'
 hints:
 - order: 1
   cost: 0
-  content: '`df -h /` versus `du -xsh /*`: if they disagree by gigabytes, suspect files hidden under a mount point
-    or deleted-but-open files (`lsof +L1`).'
+  content: '`df -h /` versus `du -xsh /*`: if they disagree by gigabytes, suspect files hidden under a
+    mount point or deleted-but-open files (`lsof +L1`).'
 - order: 2
   cost: 10
-  content: '`findmnt /backup` shows a separate volume mounted there. Files written to /backup BEFORE it was mounted
-    still exist on the root filesystem, hidden by the mount.'
+  content: '`findmnt /backup` shows a separate volume mounted there. Files written to /backup BEFORE it
+    was mounted still exist on the root filesystem, hidden by the mount.'
 - order: 3
   cost: 25
-  content: '`umount /backup` fails with `target is busy` while backup-sync has a file open there: stop the service
-    first (`systemctl stop backup-sync`), then umount.'
+  content: '`umount /backup` fails with `target is busy` while backup-sync has a file open there: stop
+    the service first (`systemctl stop backup-sync`), then umount.'
 - order: 4
   cost: 40
-  content: 'With the volume unmounted, `ls -lh /backup` shows the stray nightly-*.tar.gz files on the root filesystem:
-    remove only those, then `mount -a` and start backup-sync again.'
+  content: 'With the volume unmounted, `ls -lh /backup` shows the stray nightly-*.tar.gz files on the
+    root filesystem: remove only those, then `mount -a` and start backup-sync again.'
 - order: 5
   cost: 60
   content: systemctl stop backup-sync; umount /backup; rm -f /backup/nightly-2026-10-24.tar.gz /backup/nightly-2026-10-25.tar.gz;
     mount -a; systemctl start backup-sync; df -h / /backup
-summary: 'Archives written to /backup while the volume was not mounted still occupy the root filesystem: unmount,
-  remove them, remount.'
+summary: 'Archives written to /backup while the volume was not mounted still occupy the root filesystem:
+  unmount, remove them, remount.'
 estimated_minutes: 30
 xp_reward: 300
 prerequisites:
@@ -104,9 +106,10 @@ environment:
 tasks:
 - id: task_1
   title: '/ Is 93% Full but du Finds Nothing: Files Hidden Under a Mount Point'
-  description: 'Archives written to /backup while the volume was not mounted still occupy the root filesystem: unmount,
-    remove them, remount.'
-  background: '`df -h /` says 93% used; `du -sh /backup` is tiny; the backup-sync service has files open on /backup.'
+  description: 'Archives written to /backup while the volume was not mounted still occupy the root filesystem:
+    unmount, remove them, remount.'
+  background: '`df -h /` says 93% used; `du -sh /backup` is tiny; the backup-sync service has files open
+    on /backup.'
   validation:
     type: custom_script
     script: check.sh
@@ -116,8 +119,11 @@ solution:
     mount -a to mount the backup volume again and start backup-sync.
   files_changed: []
   commands_run:
-  - Stop backup-sync, umount /backup, delete the stray nightly archives that live on the root filesystem, mount
-    -a to mount the backup volume again and start backup-sync.
+  - systemctl stop backup-sync
+  - umount /backup
+  - rm -f /backup/nightly-2026-10-24.tar.gz /backup/nightly-2026-10-25.tar.gz
+  - mount -a
+  - systemctl start backup-sync
   reference_docs: linux-zero-hero
 guided_mode:
   authored: true
@@ -128,26 +134,41 @@ guided_mode:
     command: '# task:t1'
     next_on: task_check
     title: The root filesystem is below 80% used
-    instruction: The root filesystem is below 80% used. Work in the terminal, then press Check this task; the check
-      reads the live state of the host.
+    instruction: The root filesystem is below 80% used. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
     expected_output: The root filesystem is below 80% used
   - step: 2
     task: t2
     command: '# task:t2'
     next_on: task_check
     title: The backup volume is mounted on /backup again
-    instruction: The backup volume is mounted on /backup again. Work in the terminal, then press Check this task;
-      the check reads the live state of the host.
+    instruction: The backup volume is mounted on /backup again. Work in the terminal, then press Check
+      this task; the check reads the live state of the host.
     expected_output: The backup volume is mounted on /backup again
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
     title: /backup holds the three weekly archives and no stray nightly files
-    instruction: /backup holds the three weekly archives and no stray nightly files. Work in the terminal, then
-      press Check this task; the check reads the live state of the host.
+    instruction: /backup holds the three weekly archives and no stray nightly files. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
     expected_output: /backup holds the three weekly archives and no stray nightly files
 limitations:
-- Mounts, umount (busy detection by open files and the current directory) and hidden files are modelled; mount namespaces,
-  bind mounts and lazy unmount are not.
+- Mounts, umount (busy detection by open files and the current directory) and hidden files are modelled;
+  mount namespaces, bind mounts and lazy unmount are not.
 - Sizes are accounted per file (reported size) on the filesystem the file lives on.
+solution_explanation: 'Reference solution: Stop backup-sync, umount /backup, delete the stray nightly
+  archives that live on the root filesystem, mount -a to mount the backup volume again and start backup-sync.
+
+
+  Commands:
+
+  1. systemctl stop backup-sync
+
+  2. umount /backup
+
+  3. rm -f /backup/nightly-2026-10-24.tar.gz /backup/nightly-2026-10-25.tar.gz
+
+  4. mount -a
+
+  5. systemctl start backup-sync'

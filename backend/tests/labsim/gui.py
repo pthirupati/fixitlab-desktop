@@ -141,18 +141,6 @@ def _tick(act):
     _engine("baremetal").get_state(act.sid, act.slug)        # machines change state when the console is refreshed
 
 
-def _marker(act):
-    """Marker-graded half of a lab: only a FIXED-OK line is checked (see recipes.MARKER_ONLY)."""
-    from apps.labs.provisioner.simulation.marker_fixes import MARKER_PATHS
-    from apps.labs.provisioner.simulation.shell import get_sim_session
-    shell = get_sim_session(str(act.sid))["state"]["engine"].shell
-    known = MARKER_PATHS.get(act.slug)
-    # Labs outside the table name their marker in check.sh, using one of these two forms.
-    for path in [known] if known else (f"/opt/fixitlab/academy/{act.slug}.conf", f"/opt/fixitlab/markers/{act.slug}.ok"):
-        shell.run(f"mkdir -p {path.rsplit('/', 1)[0]}")
-        shell.run(f"echo FIXED-OK >> {path}")
-
-
 _DEPLOY = [("maas_commission", {"machine_id": 2}), _tick, ("maas_deploy", {"machine_id": 2})]
 _CUSTOM = {"machine_id": 2, "boot_resource": "custom/h100-jammy"}
 
@@ -183,10 +171,14 @@ def _replace_failed_part(act):
 _PACKER = [_packer_h100, ("maas_commission", {"machine_id": 2}), _tick, ("maas_deploy", dict(_CUSTOM))]
 
 BAREMETAL_BY_SLUG = {
-    "maas": (_DEPLOY, "academy-ai-infra-001-learn-maas academy-ai-infra-011-learn-maas-2 ai-infra-maas-commission-a4000 "
-                      "ai-infra-maas-pxe-full-lifecycle ai-infra-maas-commission-h100 ai-infra-maas-commission-h200 "
-                      "academy-ai-infra-021-learn-maas-3 ai-infra-maas-commission-a6000 academy-ai-infra-031-learn-maas-4 "
-                      "ai-infra-maas-commission-b300 ai-infra-maas-commission-mi300x"),
+    "maas": (_DEPLOY, "academy-ai-infra-021-learn-maas-3 academy-ai-infra-031-learn-maas-4"),
+    # commission gpu-node-01 to Ready; deploy an already Ready node; commission then deploy a New one
+    "maas-ready": ([("maas_commission", {"machine_id": 1}), _tick], "academy-ai-infra-001-learn-maas"),
+    "maas-deploy": ([("maas_deploy", {"machine_id": 1}), _tick], "academy-ai-infra-011-learn-maas-2"),
+    "maas-new": ([("maas_commission", {"machine_id": 1}), _tick, ("maas_deploy", {"machine_id": 1}), _tick],
+                 "ai-infra-maas-commission-a4000 ai-infra-maas-commission-a6000 ai-infra-maas-commission-b300 "
+                 "ai-infra-maas-commission-h100 ai-infra-maas-commission-h200 ai-infra-maas-commission-mi300x "
+                 "ai-infra-maas-pxe-full-lifecycle"),
     "lxd": ([("lxd_start", {"name": "batch-job"})],
             "ai-infra-lxd-cluster-gpu ai-infra-lxd-gpu-passthrough-profile academy-ai-infra-002-build-lxd "
             "ai-infra-lxd-gpu-passthrough-nvidia-smi"),
@@ -194,7 +186,7 @@ BAREMETAL_BY_SLUG = {
                         "academy-ai-infra-010-integration-packer"),
     "matrix": ([_packer_matrix, ("maas_commission", {"machine_id": 2}), _tick, ("maas_deploy", dict(_CUSTOM))],
                "ai-infra-imagedev-matrix-h100-h200-b300-mi300"),
-    "pxe-vlan": ([("fix_pxe_vlan", {}), _marker], "academy-ai-infra-007-automation-pxe"),
+    "pxe-vlan": ([("fix_pxe_vlan", {})], "academy-ai-infra-007-automation-pxe"),
     "settings": ([("maas_update_settings", {"ntp_servers": "ntp.ubuntu.com", "commissioning_distro_series": "jammy"})],
                  "ai-infra-maas-settings-ntp"),
     "dhcp": ([("maas_dhcp_toggle", {"enabled": True})], "ai-infra-maas-dhcp-enable"),
@@ -204,10 +196,6 @@ BAREMETAL_BY_SLUG = {
                  ("maas_create_user", {"username": "operator", "email": "ops@maas.local"})], "ai-infra-maas-scripts-users"),
 }
 BAREMETAL = {slug: steps for steps, slugs in BAREMETAL_BY_SLUG.values() for slug in slugs.split()}
-# These also demand a FIXED-OK line, which no console action can produce.
-ALSO_MARKER = ["academy-ai-infra-010-integration-packer", "ai-infra-imagedev-cloud-init-gpu",
-               "ai-infra-imagedev-matrix-h100-h200-b300-mi300", "ai-infra-imagedev-gpu-sanity-suite"]
-BAREMETAL.update({slug: [*BAREMETAL[slug], _marker] for slug in ALSO_MARKER})
 
 DATACENTER = {slug: [_replace_failed_part] for slug in (
     "ai-infra-dcops-h100-gpu4-thermal", "ai-infra-sxm-tray-donor-swap", "ai-infra-dcops-badge-dock-rma",

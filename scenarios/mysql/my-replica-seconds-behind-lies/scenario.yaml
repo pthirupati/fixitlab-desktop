@@ -11,47 +11,58 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: |-
-  CONTEXT: The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.
-
-  SYMPTOM / STARTING STATE: The lag alert fires for a quiet replica that has applied every event, and stays silent for a replica whose SQL thread died on a duplicate key, because its lag is NULL.
-
-  OBJECTIVE: Classify replicas correctly: an idle caught-up replica is healthy, a stopped one has no lag number, and an errored one is an incident.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: The status rows are written facts; real SHOW REPLICA STATUS has many more columns (GTID sets, relay log positions, multi-source channels) and Seconds_Behind_Source has further quirks.
+description: "CONTEXT: The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one
+  says nothing. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes
+  it in the SQL editor.\n\nENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables imitate the
+  shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values
+  are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not
+  a MySQL server.\n\nSYMPTOM / STARTING STATE: The lag alert fires for a quiet replica that has applied
+  every event, and stays silent for a replica whose SQL thread died on a duplicate key, because its lag
+  is NULL.\n\nOBJECTIVE: Classify replicas correctly: an idle caught-up replica is healthy, a stopped
+  one has no lag number, and an errored one is an incident.\nTask: replica_status is a MODELLED copy of
+  SHOW REPLICA STATUS (one row per channel; positions are byte offsets in the source's binary log, times
+  are epoch seconds). Create the view\n\n    replica_health(channel, state, seconds_behind)\n\nwith these
+  rules, evaluated in order:\n  - if either thread is not running (io_running or sql_running = 0): seconds_behind
+  is NULL and state is 'error' when last_error is not NULL, otherwise 'stopped';\n  - else if exec_pos
+  >= source_pos the replica has applied everything the source has: state 'ok' and seconds_behind 0, however
+  old the last event is;\n  - else seconds_behind = now_ts - last_event_ts, state 'lagging' when that
+  is more than 30 seconds, otherwise 'ok'.\nThe checks change the rows afterwards.\n\nschema.sql is read-only
+  and applied before your script. Edit solution.sql, use Run to see what each statement returns, then
+  Check Solution to grade it.\n\nVERIFY: Check Solution applies your script to a fresh database and runs
+  visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL
+  passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a
+  constraint fails the tests.\n\nLIMITATIONS: The status rows are written facts; real SHOW REPLICA STATUS
+  has many more columns (GTID sets, relay log positions, multi-source channels) and Seconds_Behind_Source
+  has further quirks."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: judge replication health from positions, not just clocks'
-initial_state: The lag alert fires for a quiet replica that has applied every event, and stays silent for a replica
-  whose SQL thread died on a duplicate key, because its lag is NULL. solution.sql contains the starting point; the
-  tests fail until you finish it.
+initial_state: The lag alert fires for a quiet replica that has applied every event, and stays silent
+  for a replica whose SQL thread died on a duplicate key, because its lag is NULL. solution.sql contains
+  the starting point; the tests fail until you finish it.
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - Look at ''idle-caught'': its last event is 100,000 seconds old, but the replica has applied
-    every byte the source wrote. Is that lag?'
+  content: 'ORIENT - Look at ''idle-caught'': its last event is 100,000 seconds old, but the replica has
+    applied every byte the source wrote. Is that lag?'
 - order: 2
   cost: 10
-  content: APPROACH - Seconds_Behind_Source is meaningless when the SQL thread is stopped (MySQL reports NULL there).
-    A NULL must become an explicit state, not a missing alert.
+  content: APPROACH - Seconds_Behind_Source is meaningless when the SQL thread is stopped (MySQL reports
+    NULL there). A NULL must become an explicit state, not a missing alert.
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Order your CASE: errors and stopped threads first, then ''fully applied'', and only then
-    the timestamp arithmetic.'
+  content: 'WHICH TOOL - Order your CASE: errors and stopped threads first, then ''fully applied'', and
+    only then the timestamp arithmetic.'
 - order: 4
   cost: 40
   content: NARROW DOWN - 'Applied everything' is exec_pos >= source_pos. Compare positions, not clocks.
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - Write two CASE expressions over the same conditions: one returns the state text, the
-    other the number or NULL.'
-summary: 'Classify replicas correctly: an idle caught-up replica is healthy, a stopped one has no lag number, and
-  an errored one is an incident.'
+  content: 'NEAR-SOLUTION - Write two CASE expressions over the same conditions: one returns the state
+    text, the other the number or NULL.'
+summary: 'Classify replicas correctly: an idle caught-up replica is healthy, a stopped one has no lag
+  number, and an errored one is an incident.'
 estimated_minutes: 25
 xp_reward: 170
 prerequisites:
@@ -70,8 +81,8 @@ what_you_will_learn:
 - Treat a NULL lag as a state to alert on
 - Order CASE branches so earlier rules take precedence
 limitations:
-- The status rows are written facts; real SHOW REPLICA STATUS has many more columns (GTID sets, relay log positions,
-  multi-source channels) and Seconds_Behind_Source has further quirks.
+- The status rows are written facts; real SHOW REPLICA STATUS has many more columns (GTID sets, relay
+  log positions, multi-source channels) and Seconds_Behind_Source has further quirks.
 environment:
   nodes:
   - role: primary
@@ -88,14 +99,14 @@ tasks:
 - id: task_1
   title: The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
   commands_run: []
@@ -105,167 +116,95 @@ coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  instructions: |
-    replica_status is a MODELLED copy of SHOW REPLICA STATUS (one row per channel; positions are byte offsets in the source's binary log, times are epoch seconds). Create the view
-
-        replica_health(channel, state, seconds_behind)
-
-    with these rules, evaluated in order:
-      - if either thread is not running (io_running or sql_running = 0): seconds_behind is NULL and state is 'error' when last_error is not NULL, otherwise 'stopped';
-      - else if exec_pos >= source_pos the replica has applied everything the source has: state 'ok' and seconds_behind 0, however old the last event is;
-      - else seconds_behind = now_ts - last_event_ts, state 'lagging' when that is more than 30 seconds, otherwise 'ok'.
-    The checks change the rows afterwards.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  instructions: "replica_status is a MODELLED copy of SHOW REPLICA STATUS (one row per channel; positions
+    are byte offsets in the source's binary log, times are epoch seconds). Create the view\n\n    replica_health(channel,
+    state, seconds_behind)\n\nwith these rules, evaluated in order:\n  - if either thread is not running
+    (io_running or sql_running = 0): seconds_behind is NULL and state is 'error' when last_error is not
+    NULL, otherwise 'stopped';\n  - else if exec_pos >= source_pos the replica has applied everything
+    the source has: state 'ok' and seconds_behind 0, however old the last event is;\n  - else seconds_behind
+    = now_ts - last_event_ts, state 'lagging' when that is more than 30 seconds, otherwise 'ok'.\nThe
+    checks change the rows afterwards.\n\nschema.sql is read-only and applied before your script. Edit
+    solution.sql, use Run to see what each statement returns, then Check Solution to grade it.\n"
   files:
   - path: schema.sql
-    content: |
-      -- MODELLED SHOW REPLICA STATUS rows. Positions are bytes in the source's binary log; times are epoch seconds.
-      CREATE TABLE replica_status (
-        channel TEXT PRIMARY KEY, io_running INTEGER NOT NULL, sql_running INTEGER NOT NULL,
-        source_pos INTEGER NOT NULL, exec_pos INTEGER NOT NULL, last_event_ts INTEGER NOT NULL, now_ts INTEGER NOT NULL, last_error TEXT);
-      INSERT INTO replica_status VALUES
-       ('busy-ok',      1, 1, 9000, 8800, 1000000, 1000004, NULL),
-       ('busy-lagging', 1, 1, 9000, 4000, 1000000, 1000300, NULL),
-       ('idle-caught',  1, 1, 5000, 5000,  900000, 1000000, NULL),
-       ('sql-stopped',  1, 0, 7000, 3000,  999000, 1000000, NULL),
-       ('io-stopped',   0, 1, 7000, 7000,  999900, 1000000, NULL),
-       ('broken',       1, 0, 8000, 2000,  990000, 1000000, 'Duplicate entry 77 for key PRIMARY');
+    content: "-- MODELLED SHOW REPLICA STATUS rows. Positions are bytes in the source's binary log; times
+      are epoch seconds.\nCREATE TABLE replica_status (\n  channel TEXT PRIMARY KEY, io_running INTEGER
+      NOT NULL, sql_running INTEGER NOT NULL,\n  source_pos INTEGER NOT NULL, exec_pos INTEGER NOT NULL,
+      last_event_ts INTEGER NOT NULL, now_ts INTEGER NOT NULL, last_error TEXT);\nINSERT INTO replica_status
+      VALUES\n ('busy-ok',      1, 1, 9000, 8800, 1000000, 1000004, NULL),\n ('busy-lagging', 1, 1, 9000,
+      4000, 1000000, 1000300, NULL),\n ('idle-caught',  1, 1, 5000, 5000,  900000, 1000000, NULL),\n ('sql-stopped',
+      \ 1, 0, 7000, 3000,  999000, 1000000, NULL),\n ('io-stopped',   0, 1, 7000, 7000,  999900, 1000000,
+      NULL),\n ('broken',       1, 0, 8000, 2000,  990000, 1000000, 'Duplicate entry 77 for key PRIMARY');\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- Broken: lag from the timestamps only.
-      CREATE VIEW replica_health AS SELECT channel, CASE WHEN now_ts - last_event_ts > 30 THEN 'lagging' ELSE 'ok' END AS state,
-             now_ts - last_event_ts AS seconds_behind FROM replica_status;
+    content: "-- Broken: lag from the timestamps only.\nCREATE VIEW replica_health AS SELECT channel,
+      CASE WHEN now_ts - last_event_ts > 30 THEN 'lagging' ELSE 'ok' END AS state,\n       now_ts - last_event_ts
+      AS seconds_behind FROM replica_status;\n"
     readonly: false
   visible_tests:
   - name: an idle replica that applied everything is ok with zero lag
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
-      assert r['idle-caught'] == ('ok', 0), r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = dict((x[0], x[1:]) for x in rows('SELECT
+      channel, state, seconds_behind FROM replica_health'))\nassert r['idle-caught'] == ('ok', 0), r\n"
   - name: a replica with a dead SQL thread and an error is an error
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
-      assert r['broken'] == ('error', None), r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = dict((x[0], x[1:]) for x in rows('SELECT
+      channel, state, seconds_behind FROM replica_health'))\nassert r['broken'] == ('error', None), r\n"
   hidden_tests:
   - name: a replica that is really behind is lagging
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
-      assert r['busy-lagging'] == ('lagging', 300), r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = dict((x[0], x[1:]) for x in rows('SELECT
+      channel, state, seconds_behind FROM replica_health'))\nassert r['busy-lagging'] == ('lagging', 300),
+      r\n"
   - name: small lag is ok
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
-      assert r['busy-ok'] == ('ok', 4), r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = dict((x[0], x[1:]) for x in rows('SELECT
+      channel, state, seconds_behind FROM replica_health'))\nassert r['busy-ok'] == ('ok', 4), r\n"
   - name: stopped threads have no lag number
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
-      assert r['sql-stopped'] == ('stopped', None) and r['io-stopped'] == ('stopped', None), r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = dict((x[0], x[1:]) for x in rows('SELECT
+      channel, state, seconds_behind FROM replica_health'))\nassert r['sql-stopped'] == ('stopped', None)
+      and r['io-stopped'] == ('stopped', None), r\n"
   - name: exactly 30 seconds is still ok, 31 is lagging
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO replica_status VALUES ('x30', 1, 1, 10, 5, 100, 130, NULL), ('x31', 1, 1, 10, 5, 100, 131, NULL)")
-      r = dict((x[0], x[1]) for x in rows('SELECT channel, state FROM replica_health'))
-      assert r['x30'] == 'ok' and r['x31'] == 'lagging', r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"INSERT INTO replica_status
+      VALUES ('x30', 1, 1, 10, 5, 100, 130, NULL), ('x31', 1, 1, 10, 5, 100, 131, NULL)\")\nr = dict((x[0],
+      x[1]) for x in rows('SELECT channel, state FROM replica_health'))\nassert r['x30'] == 'ok' and r['x31']
+      == 'lagging', r\n"
   - name: catching up flips the state
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE replica_status SET exec_pos = 9000 WHERE channel = 'busy-lagging'")
-      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
-      assert r['busy-lagging'] == ('ok', 0), r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE replica_status SET
+      exec_pos = 9000 WHERE channel = 'busy-lagging'\")\nr = dict((x[0], x[1:]) for x in rows('SELECT
+      channel, state, seconds_behind FROM replica_health'))\nassert r['busy-lagging'] == ('ok', 0), r\n"
   - name: restarting the thread without clearing the error
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE replica_status SET sql_running = 1 WHERE channel = 'broken'")
-      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
-      assert r['broken'][0] in ('lagging',), r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\ndb.execute(\"UPDATE replica_status SET
+      sql_running = 1 WHERE channel = 'broken'\")\nr = dict((x[0], x[1:]) for x in rows('SELECT channel,
+      state, seconds_behind FROM replica_health'))\nassert r['broken'][0] in ('lagging',), r\n"
   - name: one row per channel
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM replica_health') == scalar('SELECT COUNT(*) FROM replica_status')
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert scalar('SELECT COUNT(*) FROM replica_health')
+      == scalar('SELECT COUNT(*) FROM replica_status')\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
-
-  CREATE VIEW replica_health AS
-  SELECT channel,
-         CASE
-           WHEN last_error IS NOT NULL AND (io_running = 0 OR sql_running = 0) THEN 'error'
-           WHEN io_running = 0 OR sql_running = 0 THEN 'stopped'
-           WHEN exec_pos >= source_pos THEN 'ok'
-           WHEN now_ts - last_event_ts > 30 THEN 'lagging'
-           ELSE 'ok'
-         END AS state,
-         CASE
-           WHEN io_running = 0 OR sql_running = 0 THEN NULL
-           WHEN exec_pos >= source_pos THEN 0
-           ELSE now_ts - last_event_ts
-         END AS seconds_behind
-  FROM replica_status;
+solution_explanation: "One correct solution (others pass too: the grader tests behaviour):\n\nCREATE VIEW
+  replica_health AS\nSELECT channel,\n       CASE\n         WHEN last_error IS NOT NULL AND (io_running
+  = 0 OR sql_running = 0) THEN 'error'\n         WHEN io_running = 0 OR sql_running = 0 THEN 'stopped'\n
+  \        WHEN exec_pos >= source_pos THEN 'ok'\n         WHEN now_ts - last_event_ts > 30 THEN 'lagging'\n
+  \        ELSE 'ok'\n       END AS state,\n       CASE\n         WHEN io_running = 0 OR sql_running =
+  0 THEN NULL\n         WHEN exec_pos >= source_pos THEN 0\n         ELSE now_ts - last_event_ts\n       END
+  AS seconds_behind\nFROM replica_status;\n\nReference solution (solution.sql):\nCREATE VIEW replica_health
+  AS\nSELECT channel,\n       CASE\n         WHEN last_error IS NOT NULL AND (io_running = 0 OR sql_running
+  = 0) THEN 'error'\n         WHEN io_running = 0 OR sql_running = 0 THEN 'stopped'\n         WHEN exec_pos
+  >= source_pos THEN 'ok'\n         WHEN now_ts - last_event_ts > 30 THEN 'lagging'\n         ELSE 'ok'\n
+  \      END AS state,\n       CASE\n         WHEN io_running = 0 OR sql_running = 0 THEN NULL\n         WHEN
+  exec_pos >= source_pos THEN 0\n         ELSE now_ts - last_event_ts\n       END AS seconds_behind\nFROM
+  replica_status;"

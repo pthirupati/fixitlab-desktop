@@ -168,7 +168,7 @@ RETIRED_SCENARIO_MAP: dict[str, tuple[str | None, str]] = {
     'sim-bm-pxe-fail': ('maas-pxe-vlan-boot-fail', 'near-duplicate of a graded lab: maas-pxe-vlan-boot-fail covers the topic'),
     'sim-bm-raid-degraded': ('maas-ipmi-bmc-unreachable', 'grader ignored the title fault (same fault for many labs): maas-ipmi-bmc-unreachable covers the topic'),
     'sim-bm-thermal': ('maas-gpu-thermal-commission-stuck', 'near-duplicate of a graded lab: maas-gpu-thermal-commission-stuck covers the topic'),
-    'sim-vmware-guest-down': ('maas-ipmi-bmc-unreachable', 'grader ignored the title fault (same fault for many labs): maas-ipmi-bmc-unreachable covers the topic'),
+    'sim-vmware-guest-down': ('vmware-guest-powered-off', 'guest-down topic: find why the VM is off and start it'),
     # --- database
     'academy-database-001-learn-backup': ('database-pitr-restore-plan-from-catalogue', 'backup topic: build a point-in-time restore plan from the backup catalogue'),
     'academy-database-006-security-pooling': ('database-connection-pool-budget', 'connection-pooling topic: size every pool so the server never refuses a client'),

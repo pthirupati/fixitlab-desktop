@@ -3,35 +3,13 @@ title: Install required extension
 slug: pg-extension-missing
 technology: postgresql
 category: Fix
-description: 'CONTEXT: A team operating PostgreSQL has raised a ticket for `Install required extension`.
-  A customer-facing workflow is degraded and the on-call engineer (you) must diagnose and resolve it.
-  Business impact: reduced service reliability and blocked users until the underlying state is repaired.
+description: 'CONTEXT: Ticket: Install required extension.
 
-  ENVIRONMENT: You are working in FixitLab''s offline PostgreSQL cluster. The architecture is a single
-  lab-primary node exposing psql, pg_hba.conf, roles, and WAL; treat it as the production host for this
-  incident. All tools run locally — no paid APIs or external cloud calls are required.
 
-  SYMPTOM / STARTING STATE: Query fails: extension uuid-ossp not installed.
-
-  OBJECTIVE: Understand the current failure mode affecting Install required extension; Restore expected
-  service behavior with a minimal, documented change; Verify the fix holds under a realistic smoke test.
-  Acceptance criteria: the change is minimal and reversible, and success means all hidden tests pass.
-
-  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
-  already on the host. Make the smallest configuration change that moves the system toward the objective
-  (edit the relevant psql, pg_hba.conf, roles, and WAL), changing one thing at a time. Check your work
-  continuously against the objective — success means all hidden tests pass.
-
-  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
-  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
-  once.
-
-  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
-  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
-  Never stack unverified changes.
-
-  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
-  marker files — the checker validates real system state.'
+  TASK: A query fails because the uuid-ossp extension is not installed. Fix solution(conn) so it makes
+  the feature work without assuming the extension exists: return the list of (id, external_ref) tuples
+  from `records` ordered by id, generating a deterministic external_ref for any row whose external_ref
+  IS NULL using the provided fallback_ref(id) helper. Rows that already have a ref keep it.'
 difficulty: easy
 scenario_type: fix
 lab_mode: simulation
@@ -43,55 +21,43 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Understand the current failure mode affecting Install required extension
-- Restore expected service behavior with a minimal, documented change
-- Verify the fix holds under a realistic smoke test
+- 'A query fails because the uuid-ossp extension is not installed. Fix solution(conn) so it makes the
+  feature work without assuming the extension exists: return the list of (id, external_ref) tuples from
+  `records` ordered by id, generating a deterministic external_ref for any row whose external_ref IS NULL
+  using the provided fallback_ref(id) helper. Rows that already have a ref keep it.'
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 initial_state: 'Query fails: extension uuid-ossp not installed.'
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — what to observe and why:
+  content: 'Read the task closely:
 
-    Do not touch anything yet. First observe the symptom: install required extension is not behaving as
-    the scenario objectives require. This lab is about install required extension — how install required
-    extension behaves in a PostgreSQL environment. Read the objectives and the current state, and note
-    precisely what looks wrong versus healthy before you form any theory.'
+    A query fails because the uuid-ossp extension is not installed. Fix solution(conn) so it makes the
+    feature work without assuming the extension exists: return the list of (id, external_ref) tuples from
+    `records` ordered by id, generating a deterministic external_ref for any row whose external_ref IS
+    NULL using the provided fallback_ref(id) helper. Rows that already have a ref keep it.'
 - order: 2
   cost: 10
-  content: 'APPROACH — the troubleshooting method:
-
-    Work from evidence, not guesses. For install required extension problems the reliable method is: (1)
-    reproduce/observe the failure, (2) narrow from the whole system down to the one component that owns
-    the symptom, (3) change exactly one thing, (4) re-check. Fix the underlying misconfiguration you identified
-    (not just the noisy log line), changing one thing at a time.'
+  content: "Press Run and study the first failing check. A passing answer satisfies:\nimport sqlite3\ndef
+    fallback_ref(row_id):\n    return 'rec-%08d' % row_id\ndef _seed(rows):\n    conn = sqlite3.connect(':memory:')\n
+    \   conn.executescript(\"CREATE TABLE records (id INTEGER PRIMARY KEY, external_ref TEXT);\")\n    conn.executemany(\"INSERT
+    INTO records VALUES (?,?)\", rows)\n    return conn\nc"
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — the diagnostic command(s):
-
-    Open `solution.py`, read the instructions, and run the visible tests to see which assertion fails
-    first.'
+  content: 'The starter already has code: find the line that disagrees with the example and change only
+    that. Hidden checks also cover: empty table returns nothing, all-null table is fully backfilled, fallback
+    is deterministic across calls.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN — isolate the subsystem:
+  content: 'One line of a working answer:
 
-    1. From the evidence above, decide which single part of install required extension is at fault.
-
-    2. Re-run the most relevant of psql, pg_hba.conf, roles, and WAL focused on just that part to confirm
-    it.
-
-    3. State a one-line hypothesis: the smallest change that would move the state from ''install required
-    extension is not behaving as the scenario objectives require'' toward ''all hidden tests pass''.'
+    return conn.execute("SELECT id, COALESCE(external_ref, printf(''rec-%08d'', id)) FROM records ORDER
+    BY id").fetchall()'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
-
-    1. Edit `solution.py` with the smallest correct change.
-
-    2. Re-run visible tests, then Check Solution (includes hidden tests).
-
-    3. Confirm every test passes.
-
-    WHY: coding labs grade against hidden test cases, not marker files.'
+  content: "Reference solution (solution.py):\n\ndef solution(conn):\n    return conn.execute(\"SELECT
+    id, COALESCE(external_ref, printf('rec-%08d', id)) FROM records ORDER BY id\").fetchall()"
 coding_spec:
   language: python
   entrypoint: solution.py
@@ -106,48 +72,48 @@ coding_spec:
     '
   files:
   - path: solution.py
-    content: "def fallback_ref(row_id):\n    return 'rec-%08d' % row_id\n\n\ndef solution(conn):\n    # BUG: assumes uuid_generate_v4() (uuid-ossp) is available, so\
-      \ every row\n    # with a NULL ref blows up instead of falling back.\n    return conn.execute(\n\
-      \        \"SELECT id, COALESCE(external_ref, uuid_generate_v4()) FROM records ORDER BY id\"\n  \
-      \  ).fetchall()\n"
+    content: "def fallback_ref(row_id):\n    return 'rec-%08d' % row_id\n\n\ndef solution(conn):\n    #
+      BUG: assumes uuid_generate_v4() (uuid-ossp) is available, so every row\n    # with a NULL ref blows
+      up instead of falling back.\n    return conn.execute(\n        \"SELECT id, COALESCE(external_ref,
+      uuid_generate_v4()) FROM records ORDER BY id\"\n    ).fetchall()\n"
     readonly: false
   visible_tests:
   - name: missing refs are backfilled
-    code: "import sqlite3\ndef fallback_ref(row_id):\n    return 'rec-%08d' % row_id\ndef _seed(rows):\n\
-      \    conn = sqlite3.connect(':memory:')\n    conn.executescript(\"CREATE TABLE records (id INTEGER\
-      \ PRIMARY KEY, external_ref TEXT);\")\n    conn.executemany(\"INSERT INTO records VALUES (?,?)\"\
-      , rows)\n    return conn\nconn = _seed([(1,'ref-a'),(2,None)])\nassert solution(conn) == [(1,'ref-a'),(2,fallback_ref(2))],\
-      \ solution(conn)\n"
+    code: "import sqlite3\ndef fallback_ref(row_id):\n    return 'rec-%08d' % row_id\ndef _seed(rows):\n
+      \   conn = sqlite3.connect(':memory:')\n    conn.executescript(\"CREATE TABLE records (id INTEGER
+      PRIMARY KEY, external_ref TEXT);\")\n    conn.executemany(\"INSERT INTO records VALUES (?,?)\",
+      rows)\n    return conn\nconn = _seed([(1,'ref-a'),(2,None)])\nassert solution(conn) == [(1,'ref-a'),(2,fallback_ref(2))],
+      solution(conn)\n"
   - name: existing refs are preserved
-    code: "import sqlite3\ndef fallback_ref(row_id):\n    return 'rec-%08d' % row_id\ndef _seed(rows):\n\
-      \    conn = sqlite3.connect(':memory:')\n    conn.executescript(\"CREATE TABLE records (id INTEGER\
-      \ PRIMARY KEY, external_ref TEXT);\")\n    conn.executemany(\"INSERT INTO records VALUES (?,?)\"\
-      , rows)\n    return conn\nconn = _seed([(1,'keep-me'),(2,'also-keep')])\nassert solution(conn) ==\
-      \ [(1,'keep-me'),(2,'also-keep')], solution(conn)\n"
+    code: "import sqlite3\ndef fallback_ref(row_id):\n    return 'rec-%08d' % row_id\ndef _seed(rows):\n
+      \   conn = sqlite3.connect(':memory:')\n    conn.executescript(\"CREATE TABLE records (id INTEGER
+      PRIMARY KEY, external_ref TEXT);\")\n    conn.executemany(\"INSERT INTO records VALUES (?,?)\",
+      rows)\n    return conn\nconn = _seed([(1,'keep-me'),(2,'also-keep')])\nassert solution(conn) ==
+      [(1,'keep-me'),(2,'also-keep')], solution(conn)\n"
   hidden_tests:
   - name: empty table returns nothing
-    code: "import sqlite3\ndef fallback_ref(row_id):\n    return 'rec-%08d' % row_id\ndef _seed(rows):\n\
-      \    conn = sqlite3.connect(':memory:')\n    conn.executescript(\"CREATE TABLE records (id INTEGER\
-      \ PRIMARY KEY, external_ref TEXT);\")\n    conn.executemany(\"INSERT INTO records VALUES (?,?)\"\
-      , rows)\n    return conn\nconn = _seed([])\nassert solution(conn) == [], solution(conn)\n"
+    code: "import sqlite3\ndef fallback_ref(row_id):\n    return 'rec-%08d' % row_id\ndef _seed(rows):\n
+      \   conn = sqlite3.connect(':memory:')\n    conn.executescript(\"CREATE TABLE records (id INTEGER
+      PRIMARY KEY, external_ref TEXT);\")\n    conn.executemany(\"INSERT INTO records VALUES (?,?)\",
+      rows)\n    return conn\nconn = _seed([])\nassert solution(conn) == [], solution(conn)\n"
   - name: all-null table is fully backfilled
-    code: "import sqlite3\ndef fallback_ref(row_id):\n    return 'rec-%08d' % row_id\ndef _seed(rows):\n\
-      \    conn = sqlite3.connect(':memory:')\n    conn.executescript(\"CREATE TABLE records (id INTEGER\
-      \ PRIMARY KEY, external_ref TEXT);\")\n    conn.executemany(\"INSERT INTO records VALUES (?,?)\"\
-      , rows)\n    return conn\nconn = _seed([(3,None),(1,None)])\nassert solution(conn) == [(1,fallback_ref(1)),(3,fallback_ref(3))],\
-      \ solution(conn)\n"
+    code: "import sqlite3\ndef fallback_ref(row_id):\n    return 'rec-%08d' % row_id\ndef _seed(rows):\n
+      \   conn = sqlite3.connect(':memory:')\n    conn.executescript(\"CREATE TABLE records (id INTEGER
+      PRIMARY KEY, external_ref TEXT);\")\n    conn.executemany(\"INSERT INTO records VALUES (?,?)\",
+      rows)\n    return conn\nconn = _seed([(3,None),(1,None)])\nassert solution(conn) == [(1,fallback_ref(1)),(3,fallback_ref(3))],
+      solution(conn)\n"
   - name: fallback is deterministic across calls
-    code: "import sqlite3\ndef fallback_ref(row_id):\n    return 'rec-%08d' % row_id\ndef _seed(rows):\n\
-      \    conn = sqlite3.connect(':memory:')\n    conn.executescript(\"CREATE TABLE records (id INTEGER\
-      \ PRIMARY KEY, external_ref TEXT);\")\n    conn.executemany(\"INSERT INTO records VALUES (?,?)\"\
-      , rows)\n    return conn\nconn = _seed([(5,None)])\nassert solution(conn) == solution(conn), 'refs\
-      \ must be stable'\n"
+    code: "import sqlite3\ndef fallback_ref(row_id):\n    return 'rec-%08d' % row_id\ndef _seed(rows):\n
+      \   conn = sqlite3.connect(':memory:')\n    conn.executescript(\"CREATE TABLE records (id INTEGER
+      PRIMARY KEY, external_ref TEXT);\")\n    conn.executemany(\"INSERT INTO records VALUES (?,?)\",
+      rows)\n    return conn\nconn = _seed([(5,None)])\nassert solution(conn) == solution(conn), 'refs
+      must be stable'\n"
   - name: results are ordered by id
-    code: "import sqlite3\ndef fallback_ref(row_id):\n    return 'rec-%08d' % row_id\ndef _seed(rows):\n\
-      \    conn = sqlite3.connect(':memory:')\n    conn.executescript(\"CREATE TABLE records (id INTEGER\
-      \ PRIMARY KEY, external_ref TEXT);\")\n    conn.executemany(\"INSERT INTO records VALUES (?,?)\"\
-      , rows)\n    return conn\nconn = _seed([(9,'z'),(2,'b'),(4,None)])\nassert [r[0] for r in solution(conn)]\
-      \ == [2,4,9], solution(conn)\n"
+    code: "import sqlite3\ndef fallback_ref(row_id):\n    return 'rec-%08d' % row_id\ndef _seed(rows):\n
+      \   conn = sqlite3.connect(':memory:')\n    conn.executescript(\"CREATE TABLE records (id INTEGER
+      PRIMARY KEY, external_ref TEXT);\")\n    conn.executemany(\"INSERT INTO records VALUES (?,?)\",
+      rows)\n    return conn\nconn = _seed([(9,'z'),(2,'b'),(4,None)])\nassert [r[0] for r in solution(conn)]
+      == [2,4,9], solution(conn)\n"
   timeout: 8
 summary: Complete the install required extension postgresql lab and verify success with the checker
 estimated_minutes: 20
@@ -160,9 +126,12 @@ tags:
 - postgresql
 linked_tutorial: postgresql-dba-zero-hero
 what_you_will_learn:
-- Understand the current failure mode affecting Install required extension
-- Restore expected service behavior with a minimal, documented change
-- Verify the fix holds under a realistic smoke test
+- 'A query fails because the uuid-ossp extension is not installed. Fix solution(conn) so it makes the
+  feature work without assuming the extension exists: return the list of (id, external_ref) tuples from
+  `records` ordered by id, generating a deterministic external_ref for any row whose external_ref IS NULL
+  using the provided fallback_ref(id) helper. Rows that already have a ref keep it.'
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 environment:
   nodes:
   - role: primary
@@ -191,7 +160,10 @@ tasks:
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: The solution passes all hidden tests by implementing the required behavior in code.
-  files_changed: []
+  summary: Edit solution.py so that every visible and hidden check passes.
+  files_changed:
+  - solution.py
   commands_run: []
   reference_docs: postgresql-fundamentals
+solution_explanation: "Reference solution (solution.py):\n\ndef solution(conn):\n    return conn.execute(\"SELECT
+  id, COALESCE(external_ref, printf('rec-%08d', id)) FROM records ORDER BY id\").fetchall()"

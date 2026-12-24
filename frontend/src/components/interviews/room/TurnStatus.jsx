@@ -1,6 +1,7 @@
 import { Mic, Volume2, Pencil, Hand, RotateCcw, SkipForward, MessageCircleQuestion, Check } from 'lucide-react'
 import { useStoreValue } from '../../../hooks/interview/interimStore'
 import { InterimLine } from './LiveCaptions'
+import MicLevelMeter from './MicLevelMeter'
 import './room.css'
 
 function Countdown({ store }) {
@@ -21,7 +22,7 @@ function Countdown({ store }) {
 export default function TurnStatus({
   phase, personaName = 'The interviewer', countdownStore, interimStore, mode = 'hands_free',
   canInterrupt = false, held = false, silencePrompt = 'none', askMode = false, pttActive = false,
-  onHold, onRelease, onRepeat, onRephrase, onMoveOn, onDone,
+  onHold, onRelease, onRepeat, onRephrase, onMoveOn, onDone, stream = null,
 }) {
   const first = (personaName || 'The interviewer').split(' ')[0]
   let pillClass = 'is-wait'
@@ -61,6 +62,7 @@ export default function TurnStatus({
           <span className="rm-dot" aria-hidden />{icon}
           <span role="status" aria-live="polite">{text}</span>
         </span>
+        {listening && stream && <span className="w-24 shrink-0"><MicLevelMeter stream={stream} /></span>}
         {listening && interimStore && (
           <InterimLine store={interimStore} max={60} className="text-[11px] italic text-surface-400 truncate max-w-[40ch]" />
         )}

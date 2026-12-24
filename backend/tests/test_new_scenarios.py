@@ -253,7 +253,7 @@ class ExpansionFlagFamilyTests(SimpleTestCase):
     def test_terraform_fails_then_passes(self):
         for slug in TERRAFORM_SAMPLE:
             with self.subTest(slug=slug):
-                script = _load_check(f"terraform/{slug}")
+                script = _load_check(f"{'aws' if slug.startswith('aws-') else 'terraform'}/{slug}")
                 eng = _engine(slug, "terraform")
                 before, msg = validate_simulation_state(eng.shell.state, script, eng)
                 self.assertFalse(before, f"{slug}: passed BEFORE fix ({msg})")

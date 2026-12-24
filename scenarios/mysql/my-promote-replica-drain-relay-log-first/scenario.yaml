@@ -11,50 +11,68 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: High
-description: |-
-  CONTEXT: The primary is dead: promote the replica without losing the transactions it has already received. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor.
-
-  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
-
-  SYMPTOM / STARTING STATE: db-primary is gone. The replica shows Seconds_Behind_Source 187: three transactions (accounts 3, 4 and 5) were received but not applied yet. A teammate wants to run RESET REPLICA ALL and SET GLOBAL read_only = OFF right away.
-
-  OBJECTIVE: Stop fetching, let the SQL thread apply everything already in the relay log, then detach the replica and make it writable, in that order.
-
-  VERIFY: Check Solution applies your script to a fresh database and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or dropping a constraint fails the tests.
-
-  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error.
+description: "CONTEXT: The primary is dead: promote the replica without losing the transactions it has
+  already received. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you)
+  fixes it in the SQL editor.\n\nENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on
+  SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA
+  STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\\!
+  tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state
+  and accounts are small tables whose values are facts written for this lab, and the consequences (a killed
+  blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB,
+  no network and no second server.\n\nSYMPTOM / STARTING STATE: db-primary is gone. The replica shows
+  Seconds_Behind_Source 187: three transactions (accounts 3, 4 and 5) were received but not applied yet.
+  A teammate wants to run RESET REPLICA ALL and SET GLOBAL read_only = OFF right away.\n\nOBJECTIVE: Stop
+  fetching, let the SQL thread apply everything already in the relay log, then detach the replica and
+  make it writable, in that order.\nTask: You are on the replica that will become the new primary. Look
+  at SHOW REPLICA STATUS\\G (Retrieved_Gtid_Set 1-5, Executed_Gtid_Set 1-2) and the relay_log table.\n\nAfter
+  your script:\n  - accounts 3, 4 and 5 exist, applied by the replica (created_by 'repl'): nothing that
+  was already retrieved is lost;\n  - the replica configuration is gone (RESET REPLICA ALL: Source_Host
+  empty, both threads stopped);\n  - the server is writable: super_read_only and read_only are OFF, and
+  an INSERT works;\n  - gtid_mode is still ON.\n\nschema.sql is read-only and applied before your script.
+  Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.\n\nThis
+  lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as
+  SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the
+  SQL Console tab to explore interactively.\n\nVERIFY: Check Solution applies your script to a fresh database
+  and runs visible and hidden tests against the result (rows, constraints, indexes, query plans). Any
+  correct SQL passes: the grader checks behaviour, not wording, and a shortcut such as deleting data or
+  dropping a constraint fails the tests.\n\nLIMITATIONS: This is a MySQL dialect layer on SQLite, not
+  a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real.
+  Only the statements the lab needs are modelled; everything else answers with the real server's error
+  text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (::
+  casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error."
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
 - 'Learn to: order the steps of a replica promotion: stop IO, drain the relay log, detach, open for writes'
-initial_state: 'db-primary is gone. The replica shows Seconds_Behind_Source 187: three transactions (accounts 3,
-  4 and 5) were received but not applied yet. A teammate wants to run RESET REPLICA ALL and SET GLOBAL read_only
-  = OFF right away. solution.sql contains the starting point; the tests fail until you finish it.'
+initial_state: 'db-primary is gone. The replica shows Seconds_Behind_Source 187: three transactions (accounts
+  3, 4 and 5) were received but not applied yet. A teammate wants to run RESET REPLICA ALL and SET GLOBAL
+  read_only = OFF right away. solution.sql contains the starting point; the tests fail until you finish
+  it.'
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT - SHOW REPLICA STATUS\G: Retrieved_Gtid_Set is 1-5 but Executed_Gtid_Set is 1-2, and SELECT *
-    FROM relay_log shows 3 rows not applied. Those transactions exist only in the relay log: RESET REPLICA ALL deletes
-    it.'
+  content: 'ORIENT - SHOW REPLICA STATUS\G: Retrieved_Gtid_Set is 1-5 but Executed_Gtid_Set is 1-2, and
+    SELECT * FROM relay_log shows 3 rows not applied. Those transactions exist only in the relay log:
+    RESET REPLICA ALL deletes it.'
 - order: 2
   cost: 10
-  content: 'APPROACH - First stop fetching from the dead primary but keep the SQL thread running so it can finish
-    the relay log: STOP REPLICA IO_THREAD;'
+  content: 'APPROACH - First stop fetching from the dead primary but keep the SQL thread running so it
+    can finish the relay log: STOP REPLICA IO_THREAD;'
 - order: 3
   cost: 25
-  content: 'WHICH TOOL - Check the SQL thread has applied everything: SELECT * FROM relay_log; applied = 1 for all
-    rows and Executed_Gtid_Set equals Retrieved_Gtid_Set.'
+  content: 'WHICH TOOL - Check the SQL thread has applied everything: SELECT * FROM relay_log; applied
+    = 1 for all rows and Executed_Gtid_Set equals Retrieved_Gtid_Set.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN - Now detach: STOP REPLICA; RESET REPLICA ALL; (RESET needs both threads stopped, otherwise
-    ERROR 3081). Plain STOP REPLICA at the start would have left the three transactions unapplied.'
+  content: 'NARROW DOWN - Now detach: STOP REPLICA; RESET REPLICA ALL; (RESET needs both threads stopped,
+    otherwise ERROR 3081). Plain STOP REPLICA at the start would have left the three transactions unapplied.'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION - Finally open for writes: SET GLOBAL super_read_only = OFF; SET GLOBAL read_only = OFF;
-    (super first, it is the stricter one), then test an INSERT. Write the statements in solution.sql and use Run
-    to check each one.'
-summary: Stop fetching, let the SQL thread apply everything already in the relay log, then detach the replica and
-  make it writable, in that order.
+  content: 'NEAR-SOLUTION - Finally open for writes: SET GLOBAL super_read_only = OFF; SET GLOBAL read_only
+    = OFF; (super first, it is the stricter one), then test an INSERT. Write the statements in solution.sql
+    and use Run to check each one.'
+summary: Stop fetching, let the SQL thread apply everything already in the relay log, then detach the
+  replica and make it writable, in that order.
 estimated_minutes: 30
 xp_reward: 240
 prerequisites:
@@ -74,12 +92,12 @@ what_you_will_learn:
 - Know that RESET REPLICA ALL discards unapplied relay-log events
 - Understand read_only vs super_read_only
 limitations:
-- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
-  replication are modelled, not real.'
-- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
-  rejected as unsupported by the stand-in.
-- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
-  MySQL''s syntax error.'
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary
+  log and replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error
+  text or is rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected
+  with MySQL''s syntax error.'
 environment:
   nodes:
   - role: primary
@@ -96,23 +114,17 @@ tasks:
 - id: task_1
   title: 'The primary is dead: promote the replica without losing the transactions it has already received'
   description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema
+    and query plans.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: Complete solution.sql so every visible and hidden test passes.
+  summary: Edit solution.sql so that every visible and hidden check passes.
   files_changed:
   - solution.sql
-  commands_run:
-  - STOP REPLICA IO_THREAD;
-  - SELECT * FROM relay_log;
-  - STOP REPLICA;
-  - RESET REPLICA ALL;
-  - SET GLOBAL super_read_only = OFF;
-  - SET GLOBAL read_only = OFF;
+  commands_run: []
   reference_docs: mysql-dba-zero-hero
 coding_mode: true
 coding_spec:
@@ -120,148 +132,116 @@ coding_spec:
   entrypoint: solution.sql
   kind: fix
   dialect: mysql
-  instructions: |
-    You are on the replica that will become the new primary. Look at SHOW REPLICA STATUS\G (Retrieved_Gtid_Set 1-5, Executed_Gtid_Set 1-2) and the relay_log table.
-
-    After your script:
-      - accounts 3, 4 and 5 exist, applied by the replica (created_by 'repl'): nothing that was already retrieved is lost;
-      - the replica configuration is gone (RESET REPLICA ALL: Source_Host empty, both threads stopped);
-      - the server is writable: super_read_only and read_only are OFF, and an INSERT works;
-      - gtid_mode is still ON.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
-
-    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+  instructions: "You are on the replica that will become the new primary. Look at SHOW REPLICA STATUS\\G
+    (Retrieved_Gtid_Set 1-5, Executed_Gtid_Set 1-2) and the relay_log table.\n\nAfter your script:\n  -
+    accounts 3, 4 and 5 exist, applied by the replica (created_by 'repl'): nothing that was already retrieved
+    is lost;\n  - the replica configuration is gone (RESET REPLICA ALL: Source_Host empty, both threads
+    stopped);\n  - the server is writable: super_read_only and read_only are OFF, and an INSERT works;\n
+    \ - gtid_mode is still ON.\n\nschema.sql is read-only and applied before your script. Edit solution.sql,
+    use Run to see what each statement returns, then Check Solution to grade it.\n\nThis lab runs on the
+    MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL,
+    KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab
+    to explore interactively.\n"
   files:
   - path: schema.sql
-    content: |
-      CREATE TABLE accounts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT, created_by TEXT DEFAULT 'app');
-      INSERT INTO accounts VALUES (1,'ann@x.com','Ann','app'),(2,'bo@x.com','Bo','app');
-      CREATE TABLE relay_log (seq INTEGER PRIMARY KEY, id INTEGER, email TEXT, name TEXT, applied INTEGER DEFAULT 0);
-      INSERT INTO relay_log (seq, id, email, name) VALUES (1, 3, 'cy@x.com', 'Cy'), (2, 4, 'dora@x.com', 'Dora'), (3, 5, 'eli@x.com', 'Eli');
-      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='ON' WHERE VARIABLE_NAME IN ('read_only','super_read_only','gtid_mode','enforce_gtid_consistency');
-      INSERT INTO __lab.replica_status (Replica_IO_State, Source_Host, Source_User, Source_Port, Source_Log_File, Read_Source_Log_Pos, Replica_IO_Running, Replica_SQL_Running,
-          Seconds_Behind_Source, Auto_Position, Executed_Gtid_Set, Retrieved_Gtid_Set)
-      VALUES ('Waiting for source to send event', 'db-primary', 'repl', 3306, 'binlog.000512', 9120, 'Yes', 'Yes', 187, 1,
-              '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-2', '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5');
-      CREATE TEMP TRIGGER drain_on_io_stop AFTER UPDATE OF Replica_IO_Running ON __lab.replica_status
-      WHEN NEW.Replica_IO_Running = 'No' AND OLD.Replica_IO_Running = 'Yes' AND NEW.Replica_SQL_Running = 'Yes'
-      BEGIN
-        INSERT INTO main.accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
-        UPDATE main.relay_log SET applied = 1 WHERE applied = 0;
-        UPDATE __lab.replica_status SET Seconds_Behind_Source = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';
-      END;
-      CREATE TEMP TRIGGER drain_on_sql_start AFTER UPDATE OF Replica_SQL_Running ON __lab.replica_status
-      WHEN NEW.Replica_SQL_Running = 'Yes' AND OLD.Replica_SQL_Running = 'No'
-      BEGIN
-        INSERT INTO main.accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
-        UPDATE main.relay_log SET applied = 1 WHERE applied = 0;
-        UPDATE __lab.replica_status SET Seconds_Behind_Source = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';
-      END;
+    content: "CREATE TABLE accounts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT, created_by
+      TEXT DEFAULT 'app');\nINSERT INTO accounts VALUES (1,'ann@x.com','Ann','app'),(2,'bo@x.com','Bo','app');\nCREATE
+      TABLE relay_log (seq INTEGER PRIMARY KEY, id INTEGER, email TEXT, name TEXT, applied INTEGER DEFAULT
+      0);\nINSERT INTO relay_log (seq, id, email, name) VALUES (1, 3, 'cy@x.com', 'Cy'), (2, 4, 'dora@x.com',
+      'Dora'), (3, 5, 'eli@x.com', 'Eli');\nUPDATE performance_schema.global_variables SET VARIABLE_VALUE='ON'
+      WHERE VARIABLE_NAME IN ('read_only','super_read_only','gtid_mode','enforce_gtid_consistency');\nINSERT
+      INTO __lab.replica_status (Replica_IO_State, Source_Host, Source_User, Source_Port, Source_Log_File,
+      Read_Source_Log_Pos, Replica_IO_Running, Replica_SQL_Running,\n    Seconds_Behind_Source, Auto_Position,
+      Executed_Gtid_Set, Retrieved_Gtid_Set)\nVALUES ('Waiting for source to send event', 'db-primary',
+      'repl', 3306, 'binlog.000512', 9120, 'Yes', 'Yes', 187, 1,\n        '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-2',
+      '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5');\nCREATE TEMP TRIGGER drain_on_io_stop AFTER UPDATE
+      OF Replica_IO_Running ON __lab.replica_status\nWHEN NEW.Replica_IO_Running = 'No' AND OLD.Replica_IO_Running
+      = 'Yes' AND NEW.Replica_SQL_Running = 'Yes'\nBEGIN\n  INSERT INTO main.accounts (id, email, name,
+      created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;\n
+      \ UPDATE main.relay_log SET applied = 1 WHERE applied = 0;\n  UPDATE __lab.replica_status SET Seconds_Behind_Source
+      = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';\nEND;\nCREATE TEMP TRIGGER
+      drain_on_sql_start AFTER UPDATE OF Replica_SQL_Running ON __lab.replica_status\nWHEN NEW.Replica_SQL_Running
+      = 'Yes' AND OLD.Replica_SQL_Running = 'No'\nBEGIN\n  INSERT INTO main.accounts (id, email, name,
+      created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;\n
+      \ UPDATE main.relay_log SET applied = 1 WHERE applied = 0;\n  UPDATE __lab.replica_status SET Seconds_Behind_Source
+      = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';\nEND;\n"
     readonly: true
   - path: solution.sql
-    content: |
-      -- SHOW REPLICA STATUS\G
+    content: '-- SHOW REPLICA STATUS\G
+
       -- SELECT * FROM relay_log;
+
+      '
     readonly: false
   visible_tests:
   - name: accounts 3, 4 and 5 were applied
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT id, created_by FROM accounts WHERE id >= 3 ORDER BY id') == [(3,'repl'),(4,'repl'),(5,'repl')]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT id, created_by FROM
+      accounts WHERE id >= 3 ORDER BY id') == [(3,'repl'),(4,'repl'),(5,'repl')]\n"
   - name: the server accepts writes
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql_err("INSERT INTO accounts (id, email, name) VALUES (100, 'new@x.com', 'New')") is None
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert sql_err(\"INSERT INTO accounts
+      (id, email, name) VALUES (100, 'new@x.com', 'New')\") is None\n"
   hidden_tests:
   - name: the replica configuration was reset
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = rows('SELECT Source_Host, Replica_IO_Running, Replica_SQL_Running FROM __lab.replica_status')[0]
-      assert r == (None, 'No', 'No'), r
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nr = rows('SELECT Source_Host, Replica_IO_Running,
+      Replica_SQL_Running FROM __lab.replica_status')[0]\nassert r == (None, 'No', 'No'), r\n"
   - name: read_only and super_read_only are OFF
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql("SHOW VARIABLES LIKE 'super_read_only'")[0][1] == 'OFF' and sql("SHOW VARIABLES LIKE 'read_only'")[0][1] == 'OFF'
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert sql(\"SHOW VARIABLES LIKE 'super_read_only'\")[0][1]
+      == 'OFF' and sql(\"SHOW VARIABLES LIKE 'read_only'\")[0][1] == 'OFF'\n"
   - name: the relay log was fully applied
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM relay_log WHERE applied = 1')[0][0] == 3
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT COUNT(*) FROM relay_log
+      WHERE applied = 1')[0][0] == 3\n"
   - name: the original rows are untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT id, created_by FROM accounts WHERE id <= 2 ORDER BY id') == [(1,'app'),(2,'app')]
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT id, created_by FROM
+      accounts WHERE id <= 2 ORDER BY id') == [(1,'app'),(2,'app')]\n"
   - name: GTID mode untouched
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql("SHOW VARIABLES LIKE 'gtid_mode'")[0][1] == 'ON'
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert sql(\"SHOW VARIABLES LIKE 'gtid_mode'\")[0][1]
+      == 'ON'\n"
   - name: exactly five replicated rows plus nothing invented
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM accounts WHERE id < 100')[0][0] == 5
+    code: "def raises(sql, params=()):\n    try:\n        db.execute(sql, params)\n    except sqlite3.IntegrityError:\n
+      \       return True\n    return False\ndef plan(sql, params=()):\n    return ' | '.join(str(r[-1])
+      for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))\nassert rows('SELECT COUNT(*) FROM accounts
+      WHERE id < 100')[0][0] == 5\n"
   timeout: 20
-solution_explanation: |
-  One correct solution (others pass too: the grader tests behaviour):
+solution_explanation: 'One correct solution (others pass too: the grader tests behaviour):
+
 
   STOP REPLICA IO_THREAD;
+
   SELECT * FROM relay_log;
+
   STOP REPLICA;
+
   RESET REPLICA ALL;
+
   SET GLOBAL super_read_only = OFF;
+
   SET GLOBAL read_only = OFF;
+
+
+  Reference solution (solution.sql):
+
+  STOP REPLICA IO_THREAD;
+
+  SELECT * FROM relay_log;
+
+  STOP REPLICA;
+
+  RESET REPLICA ALL;
+
+  SET GLOBAL super_read_only = OFF;
+
+  SET GLOBAL read_only = OFF;'

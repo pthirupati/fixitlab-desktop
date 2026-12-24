@@ -23,6 +23,7 @@ from typing import Any
 
 from django.core.cache import cache
 
+from . import baremetal_maas_goals
 from .baremetal_v2_facades import apply_v2_action, ensure_v2
 from . import baremetal_graded, baremetal_physical, packer_factory
 from .baremetal_labs import LABS
@@ -219,7 +220,11 @@ def _machine(mid: int, hostname: str, status: str, power: str, ip: str) -> dict:
     }
 
 
-def _build_pci_inventory(hostname: str) -> list[dict]:
+_GPU_MODELS = {"h100": (8, "H100"), "h200": (8, "H200"), "b300": (8, "B300"), "mi300x": (8, "Instinct MI300X"),
+               "a4000": (1, "RTX A4000"), "a6000": (1, "RTX 6000 Ada Generation")}
+
+
+def _build_pci_inventory(hostname: str, gpu_key: str = "") -> list[dict]:
     pci = [
         {"slot": "0000:00:00.0", "vendor": "Intel Corporation", "product": "Host Bridge", "type": "bridge"},
         {"slot": "0000:00:1f.2", "vendor": "Intel Corporation", "product": "SATA Controller", "type": "storage"},
@@ -235,8 +240,11 @@ def _build_pci_inventory(hostname: str) -> list[dict]:
             product = "B300"
         elif "mi300" in hl:
             product = "Instinct MI300X"
-        vendor = "AMD" if "mi300" in hl else "NVIDIA"
-        for i in range(8):
+        count = 8
+        if gpu_key in _GPU_MODELS:
+            count, product = _GPU_MODELS[gpu_key]
+        vendor = "AMD" if "MI300" in product else "NVIDIA"
+        for i in range(count):
             pci.append({
                 "slot": f"0000:{0x10 + i:02x}:00.0",
                 "vendor": vendor,
@@ -388,7 +396,7 @@ def _build_usb_inventory(hostname: str) -> list[dict]:
 def _fill_commission_complete(m: dict) -> None:
     """Inventory + commissioning results when Commissioning → Ready."""
     hostname = m.get("hostname") or ""
-    m["pci_devices"] = _build_pci_inventory(hostname)
+    m["pci_devices"] = _build_pci_inventory(hostname, m.get("gpu_key", ""))
     m["usb_devices"] = _build_usb_inventory(hostname)
     m["commissioning_results"] = _default_commissioning_results(hostname)
     _machine_event(m, "Node changed status - Ready")
@@ -823,6 +831,8 @@ def _base_state() -> dict:
 
 def _apply_preset(state: dict, slug: str) -> None:
     slug = (slug or "").lower()
+    if baremetal_maas_goals.setup(state, slug):
+        return
     if "lxd" in slug or "lxc" in slug:
         state["goal"] = {"title": "LXD container", "objective": "Start the stopped container and verify it has an IP."}
         state["broken"] = {"container_stopped": "batch-job"}
@@ -2551,6 +2561,9 @@ def validate_baremetal_lab(session_id: str, scenario_slug: str = "") -> tuple[bo
     broken = entry["state"].get("broken") or {}
     if broken:
         return False, f"Bare metal lab not complete: {_describe_broken(broken)}"
+    missing = baremetal_maas_goals.unmet(entry["state"])
+    if missing:
+        return False, f"Bare metal lab not complete: {missing}"
     return True, "Bare metal lab objectives met"
 
 

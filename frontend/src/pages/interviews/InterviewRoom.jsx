@@ -27,6 +27,8 @@ import { IS_DESKTOP } from '../../desktop/env'
 import { CandidateCaption, InterimLine } from '../../components/interviews/room/LiveCaptions'
 import { createStore } from '../../hooks/interview/interimStore'
 import { createBargeInDetector, decideAfterBargeIn } from '../../hooks/interview/bargeIn'
+import { createVad, levelDb } from '../../hooks/interview/vad'
+import { isEchoOfLine } from '../../hooks/interview/echo'
 import { nextSilenceStep } from '../../hooks/interview/silencePolicy'
 import { normalizeTurnResponse, timeBudgetRemainingSeconds } from '../../hooks/interview/turnResponse'
 import { describeVoiceFailure, derivePhase } from '../../hooks/interview/voiceFailure'
@@ -51,6 +53,7 @@ import { usePageTitle } from '../../hooks/usePageTitle'
 // fixed round time still covers the planned material. "I'm still thinking" freezes it.
 const HOLD_MAX_MS = 90000
 const POST_SPEECH_SETTLE_MS = 250   // let the speaker tail die before the mic opens
+const MAX_REPLY_DELAY_MS = 700      // longest beat between the end of an answer and the reply
 const TURN_MODE_KEY = 'fixitlab.interview.turnMode'
 const BARGE_IN_KEY = 'fixitlab.interview.bargeIn'
 function loadBargeIn() {
@@ -99,8 +102,6 @@ export function mergeStartTranscript(data) {
 // short after a finished sentence, long when the candidate is mid-thought).
 // Barge-in thresholds are adaptive too (hooks/interview/bargeIn): the echo level
 // is measured while the interviewer talks instead of being guessed.
-// Mic energy for candidate active-speaker glow (lower than barge-in).
-const CANDIDATE_SPEAKING_LEVEL = 0.1
 
 // WS5 — lightweight client-side question classifier. The backend is the source
 // of truth for intent, but tagging input_type:'question' up front (e.g. on a
@@ -116,9 +117,9 @@ function looksLikeQuestion(text) {
   if (_QUESTION_PHRASES.test(t)) return true
   // Long spoken answers are answers — not interruptions — even if they end with '?'.
   if (words > 20) return false
-  if (/^(what is |what's |what are )/i.test(t)) return true
-  if (t.endsWith('?') && words <= 16 && _QUESTION_LEADS.test(t)) return true
-  return _QUESTION_LEADS.test(t) && words <= 12
+  // Otherwise only what the recogniser heard as a question: "What I would do is restart it"
+  // is an answer, and treating it as a question made the interviewer repeat itself.
+  return t.endsWith('?') && words <= 16 && _QUESTION_LEADS.test(t)
 }
 
 function assessTranscriptClarity(text, result) {
@@ -192,6 +193,8 @@ function InterviewRoom() {
   const silenceTimerRef = useRef(null)     // skip-on-silence countdown
   const awaitingAnswerRef = useRef(false)  // true while a question is open
   const answerRef = useRef('')             // live mirror of what is being said
+  const answerEndedRef = useRef(0)         // when the last answer ended (reply timing)
+  const lastSpokenRef = useRef('')         // the interviewer's last line (to recognise its echo)
   const bargeInHandlerRef = useRef(null)   // latest barge-in action (set below)
   const [mediaStream, setMediaStream] = useState(null)
   const [recordingReady, setRecordingReady] = useState(false)
@@ -450,6 +453,8 @@ function InterviewRoom() {
       let speakingFrames = 0   // hysteresis for the active-speaker glow
       let quietFrames = 0
       const detector = detectorRef.current
+      const vad = createVad()
+      const samples = analyser.getFloatTimeDomainData ? new Float32Array(analyser.fftSize) : null
       let wasSpeaking = false
       let wasAudible = false
       const tick = () => {
@@ -472,6 +477,7 @@ function InterviewRoom() {
         if (speakingNow && audibleNow !== wasAudible) detector.audio(audibleNow, now)
         wasSpeaking = speakingNow
         wasAudible = audibleNow
+        if (!speakingNow) detector.room(level)
         if (speakingNow && bargeInOnRef.current && turnModeRef.current !== 'push_to_talk' && !bargedInRef.current
             && detector.feed(level, now)) {
           bargedInRef.current = true
@@ -481,12 +487,15 @@ function InterviewRoom() {
         // talk. Don't light it for the bot's own audio bleeding into the mic —
         // only when we're NOT speaking (or they've barged in). Hysteresis
         // (a few frames each way) keeps the glow steady, not flickery.
-        const candidateVoice =
-          level > CANDIDATE_SPEAKING_LEVEL && (!isSpeakingRef.current || bargedInRef.current)
+        let voiced = false
+        if (samples) {
+          analyser.getFloatTimeDomainData(samples)
+          voiced = vad.push(now, levelDb(samples))
+        }
+        const candidateVoice = voiced && (!isSpeakingRef.current || bargedInRef.current)
         if (candidateVoice) {
           speakingFrames += 1
           quietFrames = 0
-          lastSpeechAtRef.current = Date.now()
           if (speakingFrames >= 2) setCandidateSpeaking(true)
         } else {
           quietFrames += 1
@@ -1302,6 +1311,7 @@ function InterviewRoom() {
     // after a finished sentence, long when mid-thought, longer in "take your
     // time" mode, frozen by "I'm still thinking", and absent in push-to-talk.
     // Interim text goes to the caption store, not React state.
+    answerRef.current = ''   // last turn's words must not count as speech in this one
     const result = await listenLive(streamRef.current, {
       locale: interviewLocale(languageRef.current),
       minSpeechMs: 600,
@@ -1315,7 +1325,9 @@ function InterviewRoom() {
       onSilenceCountdown: (remaining, total) => {
         countdownStore.set(remaining == null ? null : { remaining, total })
       },
+      onNoSignal: () => setVoiceProblem(describeVoiceFailure({ reason: 'no_signal' })),
     })
+    answerEndedRef.current = Date.now()
     countdownStore.set(null)
     if (result?.reason === 'unsupported') {
       awaitingAnswerRef.current = false
@@ -1328,7 +1340,16 @@ function InterviewRoom() {
       setVoiceProblem(describeVoiceFailure(result))
       return
     }
-    const text = (result?.transcript || result?.filtered_text || '').trim()
+    let text = (result?.transcript || result?.filtered_text || '').trim()
+    // The last words of the question, heard back through the speakers: open the mic again.
+    if (isEchoOfLine(text, lastSpokenRef.current)) {
+      text = ''
+      lastSpokenRef.current = ''
+      if (awaitingAnswerRef.current && turnModeRef.current !== 'push_to_talk') {
+        setTimeout(() => { if (!isListeningRef.current && awaitingAnswerRef.current) voiceAnswerRef.current?.() }, 100)
+      }
+      return
+    }
     // If the skip-silence timer (or a manual skip / barge-in) already resolved
     // this turn, awaitingAnswerRef is false — don't submit again even if late
     // STT text arrives. Closes the double-submit race.
@@ -1493,6 +1514,11 @@ function InterviewRoom() {
         const base = sp?.thinking_base_ms ?? 600
         delay = Math.max(300, base + 120 + Math.random() * 200)
       }
+      // The beat is measured from when the candidate finished: the time already spent
+      // recognising and grading the answer counts towards it.
+      const spent = answerEndedRef.current ? Date.now() - answerEndedRef.current : 0
+      answerEndedRef.current = 0
+      if (spent) delay = Math.max(0, Math.min(delay, MAX_REPLY_DELAY_MS) - spent)
       setIsThinking(true)
       // Caption stays empty while "writing notes" (the tile shows that state);
       // a fake 'is typing' line made the call feel like a chat bot.
@@ -1517,6 +1543,7 @@ function InterviewRoom() {
       pausePeriodMs: sp.pause_period_ms,
     } : {}
     speechOpts.language = languageRef.current
+    lastSpokenRef.current = text
     // Soft re-prime — silent SpeechSynthesis primes race with the real line.
     unlockSpeech({ soft: true })
     resumeSpeechSynthesis()
@@ -2105,7 +2132,7 @@ function InterviewRoom() {
               </span>
               )}
               <p className={`mt-0.5 whitespace-pre-wrap ${m.message_type === 'backchannel' || m.metadata?.backchannel ? 'text-[11px] opacity-70' : ''}`}>{m.content}</p>
-              {m.score != null && (
+              {m.score != null && practiceMode && (
                 <p className="text-[10px] text-surface-500 mt-1">
                   Score: {Math.round(m.score)}
                   {m.metadata?.admin_rated && m.metadata?.admin_rater && (
@@ -2236,6 +2263,11 @@ function InterviewRoom() {
   }
 
   // Hindi and Telugu cannot run without their download; English works with the system voice.
+  // A short list: the desktop offers at most four system voices, Indian English first.
+  const rankedVoices = naturalVoices(IS_DESKTOP ? 'en-IN' : 'en-US')
+  const voiceChoices = IS_DESKTOP
+    ? [...rankedVoices].sort((a, b) => (b.lang === 'en-IN') - (a.lang === 'en-IN')).slice(0, 4)
+    : rankedVoices.length ? rankedVoices : browserVoices
   const voiceMissing = IS_DESKTOP && interviewLanguage !== 'en' && voicePackReady !== true
 
   if (preflight) {
@@ -2357,7 +2389,7 @@ function InterviewRoom() {
                 className="input-field text-xs flex-1"
               >
                 <option value="">Recommended ({round.persona_name}'s accent)</option>
-                {naturalVoices('en-US').map(v => (
+                {voiceChoices.map(v => (
                   <option key={v.voiceURI} value={v.voiceURI}>{v.name} ({v.lang})</option>
                 ))}
               </select>}
@@ -2464,7 +2496,7 @@ function InterviewRoom() {
               className="bg-surface-800 border border-surface-700 rounded text-[11px] text-surface-200 py-1 px-1.5 max-w-[160px]"
             >
               <option value="">Recommended voice</option>
-              {(naturalVoices('en-US').length ? naturalVoices('en-US') : browserVoices).map(v => (
+              {voiceChoices.map(v => (
                 <option key={v.voiceURI} value={v.voiceURI}>
                   {v.name} ({v.lang})
                 </option>
@@ -2606,6 +2638,7 @@ function InterviewRoom() {
                 onBackgroundChange={setBackgroundId}
                 className="absolute inset-0 w-full h-full"
                 mirror
+                showBackgroundPicker={false}
                 placeholder=""
               />
               {/* In-tile mic/camera toggles */}
@@ -2671,6 +2704,7 @@ function InterviewRoom() {
             onRephrase={() => askQuestion('Could you ask that another way? I am not sure how to approach it.')}
             onMoveOn={nextQuestion}
             onDone={stopListening}
+            stream={micOn ? mediaStream : null}
           />
 
           {practicalMode && activePracticalConfig?.kind === 'command' && (
@@ -2912,7 +2946,7 @@ function InterviewRoom() {
                   <span className="text-[10px] uppercase opacity-60">{m.role}</span>
                 )}
                 <p className={`mt-0.5 whitespace-pre-wrap ${m.message_type === 'backchannel' || m.metadata?.backchannel ? 'text-[11px] opacity-70' : ''}`}>{m.content}</p>
-                {m.score != null && (
+                {m.score != null && practiceMode && (
                   <p className="text-[10px] text-surface-500 mt-1">Score: {m.score}</p>
                 )}
               </div>

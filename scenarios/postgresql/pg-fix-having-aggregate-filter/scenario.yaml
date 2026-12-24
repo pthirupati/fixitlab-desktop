@@ -2,38 +2,16 @@ title: Fix the Aggregate Filter (WHERE vs HAVING)
 slug: pg-fix-having-aggregate-filter
 technology: postgresql
 category: Fix
-description: 'CONTEXT: A team operating PostgreSQL has raised a ticket for `Fix the Aggregate Filter (WHERE
-  vs HAVING)`. A customer-facing workflow is degraded and the on-call engineer (you) must diagnose and
-  resolve it. Business impact: reduced service reliability and blocked users until the underlying state
-  is repaired.
+description: 'CONTEXT: Ticket: Fix the Aggregate Filter (WHERE vs HAVING).
 
-  ENVIRONMENT: You are working in FixitLab''s offline PostgreSQL cluster. The architecture is a single
-  lab-primary node exposing psql, pg_hba.conf, roles, and WAL; treat it as the production host for this
-  incident. All tools run locally — no paid APIs or external cloud calls are required.
 
-  SYMPTOM / STARTING STATE: A sales report should list only categories whose TOTAL quantity sold is at
-  least 10, but the query filters with `WHERE SUM(quantity) >= 10`. Aggregates cannot be used in WHERE,
-  so the query is wrong. Move the aggregate condition into HAVING.
+  TASK: Fix solution(conn). It must return one row per category whose TOTAL quantity sold (SUM of quantity)
 
-  OBJECTIVE: See why an aggregate cannot live in a WHERE clause; Move the SUM() condition into HAVING
-  so it runs after grouping; Return categories meeting the per-group threshold, correctly ordered. Acceptance
-  criteria: the change is minimal and reversible, and success means all hidden tests pass.
+  is at least 10, as tuples (category, total_qty), ordered by total_qty DESC then category ASC.
 
-  WORK TO DO: Required tooling is pre-installed; if a command is missing, note it and use the equivalent
-  already on the host. Make the smallest configuration change that moves the system toward the objective
-  (edit the relevant psql, pg_hba.conf, roles, and WAL), changing one thing at a time. Check your work
-  continuously against the objective — success means all hidden tests pass.
+  The current query tries to filter the SUM in a WHERE clause, which is illegal for aggregates.
 
-  VERIFY: Re-run the same check the grader uses and confirm all hidden tests pass. Capture the before/after
-  output as evidence. Success criteria: the objective''s healthy state holds on a repeat check, not just
-  once.
-
-  ROLLBACK: If a change makes things worse, revert that single change immediately (restore the original
-  config file / undo the edit / restart the affected component) and re-observe before trying another hypothesis.
-  Never stack unverified changes.
-
-  WHAT TO AVOID: Do not apply broad destructive changes, skip evidence gathering, or fake completion with
-  marker files — the checker validates real system state.'
+  The conn argument is a fresh sqlite3 connection with a `sales(id, category, quantity)` table.'
 difficulty: easy
 scenario_type: fix
 lab_mode: simulation
@@ -51,16 +29,12 @@ objectives:
 initial_state: A sales report should list only categories whose TOTAL quantity sold is at least 10, but
   the query filters with `WHERE SUM(quantity) >= 10`. Aggregates cannot be used in WHERE, so the query
   is wrong. Move the aggregate condition into HAVING.
-solution_explanation: 'WHERE filters individual rows before they are grouped, so it has no access to a
-  per-group SUM().
-
-  HAVING is the row-group filter: it runs after GROUP BY collapses rows into groups, so SUM(quantity)
-
-  is defined there. Replacing `WHERE SUM(quantity) >= 10` with `HAVING SUM(quantity) >= 10` keeps only
-
-  the groups whose total clears the threshold.
-
-  '
+solution_explanation: "WHERE filters individual rows before they are grouped, so it has no access to a
+  per-group SUM().\nHAVING is the row-group filter: it runs after GROUP BY collapses rows into groups,
+  so SUM(quantity)\nis defined there. Replacing `WHERE SUM(quantity) >= 10` with `HAVING SUM(quantity)
+  >= 10` keeps only\nthe groups whose total clears the threshold.\n\nReference solution (solution.py):\n\ndef
+  solution(conn):\n    return conn.execute(\"SELECT category, SUM(quantity) AS total_qty FROM sales GROUP
+  BY category HAVING SUM(quantity) >= 10 \"\n                        \"ORDER BY total_qty DESC, category\").fetchall()"
 coding_spec:
   language: python
   entrypoint: solution.py
@@ -79,23 +53,23 @@ coding_spec:
     '
   files:
   - path: solution.py
-    content: "import sqlite3\n\ndef solution(conn):\n    # BUG: SUM(quantity) is an aggregate and cannot\
-      \ be used in WHERE,\n    # which is evaluated per-row before grouping happens.\n    return conn.execute(\n\
-      \        \"\"\"\n        SELECT category, SUM(quantity) AS total_qty\n        FROM sales\n     \
-      \   WHERE SUM(quantity) >= 10\n        GROUP BY category\n        ORDER BY total_qty DESC, category\
-      \ ASC\n        \"\"\"\n    ).fetchall()\n"
+    content: "import sqlite3\n\ndef solution(conn):\n    # BUG: SUM(quantity) is an aggregate and cannot
+      be used in WHERE,\n    # which is evaluated per-row before grouping happens.\n    return conn.execute(\n
+      \       \"\"\"\n        SELECT category, SUM(quantity) AS total_qty\n        FROM sales\n        WHERE
+      SUM(quantity) >= 10\n        GROUP BY category\n        ORDER BY total_qty DESC, category ASC\n
+      \       \"\"\"\n    ).fetchall()\n"
     readonly: false
   visible_tests:
   - name: rolls up and filters by total
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ sales (id INTEGER PRIMARY KEY, category TEXT, quantity INTEGER);\"\n    \"INSERT INTO sales (category,\
-      \ quantity) VALUES \"\n    \"('books',4),('books',7),('toys',3),('toys',2),\"\n    \"('games',12),('food',5),('food',5),('food',1);\"\
-      \n)\nassert solution(conn) == [('games', 12), ('books', 11), ('food', 11)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      sales (id INTEGER PRIMARY KEY, category TEXT, quantity INTEGER);\"\n    \"INSERT INTO sales (category,
+      quantity) VALUES \"\n    \"('books',4),('books',7),('toys',3),('toys',2),\"\n    \"('games',12),('food',5),('food',5),('food',1);\"\n)\nassert
+      solution(conn) == [('games', 12), ('books', 11), ('food', 11)], solution(conn)\n"
   - name: below-threshold group excluded
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ sales (id INTEGER PRIMARY KEY, category TEXT, quantity INTEGER);\"\n    \"INSERT INTO sales (category,\
-      \ quantity) VALUES \"\n    \"('books',4),('books',7),('toys',3),('toys',2),\"\n    \"('games',12),('food',5),('food',5),('food',1);\"\
-      \n)\nassert ('toys', 5) not in solution(conn), solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      sales (id INTEGER PRIMARY KEY, category TEXT, quantity INTEGER);\"\n    \"INSERT INTO sales (category,
+      quantity) VALUES \"\n    \"('books',4),('books',7),('toys',3),('toys',2),\"\n    \"('games',12),('food',5),('food',5),('food',1);\"\n)\nassert
+      ('toys', 5) not in solution(conn), solution(conn)\n"
   hidden_tests:
   - name: empty table returns nothing
     code: 'import sqlite3
@@ -108,63 +82,49 @@ coding_spec:
 
       '
   - name: boundary value (exactly 10) is kept
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ sales (id INTEGER PRIMARY KEY, category TEXT, quantity INTEGER);\"\n    \"INSERT INTO sales (category,\
-      \ quantity) VALUES ('a',6),('a',4),('b',9);\"\n)\nassert solution(conn) == [('a', 10)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      sales (id INTEGER PRIMARY KEY, category TEXT, quantity INTEGER);\"\n    \"INSERT INTO sales (category,
+      quantity) VALUES ('a',6),('a',4),('b',9);\"\n)\nassert solution(conn) == [('a', 10)], solution(conn)\n"
   - name: tie broken by category ascending
-    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE\
-      \ sales (id INTEGER PRIMARY KEY, category TEXT, quantity INTEGER);\"\n    \"INSERT INTO sales (category,\
-      \ quantity) VALUES ('zeta',10),('alpha',10);\"\n)\nassert solution(conn) == [('alpha', 10), ('zeta',\
-      \ 10)], solution(conn)\n"
+    code: "import sqlite3\nconn = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE
+      sales (id INTEGER PRIMARY KEY, category TEXT, quantity INTEGER);\"\n    \"INSERT INTO sales (category,
+      quantity) VALUES ('zeta',10),('alpha',10);\"\n)\nassert solution(conn) == [('alpha', 10), ('zeta',
+      10)], solution(conn)\n"
   timeout: 8
 hints:
 - order: 1
   cost: 0
-  content: 'ORIENT — what to observe and why:
+  content: 'Read the task closely:
 
-    Do not touch anything yet. First observe the symptom: fix the aggregate filter (WHERE vs HAVING) is
-    not behaving as the scenario objectives require. This lab is about fix the aggregate filter (WHERE
-    vs HAVING) — how fix the aggregate filter (WHERE vs HAVING) behaves in a PostgreSQL environment. Read
-    the objectives and the current state, and note precisely what looks wrong versus healthy before you
-    form any theory.'
+    Fix solution(conn). It must return one row per category whose TOTAL quantity sold (SUM of quantity)
+
+    is at least 10, as tuples (category, total_qty), ordered by total_qty DESC then category ASC.
+
+    The current query tries to filter the SUM in a WHERE clause, which is illegal for aggregates.
+
+    The conn argument is a fresh sqlite3 connection with a `sales(id, category, quantity)` table.'
 - order: 2
   cost: 10
-  content: 'APPROACH — the troubleshooting method:
-
-    Work from evidence, not guesses. For fix the aggregate filter (WHERE vs HAVING) problems the reliable
-    method is: (1) reproduce/observe the failure, (2) narrow from the whole system down to the one component
-    that owns the symptom, (3) change exactly one thing, (4) re-check. Fix the underlying misconfiguration
-    you identified (not just the noisy log line), changing one thing at a time.'
+  content: "Press Run and study the first failing check. A passing answer satisfies:\nimport sqlite3\nconn
+    = sqlite3.connect(':memory:')\nconn.executescript(\n    \"CREATE TABLE sales (id INTEGER PRIMARY KEY,
+    category TEXT, quantity INTEGER);\"\n    \"INSERT INTO sales (category, quantity) VALUES \"\n    \"('books',4),('books',7),('toys',3),('toys',2),\"\n
+    \   \"('games',12),('food',5),('food',5),"
 - order: 3
   cost: 25
-  content: 'WHICH TOOL — the diagnostic command(s):
-
-    Open `solution.py`, read the instructions, and run the visible tests to see which assertion fails
-    first.'
+  content: 'The starter already has code: find the line that disagrees with the example and change only
+    that. Hidden checks also cover: empty table returns nothing, boundary value (exactly 10) is kept,
+    tie broken by category ascending.'
 - order: 4
   cost: 40
-  content: 'NARROW DOWN — isolate the subsystem:
+  content: 'One line of a working answer:
 
-    1. From the evidence above, decide which single part of fix the aggregate filter (WHERE vs HAVING)
-    is at fault.
-
-    2. Re-run the most relevant of psql, pg_hba.conf, roles, and WAL focused on just that part to confirm
-    it.
-
-    3. State a one-line hypothesis: the smallest change that would move the state from ''fix the aggregate
-    filter (WHERE vs HAVING) is not behaving as the scenario objectives require'' toward ''all hidden
-    tests pass''.'
+    return conn.execute("SELECT category, SUM(quantity) AS total_qty FROM sales GROUP BY category HAVING
+    SUM(quantity) >= 10 "'
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION — the fix shape + verify (you still apply it):
-
-    1. Edit `solution.py` with the smallest correct change.
-
-    2. Re-run visible tests, then Check Solution (includes hidden tests).
-
-    3. Confirm every test passes.
-
-    WHY: coding labs grade against hidden test cases, not marker files.'
+  content: "Reference solution (solution.py):\n\ndef solution(conn):\n    return conn.execute(\"SELECT
+    category, SUM(quantity) AS total_qty FROM sales GROUP BY category HAVING SUM(quantity) >= 10 \"\n
+    \                       \"ORDER BY total_qty DESC, category\").fetchall()"
 summary: Complete the fix the aggregate filter (where vs having) postgresql lab and verify success with
   the checker
 estimated_minutes: 15
@@ -208,7 +168,8 @@ tasks:
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: The solution passes all hidden tests by implementing the required behavior in code.
-  files_changed: []
+  summary: Edit solution.py so that every visible and hidden check passes.
+  files_changed:
+  - solution.py
   commands_run: []
   reference_docs: postgresql-fundamentals
