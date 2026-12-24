@@ -5,56 +5,65 @@ const regions = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(
 const countryName = (code) => { try { return regions?.of(code) || code } catch { return code } }
 const TOP = 10
 
+// Country colour by number of downloads, lowest first.
+const LEVELS = [
+  { min: 0, label: 'No downloads yet', color: '#1f4a47' },
+  { min: 1, label: 'A few downloads (1-9)', color: '#ffc078' },
+  { min: 10, label: 'A steady stream (10-99)', color: '#ff7a1a' },
+  { min: 100, label: 'A hotspot (100+)', color: '#d9480f' },
+]
+const level = (n) => LEVELS.reduce((found, l) => (n >= l.min ? l : found), LEVELS[0])
+const squares = (cells, step) => {
+  const size = step - 1.4
+  let d = ''
+  for (let i = 0; i + 1 < cells.length; i += 2) d += `M${+(cells[i] * step).toFixed(1)} ${+(cells[i + 1] * step).toFixed(1)}h${size}v${size}h-${size}z`
+  return d
+}
+
 /** Where downloads started. Only totals recorded by /api/download are shown; nothing is estimated. */
-export default function Reach({ release }) {
+export default function Reach() {
   const map = useJson('/map/world.json')
   const reach = useJson('/api/reach', undefined)
   const [all, setAll] = useState(false)
-  const rows = Object.entries(reach?.countries || {}).sort((a, b) => b[1] - a[1] || countryName(a[0]).localeCompare(countryName(b[0])))
-  const max = rows[0]?.[1] || 1
+  const countries = reach?.countries || {}
+  const rows = Object.entries(countries).sort((a, b) => b[1] - a[1] || countryName(a[0]).localeCompare(countryName(b[0])))
   const counted = rows.reduce((sum, [, n]) => sum + n, 0)
+
+  let summary = 'Where FixItLab is being downloaded from.'
+  if (rows.length) summary = `Downloaded ${num(counted)} ${counted === 1 ? 'time' : 'times'} across ${num(rows.length)} ${rows.length === 1 ? 'country' : 'countries'}${reach.since ? ` since ${reach.since}` : ''}.`
 
   let status = null
   if (reach === undefined) status = 'Loading country data…'
-  else if (!reach || !reach.configured) status = 'Country data is not available yet. The installer total comes from GitHub.'
-  else if (!rows.length) status = 'Country data is being collected. No download has been recorded by country yet.'
-
-  const stats = [
-    [release ? num(release.total) : '—', 'installer downloads (GitHub release statistics)'],
-    ...(rows.length ? [
-      [num(rows.length), rows.length === 1 ? 'country' : 'countries'],
-      [num(counted), `downloads by country${reach.since ? ` since ${reach.since}` : ''}`],
-    ] : []),
-  ]
+  else if (!reach || !reach.configured) status = 'Country counting is not switched on yet.'
+  else if (!rows.length) status = 'No download has been recorded yet.'
 
   return (
     <section id="reach" className="fx-home-section" style={{ paddingTop: 0 }}>
       <div className="fx-home-section-inner max-w-[1100px]">
         <div className="text-center max-w-[640px] mx-auto mb-8">
           <h2 className="fx-home-title">Global reach</h2>
-          <p className="fx-home-sub mx-auto">Where FixItLab is being downloaded from.</p>
+          <p className="fx-home-sub mx-auto">{summary}</p>
         </div>
-        <dl className="flex flex-wrap justify-center gap-x-12 gap-y-4 mb-8 text-center">
-          {stats.map(([value, label]) => (
-            <div key={label} className="flex flex-col-reverse">
-              <dt className="text-xs text-white/55 max-w-[220px]">{label}</dt>
-              <dd className="m-0 text-3xl font-extrabold text-white">{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <div className="rounded-2xl p-3 sm:p-5" style={{ background: 'rgba(255,255,255,.02)', border: '1px solid rgba(255,255,255,.08)' }}>
+        <div className="rounded-2xl p-3 sm:p-6" style={{ background: 'rgba(255,255,255,.02)', border: '1px solid rgba(255,255,255,.08)' }}>
           {map ? (
             <svg viewBox={`0 0 ${map.width} ${map.height}`} className="block w-full h-auto" role="img"
-              aria-label={rows.length ? `World map with a marker on ${rows.length} countries, listed below` : 'World map with no country markers yet'}>
-              <path d={map.land} fill="rgba(143,152,255,.17)" stroke="rgba(143,152,255,.35)" strokeWidth="0.5" />
-              {rows.map(([code, n]) => map.points[code] && (
-                <circle key={code} cx={map.points[code][0]} cy={map.points[code][1]} r={4 + 10 * Math.sqrt(n / max)}
-                  fill="rgba(86,224,176,.6)" stroke="#56e0b0" strokeWidth="1.2">
-                  <title>{`${countryName(code)}: ${num(n)}`}</title>
-                </circle>
-              ))}
+              aria-label={rows.length ? `World map coloured by downloads in ${rows.length} countries, listed below` : 'World map with no downloads shown yet'}>
+              {Object.entries(map.dots).map(([code, cells]) => {
+                const n = countries[code] || 0
+                return (
+                  <path key={code} d={squares(cells, map.step)} fill={level(n).color}>
+                    {code !== '--' && <title>{n ? `${countryName(code)}: ${num(n)}` : `${countryName(code)}: no downloads yet`}</title>}
+                  </path>
+                )
+              })}
             </svg>
           ) : <div className="aspect-[1000/394]" />}
+          <ul className="flex flex-wrap items-center gap-x-6 gap-y-2 mt-4 pt-4 border-t border-white/10 list-none p-0 m-0 text-xs text-white/65">
+            {LEVELS.map((l) => (
+              <li key={l.label} className="flex items-center gap-2"><span aria-hidden="true" className="w-2.5 h-2.5 rounded-sm" style={{ background: l.color }} />{l.label}</li>
+            ))}
+            {rows.length > 0 && <li className="sm:ml-auto">{num(rows.length)} {rows.length === 1 ? 'country' : 'countries'} lit up so far</li>}
+          </ul>
           {status && <p role="status" className="text-center text-sm text-white/60 mt-3 mb-0">{status}</p>}
         </div>
         {rows.length > 0 && (

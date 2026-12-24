@@ -67,15 +67,11 @@ export default function DownloadCards({ platform, release }) {
               <a href={href(keys[id], asset)} rel="nofollow" className="fx-btn-primary justify-center">
                 <Download size={16} /> Download {ext}
               </a>
-              <p className="text-xs text-white/55 mt-3 mb-0 min-h-[1.2em]">
-                {asset ? `${num(asset.download_count || 0)} downloads of this version` : ''}
-              </p>
             </article>
           )
         })}
       </div>
       <p className="text-center text-sm text-white/55 mt-6">
-        <b className="text-white">{release ? num(release.total) : '—'}</b> installer downloads so far (GitHub release statistics) ·{' '}
         <Link to="/download#install" className="text-[#aeb4ff]">First launch help</Link> ·{' '}
         <Link to="/releases" className="text-[#aeb4ff]">All versions and checksums</Link>
       </p>

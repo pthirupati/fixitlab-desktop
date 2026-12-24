@@ -107,12 +107,11 @@ export default function About() {
       </section>
 
       <section className="border-y border-surface-800/50 bg-surface-900/40">
-        <div className="max-w-5xl mx-auto px-6 py-12 grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
+        <div className="max-w-5xl mx-auto px-6 py-12 grid grid-cols-3 gap-8 text-center">
           {[
             { value: num(stats?.scenarios), label: stats ? `Labs (${num(stats.scored)} auto-scored)` : 'Labs', icon: Target, color: 'text-accent-cyan' },
             { value: num(stats?.technologies), label: 'Technologies', icon: Cpu, color: 'text-accent-purple' },
             { value: num(stats?.tutorials), label: 'Tutorials', icon: BookOpen, color: 'text-accent-blue' },
-            { value: num(release?.total), label: 'Installer downloads', icon: Download, color: 'text-accent-green' },
           ].map(({ value, label, icon: Icon, color }) => (
             <div key={label}>
               <div className="w-12 h-12 rounded-xl bg-surface-800 flex items-center justify-center mx-auto mb-3"><Icon size={22} className={color} /></div>

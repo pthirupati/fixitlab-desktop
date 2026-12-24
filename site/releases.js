@@ -25,7 +25,7 @@
             var li = el('li'), l = el('a', a.name)
             l.href = window.FXL.href('', a); l.rel = 'noopener nofollow'
             li.appendChild(l)
-            li.appendChild(el('span', mb(a.size) + (a.download_count ? ' · ' + a.download_count.toLocaleString() + ' downloads' : '')))
+            li.appendChild(el('span', mb(a.size)))
             ul.appendChild(li)
           })
           d.appendChild(ul)

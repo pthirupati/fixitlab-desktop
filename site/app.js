@@ -38,10 +38,10 @@
   function paint() {
     var by = state.by, v = state.version ? 'v' + state.version : ''
     var mac = by[state.chip], win = by['win-x64']
-    if ($('dl-mac')) { $('dl-mac').href = href(state.chip, mac); set('mac-ver', 'Version: ' + (v || 'first release coming soon')); set('mac-size', 'Installer: .dmg' + (mac ? ' · ' + mb(mac.size) : '')); set('cnt-mac', mac && mac.download_count ? mac.download_count.toLocaleString() + ' downloads of this version' : '') }
-    if ($('dl-win')) { $('dl-win').href = href('win-x64', win); set('win-ver', 'Version: ' + (v || 'first release coming soon')); set('win-size', 'Installer: .exe' + (win ? ' · ' + mb(win.size) : '')); set('cnt-win', win && win.download_count ? win.download_count.toLocaleString() + ' downloads of this version' : '') }
+    if ($('dl-mac')) { $('dl-mac').href = href(state.chip, mac); set('mac-ver', 'Version: ' + (v || 'first release coming soon')); set('mac-size', 'Installer: .dmg' + (mac ? ' · ' + mb(mac.size) : '')) }
+    if ($('dl-win')) { $('dl-win').href = href('win-x64', win); set('win-ver', 'Version: ' + (v || 'first release coming soon')); set('win-size', 'Installer: .exe' + (win ? ' · ' + mb(win.size) : '')) }
     var lin = by['linux-x64']
-    if ($('dl-linux')) { $('dl-linux').href = href('linux-x64', lin); set('linux-ver', 'Version: ' + (v || 'first release coming soon')); set('linux-size', 'Installer: .AppImage' + (lin ? ' · ' + mb(lin.size) : '')); set('cnt-linux', lin && lin.download_count ? lin.download_count.toLocaleString() + ' downloads of this version' : '') }
+    if ($('dl-linux')) { $('dl-linux').href = href('linux-x64', lin); set('linux-ver', 'Version: ' + (v || 'first release coming soon')); set('linux-size', 'Installer: .AppImage' + (lin ? ' · ' + mb(lin.size) : '')) }
     var p = state.platform, prim = $('dl-primary') || {}, other = $('dl-other') || {}, sub = $('dl-sub') || {}
     var hit = p === 'other' ? null : by[p]
     var cardId = p === 'win-x64' ? 'card-win' : p === 'linux-x64' ? 'card-linux' : p === 'other' ? '' : 'card-mac'
@@ -86,14 +86,12 @@
   }
   window.FXL_LOAD = load
 
-  // Latest stable release, its installers and the all-time installer download total.
+  // Latest stable release and its installers.
   function summarise(rels) {
     var published = (rels || []).filter(function (r) { return !r.draft })
     // Installers only: checksums, blockmaps and content packs are not app downloads.
-    var total = 0
-    published.forEach(function (r) { (r.assets || []).forEach(function (a) { if (/\.(dmg|exe|AppImage)$/i.test(a.name)) total += a.download_count || 0 }) })
     var live = published.filter(function (r) { return !r.prerelease && /^v\d/.test(r.tag_name || '') })[0]
-    return { total: total, by: live ? pick(live) : {}, version: live ? live.tag_name.replace(/^v/, '') : '' }
+    return { by: live ? pick(live) : {}, version: live ? live.tag_name.replace(/^v/, '') : '' }
   }
 
   // Used by the React pages (site-src/), which render their own download UI.
@@ -109,7 +107,6 @@
     return load()
   }).then(function (rels) {
     var rel = summarise(rels)
-    all('[data-dl-total]', rel.total.toLocaleString())
     if (!rel.version) return
     state.by = rel.by; state.version = rel.version
     all('[data-latest]', 'v' + state.version)

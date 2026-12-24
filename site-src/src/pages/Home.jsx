@@ -586,7 +586,7 @@ export default function Home() {
           <DownloadCards platform={system.platform} release={system.release} />
         </div>
       </section>
-      <Reach release={system.release} />
+      <Reach />
       <Marquee technologies={technologies} />
       <Onboarding />
       <ChallengeModes stats={stats} />
