@@ -3,7 +3,7 @@
 // The target is built from fixed parts, so this cannot be used to redirect anywhere else.
 // Nothing about the visitor is stored: no IP address, cookie or identifier.
 const manifest = require('../manifest.json')
-const { PREFIX, config, pipeline } = require('./_store')
+const store = require('./_store')
 
 const RELEASES = 'https://github.com/pthirupati/fixitlab-desktop/releases/download'
 const EXT = new Map([['mac-arm64', 'dmg'], ['mac-x64', 'dmg'], ['win-x64', 'exe'], ['linux-x64', 'AppImage']])
@@ -32,14 +32,9 @@ function countryOf(req) {
 }
 
 async function record(req, platform) {
-  const cfg = config()
   const country = countryOf(req)
-  if (!cfg || !country || !countable(req)) return
-  await pipeline(cfg, [
-    ['HINCRBY', `${PREFIX}country`, country, '1'],
-    ['HINCRBY', `${PREFIX}platform`, platform, '1'],
-    ['SETNX', `${PREFIX}since`, new Date().toISOString().slice(0, 10)],
-  ])
+  if (!store.configured() || !country || !countable(req)) return
+  await store.add(country, platform, AbortSignal.timeout(2500))
 }
 
 module.exports = async function handler(req, res) {

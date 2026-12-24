@@ -1,14 +1,8 @@
 // GET /api/reach: downloads started from this website, by country. Aggregates only.
-const { PREFIX, config, pipeline } = require('./_store')
+const store = require('./_store')
 
-// HGETALL returns [field, value, field, value, ...]
-function counts(flat, pattern) {
-  const out = {}
-  for (let i = 0; i + 1 < (flat || []).length; i += 2) {
-    const n = Number(flat[i + 1])
-    if (pattern.test(flat[i]) && Number.isInteger(n) && n > 0) out[flat[i]] = n
-  }
-  return out
+function counts(map) {
+  return Object.fromEntries(Object.entries(map || {}).filter(([code, n]) => /^[A-Z]{2}$/.test(code) && Number.isInteger(n) && n > 0))
 }
 
 module.exports = async function handler(req, res) {
@@ -22,11 +16,12 @@ module.exports = async function handler(req, res) {
     res.setHeader('Allow', 'GET')
     return send(405, { error: 'method not allowed' }, 'no-store')
   }
-  const cfg = config()
-  if (!cfg) return send(200, { configured: false, countries: {}, since: null }, 'public, max-age=60, s-maxage=300')
+  // Cached at the edge so page views do not use up the free storage allowance.
+  const cache = 'public, max-age=60, s-maxage=900'
+  if (!store.configured()) return send(200, { configured: false, countries: {}, since: null }, cache)
   try {
-    const [country, since] = await pipeline(cfg, [['HGETALL', `${PREFIX}country`], ['GET', `${PREFIX}since`]])
-    return send(200, { configured: true, countries: counts(country, /^[A-Z]{2}$/), since: since || null }, 'public, max-age=60, s-maxage=300')
+    const { data } = await store.read(AbortSignal.timeout(2500))
+    return send(200, { configured: true, countries: counts(data.country), since: data.since }, cache)
   } catch (e) {
     console.error('reach read failed:', e.message)
     return send(503, { error: 'temporarily unavailable' }, 'no-store')
