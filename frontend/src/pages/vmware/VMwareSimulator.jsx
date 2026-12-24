@@ -783,13 +783,19 @@ function TaskEventDetailModal({ item, onClose }) {
 }
 
 /* ─── Main component ─────────────────────────────────────────────────── */
-export default function VMwareSimulator() {
+export default function VMwareSimulator({ embedded = false, sessionId: sessionIdProp = '', scenario: scenarioProp = '', onClose }) {
   const navigate = useNavigate()
   const { sessionId: paramSessionId } = useParams()
   const [searchParams] = useSearchParams()
   // Prefer session ID from query param (redirected from LabRunner) over URL segment
-  const sessionId = searchParams.get('session') || paramSessionId
-  const scenarioSlug = searchParams.get('scenario') || ''
+  const sessionId = embedded ? sessionIdProp : searchParams.get('session') || paramSessionId
+  const scenarioSlug = embedded ? scenarioProp : searchParams.get('scenario') || ''
+  // Standalone: leave for the catalog (and close a tab that opened us). Beside a lab: just close the panel.
+  const leaveConsole = useCallback(() => {
+    if (embedded) { onClose?.(); return }
+    navigate('/scenarios')
+    setTimeout(() => { try { window.close() } catch { /* popup blocked */ } }, 600)
+  }, [embedded, onClose, navigate])
   const [state, setState] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -908,8 +914,7 @@ export default function VMwareSimulator() {
     registerLabChildTab(sessionId, 'vmware-sim')
     const exitLab = (reason) => {
       toast(reason === 'expired' ? 'Lab time expired — closing VMware' : 'Lab session ended', { icon: '⏰', duration: 4000 })
-      navigate('/scenarios')
-      setTimeout(() => { try { window.close() } catch { /* popup blocked */ } }, 600)
+      leaveConsole()
     }
     const unsub = subscribeLabSync(sessionId, (data) => {
       if (data.type === 'lab_stopped' || data.type === 'lab_force_close') {
@@ -917,7 +922,7 @@ export default function VMwareSimulator() {
       }
     })
     return unsub
-  }, [sessionId, navigate])
+  }, [sessionId, leaveConsole])
 
   // Poll server-side lab status — catches expiry when BroadcastChannel is unavailable.
   useEffect(() => {
@@ -932,15 +937,14 @@ export default function VMwareSimulator() {
         if (lab.scenario?.is_practice) toast('Practice lab: not auto-scored', { id: 'practice-lab', duration: Infinity, position: 'bottom-left' })
         if (['TERMINATED', 'EXPIRED', 'FAILED', 'COMPLETED'].includes(lab.status)) {
           toast(lab.status === 'EXPIRED' ? 'Lab time expired' : 'Lab session ended', { icon: '⏰', duration: 4000 })
-          navigate('/scenarios')
-          setTimeout(() => { try { window.close() } catch { /* */ } }, 600)
+          leaveConsole()
         }
       } catch { /* ignore */ }
     }
     poll()
     const iv = setInterval(poll, 15000)
     return () => { cancelled = true; clearInterval(iv); toast.dismiss?.('practice-lab') }
-  }, [sessionId, navigate])
+  }, [sessionId, leaveConsole])
 
   useEffect(() => {
     if (activeTab !== 'monitor') return undefined
@@ -1151,9 +1155,11 @@ export default function VMwareSimulator() {
           >
             Retry
           </button>
-          <Link to={`/lab/${sessionId || ''}`} className="block mt-3 text-[#5aa3ff] text-xs hover:underline">
-            ← Back to lab
-          </Link>
+          {!embedded && (
+            <Link to={`/lab/${sessionId || ''}`} className="block mt-3 text-[#5aa3ff] text-xs hover:underline">
+              ← Back to lab
+            </Link>
+          )}
         </div>
       </div>
     )
@@ -1163,7 +1169,7 @@ export default function VMwareSimulator() {
     return (
       <VmwareLoginGate
         onAuthenticated={() => setVcAuth(true)}
-        backTo={sessionId ? `/lab/${sessionId}` : '/dashboard'}
+        backTo={embedded ? null : sessionId ? `/lab/${sessionId}` : '/dashboard'}
       />
     )
   }
@@ -1291,9 +1297,10 @@ export default function VMwareSimulator() {
   )
 
   return (
-    <div ref={rootRef} className="vmware-sim flex flex-col h-screen select-none overflow-hidden">
+    <div ref={rootRef} className={`vmware-sim flex flex-col ${embedded ? 'h-full' : 'h-screen'} select-none overflow-hidden`}>
 
       <VmwareLabChrome
+        onClose={embedded ? onClose : undefined}
         sessionId={sessionId}
         inventorySearch={inventorySearch}
         onSearchChange={setInventorySearch}

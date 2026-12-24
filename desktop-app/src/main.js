@@ -1,9 +1,10 @@
 'use strict'
-const { app, BrowserWindow, Menu, dialog, shell, session } = require('electron')
+const { app, BrowserWindow, Menu, dialog, shell, session, systemPreferences } = require('electron')
 const path = require('node:path')
-const { Backend } = require('./backend')
+const { Backend, updateEnv } = require('./backend')
 const { isSafeExternalUrl, isSupportMailto, isAppOrigin, windowOpenTarget, isPermissionAllowed } = require('./security')
 const { menuTemplate, navigateScript } = require('./menu')
+const { ensureMediaAccess } = require('./media')
 
 const SMOKE = process.env.FIXITLAB_SMOKE_TEST === '1'
 const gotLock = app.requestSingleInstanceLock()
@@ -42,7 +43,7 @@ const launchToken = require('node:crypto').randomBytes(32).toString('hex')
 function guardContents(contents, port) {
   // App pages open in another app window; web links go to the browser, support mail to the mail app.
   contents.setWindowOpenHandler(({ url }) => {
-    const target = windowOpenTarget(url, port)
+    const target = windowOpenTarget(url, port, contents.getURL())
     if (target === 'window') {
       return { action: 'allow', overrideBrowserWindowOptions: {
         width: 1200, height: 800, backgroundColor: '#080a16',
@@ -50,6 +51,10 @@ function guardContents(contents, port) {
       } }
     }
     if (target === 'external') shell.openExternal(url)
+    if (target === 'navigate') {
+      const { pathname, search, hash } = new URL(url)
+      contents.executeJavaScript(navigateScript(pathname + search + hash)).catch(() => {})
+    }
     return { action: 'deny' }
   })
   contents.on('did-create-window', (child) => guardContents(child.webContents, port))
@@ -62,6 +67,14 @@ function guardContents(contents, port) {
   contents.on('will-navigate', keepInApp)
   contents.on('will-redirect', (e, url, _inPlace, isMainFrame) => { if (isMainFrame) keepInApp(e, url) })
   contents.on('will-attach-webview', (e) => e.preventDefault())
+  // Without this, Electron silently ignores Close when a page has a beforeunload handler.
+  contents.on('will-prevent-unload', (e) => {
+    const leave = dialog.showMessageBoxSync(BrowserWindow.fromWebContents(contents) || win, {
+      type: 'question', buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1,
+      message: 'Leave this page?', detail: 'Changes you have not saved may be lost.',
+    }) === 0
+    if (leave) e.preventDefault() // preventing the event is what lets the page unload
+  })
 }
 
 function lockDownWindow(w, port) {
@@ -70,8 +83,12 @@ function lockDownWindow(w, port) {
     (details, cb) => cb({ requestHeaders: { ...details.requestHeaders, 'X-FixItLab-Token': launchToken } }))
 
   guardContents(w.webContents, port)
-  session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) =>
-    cb(isPermissionAllowed(permission, details.requestingUrl || wc.getURL(), port)))
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
+    if (!isPermissionAllowed(permission, details.requestingUrl || wc.getURL(), port)) return cb(false)
+    if (permission !== 'media') return cb(true)
+    ensureMediaAccess(details.mediaTypes, { platform: process.platform, systemPreferences, dialog, shell, win: BrowserWindow.fromWebContents(wc) || win })
+      .then(cb, () => cb(false))
+  })
   session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => isPermissionAllowed(permission, origin, port))
 }
 
@@ -97,9 +114,11 @@ async function start() {
            FIXITLAB_APP_VERSION: app.getVersion(),
            // Lets JavaScript labs run on machines without Node installed.
            FIXITLAB_NODE: process.execPath,
-           FIXITLAB_LAUNCH_TOKEN: launchToken },
+           FIXITLAB_LAUNCH_TOKEN: launchToken,
+           ...updateEnv({ isPackaged: app.isPackaged, execPath: process.execPath, pid: process.pid, args: process.argv.slice(1) }) },
   })
   let started = false
+  backend.onQuitForUpdate = () => shutdown(0) // the update helper swaps the files and starts the app again
   backend.onExit = async (info) => {
     if (quitting || !win || !started) return
     const { response } = await dialog.showMessageBox(win, {

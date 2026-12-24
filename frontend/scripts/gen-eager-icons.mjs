@@ -51,6 +51,8 @@ const nameMap = {
   menu: 'Menu',
   'message-circle': 'MessageCircle',
   'message-square': 'MessageSquare',
+  'panel-left-close': 'PanelLeftClose',
+  'panel-left-open': 'PanelLeftOpen',
   'mic-2': 'Mic2',
   'minimize-2': 'Minimize2',
   monitor: 'Monitor',

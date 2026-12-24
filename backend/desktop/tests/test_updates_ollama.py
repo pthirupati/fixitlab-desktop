@@ -4,7 +4,10 @@ import io
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
+import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -120,12 +123,51 @@ class CheckTests(Base):
         self.assertIn("integrity", r["error"])
         self.assertFalse(r["app"]["update_available"])
 
-    def test_unsigned_manifest_is_accepted_but_wrong_signature_never(self):
-        plain = {"schema": 1, "app": {"version": "1.0.0"}, "packs": []}
-        self.assertTrue(updater.manifest_trusted(plain))
-        with mock.patch.dict(os.environ, {"FIXITLAB_REQUIRE_SIGNED": "1"}):
-            self.assertFalse(updater.manifest_trusted(plain))
-        self.assertFalse(updater.manifest_trusted({**plain, "signature": "AAAA"}))
+    def test_unsigned_or_wrongly_signed_manifest_is_refused(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        plain = {"schema": 1, "app": {"version": "99.0.0"}, "packs": []}
+        for bad in (plain, {**plain, "signature": "AAAA"}, {**plain, "signature": None},
+                    sign(plain, key=Ed25519PrivateKey.generate())):
+            self.assertFalse(updater.manifest_trusted(bad))
+            srv = Server({"/manifest.json": (200, bad)})
+            self.addCleanup(srv.close)
+            with self.assertRaisesRegex(updater.UpdateError, "integrity" if bad.get("signature") else "not signed"):
+                updater.fetch_manifest(srv.url + "/manifest.json")
+            with self.assertRaisesRegex(updater.UpdateError, "integrity"):
+                updater.install_pack(jobs.Job(id="p", kind="pack-install"), "core", manifest=bad)
+
+    def test_every_signed_field_is_tamper_evident(self):
+        good = self._signed_full()
+        self.assertTrue(updater.manifest_trusted(good))
+        for mutate in (lambda m: m["app"].update(version="9.9.9"),
+                       lambda m: m["app"]["downloads"].update({"mac-arm64": "https://evil/x.dmg"}),
+                       lambda m: m["app"]["sha256"].update({"mac-arm64": "1" * 64}),
+                       lambda m: m["packs"][0].update(sha256="1" * 64),
+                       lambda m: m.update(min_app_version="99"),
+                       lambda m: m.update(extra=1)):
+            copy = json.loads(json.dumps(good))
+            mutate(copy)
+            self.assertFalse(updater.manifest_trusted(copy))
+
+    def _signed_full(self):
+        return sign({"schema": 1, "min_app_version": "0.1.0",
+                     "app": {"version": "2.0.0", "downloads": {"mac-arm64": "https://x/a.dmg"},
+                             "sha256": {"mac-arm64": "0" * 64}},
+                     "packs": [{"id": "core", "version": "1", "sha256": "0" * 64}]})
+
+    def test_unsigned_list_cached_by_an_older_version_is_forgotten(self):
+        stale = {"schema": 1, "app": {"version": "99.0.0"}, "packs": []}
+        updater._write_state({"checked_at": 9e12, "manifest": stale,
+                              "result": {"online": True, "error": "", **updater.evaluate(stale, "1.0.0", {})}})
+        with mock.patch.object(updater, "fetch_manifest", side_effect=updater.UpdateError("offline: test")):
+            r = updater.check(force=False)
+        self.assertFalse(r["app"]["update_available"])
+
+    def test_test_key_is_ignored_outside_test_mode(self):
+        with mock.patch.dict(os.environ, {"FIXITLAB_TEST_PUBLIC_KEY": "A" * 43 + "=",
+                                          "FIXITLAB_ALLOW_INSECURE_TEST_URLS": ""}):
+            self.assertEqual(updater._trusted_keys(), [TEST_PUB_B64])
 
     def test_downloads_outside_project_releases_are_dropped(self):
         m = {"app": {"version": "9.0.0", "downloads": {updater.platform_key(): "https://evil.example/x.dmg"}}, "packs": []}
@@ -170,13 +212,16 @@ class ConnectivityAndAppDownloadTests(Base):
         self.assertFalse(down["update_service"])
         self.assertTrue(down["error"])
 
-    def _serve_installer(self, data, sha=None):
+    def _serve_installer(self, data, sha=None, listed=True):
         name = "FixItLab-9.9.9-test.dmg"
         sums = f"{sha or hashlib.sha256(data).hexdigest()}  {name}\n".encode()
         srv = Server({"/" + name: (200, data), "/SHA256SUMS.txt": (200, sums)})
         self.addCleanup(srv.close)
         url = srv.url + "/" + name
-        manifest = {"schema": 1, "app": {"version": "9.9.9", "downloads": {updater.platform_key(): url}}, "packs": []}
+        app = {"version": "9.9.9", "downloads": {updater.platform_key(): url}}
+        if listed:
+            app["sha256"] = {updater.platform_key(): sha or hashlib.sha256(data).hexdigest()}
+        manifest = {"schema": 1, "app": app, "packs": []}
         return manifest, url
 
     def _download(self, manifest, url):
@@ -193,6 +238,19 @@ class ConnectivityAndAppDownloadTests(Base):
         self.assertTrue((updater.downloads_dir() / "FixItLab-9.9.9-test.dmg").is_file())
         with mock.patch.dict(os.environ, {"FIXITLAB_NO_OPEN": "1"}):
             self.assertTrue(updater.open_installer().endswith("FixItLab-9.9.9-test.dmg"))
+
+    def test_checksum_must_be_in_the_signed_list_not_just_beside_the_installer(self):
+        manifest, url = self._serve_installer(b"x" * 100, listed=False)
+        with self.assertRaisesRegex(updater.UpdateError, "no published checksum"):
+            self._download(manifest, url)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS quarantine attribute")
+    def test_downloaded_installer_is_quarantined(self):
+        manifest, url = self._serve_installer(b"q" * 100)
+        self._download(manifest, url)
+        out = subprocess.run(["/usr/bin/xattr", "-p", "com.apple.quarantine",
+                              str(updater.downloads_dir() / "FixItLab-9.9.9-test.dmg")], capture_output=True, text=True)
+        self.assertIn("FixItLab", out.stdout)
 
     def test_checksum_mismatch_deletes_the_download(self):
         manifest, url = self._serve_installer(b"evil" * 100, sha="0" * 64)
@@ -391,10 +449,21 @@ class OllamaTests(Base):
             calls["n"] += 1
             p = home / "Applications" / "Ollama.app" / "Contents" / "Resources" / "ollama"
             return str(p) if p.is_file() else None
+        ran = []
+
+        def fake_run(argv, **kwargs):  # stands in for ditto and codesign
+            ran.append(argv)
+            if argv[0].endswith("ditto"):
+                with zipfile.ZipFile(argv[-2]) as zf:
+                    zf.extractall(argv[-1])
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
         with mock.patch.object(Path, "home", return_value=home), mock.patch.object(ollama, "find_binary", side_effect=fake_find), \
                 mock.patch.object(ollama, "running", return_value=False), \
-                mock.patch("subprocess.run", return_value=mock.Mock(returncode=0, stdout="", stderr="")):
+                mock.patch("subprocess.run", side_effect=fake_run):
             ollama.install_ollama(job, url=srv.url + "/Ollama-darwin.zip")
+        # signed with a certificate Apple issued, not merely signed
+        self.assertTrue(any("-R=anchor apple generic" in argv for argv in ran))
         self.assertEqual(job.state, "done")
         self.assertTrue((home / "Applications" / "Ollama.app" / "Contents" / "Resources" / "ollama").is_file())
 

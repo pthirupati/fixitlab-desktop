@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   ArrowRight, Play, Terminal, BookOpen, Sparkles, Award, Mic2, Server, Layers, Zap, Wrench, LineChart,
-  Cpu, Boxes, Thermometer, Cable, Gauge, Shield, Clock, Trophy, Monitor, CheckCircle2, Ticket, Bot, Hammer, Gift,
+  Cpu, Boxes, Thermometer, Cable, Gauge, Shield, Clock, Trophy, Monitor, CheckCircle2, Ticket, Bot, Hammer, Gift, ArrowUpRight, Video,
 } from 'lucide-react'
 import Page from '../components/Chrome'
 import DownloadCards, { primaryDownload } from '../components/Downloads'
@@ -12,6 +12,7 @@ import TechCardGrid from '../components/TechCardGrid'
 import InterviewShowcase from '../components/InterviewShowcase'
 import VMwareShowcase from '../components/VMwareShowcase'
 import DatacenterWalkAnimation from '../components/DatacenterWalkAnimation'
+import Reach from '../components/Reach'
 import { catalogEntryForTech } from '../techCatalog'
 import { fadeUp, fadeLeft, fadeRight, scaleIn, blurIn, staggerContainer, viewportOnce } from '../motion'
 import { Link, num, useData, useRelease } from '../lib'
@@ -85,8 +86,8 @@ function Hero({ stats, download }) {
             <a href={download.href} data-magnetic className="fx-btn-primary">
               {download.label} <ArrowRight size={17} />
             </a>
-            <Link to="/technologies" className="fx-btn-secondary">
-              <Play size={16} fill="currentColor" stroke="none" /> Browse challenges
+            <Link to="/tutorials" className="fx-btn-secondary">
+              <BookOpen size={16} /> Read the tutorials
             </Link>
           </motion.div>
           <motion.p className="text-sm text-white/55 -mt-2 mb-6 min-h-[1.4em]" variants={fadeUp}>{download.note}</motion.p>
@@ -141,7 +142,7 @@ function Onboarding() {
   const steps = [
     { icon: BookOpen, title: 'Learn the basics', desc: `A plain-English tutorial on ${track.basics} — no prior experience needed.`, to: track.tutorial, cta: 'Read the tutorial' },
     { icon: Terminal, title: 'Fix your first lab', desc: 'Install the app, open an easy scenario and solve it with hints when you need them.', to: '/download', cta: 'Get the app' },
-    { icon: Sparkles, title: 'Build a streak', desc: `Follow the ${track.path} scenarios from easy to hard and unlock achievements as you go.`, to: `/technologies?t=${track.tech}`, cta: 'See the scenarios' },
+    { icon: Sparkles, title: 'Build a streak', desc: `Follow the ${track.path} scenarios from easy to hard and unlock achievements as you go.`, to: `/technologies?t=${track.tech}`, cta: 'See the labs' },
   ]
   return (
     <section className="fx-home-section overflow-hidden">
@@ -240,10 +241,10 @@ function Technologies({ technologies }) {
           <div className="fx-cta-strip-glow" aria-hidden="true" />
           <div className="relative">
             <h2>Not sure where to start?</h2>
-            <p>Browse the full challenge library and filter by technology, difficulty, and type.</p>
+            <p>Browse the full lab list and filter by technology, difficulty, and type.</p>
           </div>
           <Link to="/technologies" data-magnetic className="fx-btn-primary relative shrink-0">
-            Browse the library <ArrowRight size={15} />
+            Browse the labs <ArrowRight size={15} />
           </Link>
         </motion.div>
       </div>
@@ -298,9 +299,10 @@ function Certifications({ paths }) {
 
 /* ── Interview studio ─────────────────────────────────── */
 const INTERVIEW_BULLETS = [
-  { icon: Mic2, title: 'Interview-room practice', desc: 'Technical and behavioural rounds in a video-call style interface, on your own computer.' },
+  { icon: Mic2, title: 'Spoken, in your language', desc: 'From version 0.1.5, interviews are held by voice in English, Hindi or Telugu: you listen and answer out loud, with no typing.' },
+  { icon: Video, title: 'Camera is your choice', desc: 'Every join starts with camera and microphone off. You turn on the microphone to answer; the camera is optional.' },
   { icon: Award, title: 'STAR scoring engine', desc: 'Answers are scored on Situation, Task, Action and Result coverage, with feedback after the round.' },
-  { icon: Terminal, title: 'Works offline', desc: 'A built-in interview engine needs no internet. Optional local AI through Ollama runs on your machine.' },
+  { icon: Terminal, title: 'Works offline', desc: 'A built-in interview engine needs no internet. Voices are downloaded once (English about 400 MB, Hindi 537 MB, Telugu 265 MB, all about 800 MB). Optional local AI through Ollama runs on your machine.' },
   { icon: Trophy, title: 'Reports you keep', desc: 'Round reports and practice certificates are records stored on your computer, not accredited qualifications.' },
 ]
 
@@ -308,12 +310,12 @@ function Interview() {
   return (
     <section id="interview" className="fx-home-section overflow-hidden">
       <div className="absolute inset-[-120px] pointer-events-none" aria-hidden="true" data-parallax="0.1" style={{ background: 'linear-gradient(135deg, rgba(88,28,135,.28) 0%, rgba(139,92,246,.12) 42%, rgba(12,10,28,0) 72%)' }} />
-      <div className="fx-home-section-inner grid lg:grid-cols-2 gap-[72px] items-center relative">
+      <div className="fx-home-section-inner grid grid-cols-1 lg:grid-cols-2 gap-[72px] items-center relative">
         <motion.div {...reveal(fadeLeft)}>
           <Eyebrow rgb="178,102,224" color="#d6a8ee" center={false}>AI Interview Studio</Eyebrow>
           <h2 className="fx-home-title">Get ready with face-to-face AI interviews</h2>
           <p className="fx-home-sub !mb-9">
-            Sit across from an AI interviewer in a video-call style interface. Technical, behavioural and system-design rounds with STAR scoring and actionable feedback.
+            Talk with an AI interviewer in a video-call style room, in English, Hindi or Telugu. Technical, behavioural and system-design rounds with STAR scoring and actionable feedback. The interviewer’s voice is computer-generated.
           </p>
           <div className="flex flex-col gap-5 mb-10">
             {INTERVIEW_BULLETS.map(({ icon: Icon, title, desc }) => (
@@ -359,7 +361,7 @@ function Bullets({ items, rgb, color }) {
 function VMware() {
   return (
     <section id="vmware" className="fx-home-section overflow-hidden" style={{ paddingTop: 0 }}>
-      <div className="fx-home-section-inner grid lg:grid-cols-[1.05fr_0.95fr] gap-[60px] items-center relative">
+      <div className="fx-home-section-inner grid grid-cols-1 lg:grid-cols-[1.05fr_0.95fr] gap-[60px] items-center relative">
         <motion.div {...reveal(fadeLeft)}>
           <VMwareShowcase />
         </motion.div>
@@ -377,7 +379,7 @@ function VMware() {
           ]} />
           <div className="flex flex-col sm:flex-row gap-3">
             <Link to="/technologies?t=vmware" data-magnetic className="fx-btn-primary inline-flex" style={{ background: 'linear-gradient(135deg, #2a6ab5, #5b9bd5)', boxShadow: '0 10px 34px rgba(91,155,213,.4)' }}>
-              See VMware scenarios <ArrowRight size={16} />
+              See VMware labs <ArrowRight size={16} />
             </Link>
             <Link to="/technologies" className="fx-btn-secondary inline-flex items-center gap-2">All technologies</Link>
           </div>
@@ -391,7 +393,7 @@ function VMware() {
 function Datacenter() {
   return (
     <section id="datacenter" className="fx-home-section overflow-hidden">
-      <div className="fx-home-section-inner grid lg:grid-cols-[0.95fr_1.05fr] gap-[60px] items-center relative">
+      <div className="fx-home-section-inner grid grid-cols-1 lg:grid-cols-[0.95fr_1.05fr] gap-[60px] items-center relative">
         <motion.div {...reveal(fadeLeft)}>
           <Eyebrow rgb="118,185,0" color="#9ae600" center={false}><Cpu size={13} className="inline mr-1" /> 3D Datacenter &amp; GPU / AI Infrastructure</Eyebrow>
           <h2 className="fx-home-title">Walk a datacenter. Run a GPU fleet.</h2>
@@ -407,7 +409,7 @@ function Datacenter() {
             [Gauge, 'GPU fleet ops: XID faults, ECC row-remap, NVLink degradation, MIG, DCGM'],
           ]} />
           <div className="flex flex-wrap gap-3">
-            <Link to="/technologies?t=datacenter" data-magnetic className="fx-btn-primary">Datacenter scenarios <ArrowRight size={17} /></Link>
+            <Link to="/technologies?t=datacenter" data-magnetic className="fx-btn-primary">Datacenter labs <ArrowRight size={17} /></Link>
             <Link to="/technologies?t=gpu" className="fx-btn-secondary"><Cpu size={16} /> Explore GPU labs</Link>
           </div>
         </motion.div>
@@ -429,7 +431,7 @@ const COLORS = {
 const FEATURES = [
   [Terminal, 'cyan', 'Terminal & Technology Labs', 'A lab terminal plus Grafana, AWX, VMware vCenter, Terraform and Windows Server style consoles. Built-in simulator, with real containers for supported labs if you run Docker.'],
   [Ticket, 'amber', 'Jira & ITSM Workflow', 'Scenarios open with a realistic ticket — incident narrative, priority, environment state and resolution criteria. Practise the way platform teams work.'],
-  [Mic2, 'purple', 'AI Interview Studio', 'Technical, behavioural, system design and hands-on rounds, with resume-aware questions and STAR scoring.'],
+  [Mic2, 'purple', 'AI Interview Studio', 'Voice interviews in English, Hindi and Telugu: technical, behavioural, system design and hands-on rounds with resume-aware questions and STAR scoring.'],
   [Shield, 'purple', 'Private by Design', 'No account and no telemetry. Your progress and answers stay on your computer.'],
   [Clock, 'amber', 'Timed Incident Response', 'Race the clock like a real on-call page — the same pressure you face in production.'],
   [Zap, 'cyan', 'Instant Validation', 'Click "Check Solution" and the grader inspects your lab to verify the fix.'],
@@ -489,6 +491,82 @@ function HowItWorks() {
   )
 }
 
+/* ── Tutorials, about and help ────────────────────────── */
+const ACADEMY = 'https://ai-learning-pink-five.vercel.app/index.html'
+const card = 'flex flex-col rounded-2xl p-6'
+const cardStyle = { background: 'rgba(255,255,255,.03)', border: '1px solid rgba(255,255,255,.08)' }
+
+function Learn({ stats }) {
+  return (
+    <section id="learn" className="fx-home-section" style={{ paddingTop: 0 }}>
+      <div className="fx-home-section-inner max-w-[1100px]">
+        <Heading eyebrow="Tutorials" rgb="6,182,212" color="#22d3ee" title="Read before you fix" className="mb-10">
+          Lessons with diagrams and copy-ready code, free in your browser and inside the app.
+        </Heading>
+        <div className="grid md:grid-cols-2 gap-4">
+          <article className={card} style={cardStyle}>
+            <h3 className="text-lg font-bold text-white mb-2">FixItLab tutorials</h3>
+            <p className="text-sm text-white/60 leading-relaxed flex-1">
+              {stats ? `${num(stats.tutorials)} lessons` : 'Lessons'} by technology and level, with search and progress saved in your browser.
+            </p>
+            <Link to="/tutorials" className="fx-btn-secondary self-start mt-4">Open the tutorials <ArrowRight size={15} /></Link>
+          </article>
+          <article className={card} style={cardStyle}>
+            <h3 className="text-lg font-bold text-white mb-2">GPU Academy</h3>
+            <p className="text-sm text-white/60 leading-relaxed flex-1">
+              A separate website by Ponguluri Thirupathi about GPU infrastructure, NVIDIA and AMD side by side, with a live cluster simulator, courses and interview question banks.
+            </p>
+            <a href={ACADEMY} target="_blank" rel="noopener noreferrer" className="fx-btn-secondary self-start mt-4">
+              Open GPU Academy<span className="sr-only"> (opens in a new tab)</span> <ArrowUpRight size={15} />
+            </a>
+          </article>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+const QUESTIONS = [
+  ['Is it free? Do I need an account?', 'It is free, with everything unlocked. There is no account, sign-up or login.'],
+  ['Do I need an internet connection?', 'To download the app, updates and interview voices. Labs and tutorials ship inside it.'],
+  ['Why does my system warn me on first launch?', 'The installers are not code-signed yet, so your system asks you to confirm the first launch once.'],
+  ['Where is my data stored?', 'In your user folder on your own computer. Deleting that folder deletes it.'],
+]
+
+function AboutAndHelp() {
+  return (
+    <section id="help" className="fx-home-section" style={{ paddingTop: 0 }}>
+      <div className="fx-home-section-inner max-w-[1100px] grid grid-cols-1 lg:grid-cols-2 gap-10">
+        <div id="why">
+          <h2 className="fx-home-title">About FixItLab</h2>
+          <p className="fx-home-sub !mb-5">
+            Reading about an outage is not the same as fixing one. FixItLab puts the ticket, the broken system and the check
+            in one free app on your own computer, with no account and no telemetry.
+          </p>
+          <Link to="/about" className="fx-btn-secondary">More about us <ArrowRight size={15} /></Link>
+          <ul className="flex flex-wrap gap-x-6 gap-y-2 list-none p-0 mt-8 mb-0 text-sm">
+            {[['/contact', 'Support'], ['/privacy', 'Privacy'], ['/terms', 'Terms'], ['/acceptable-use', 'Acceptable use'], ['/changelog', 'Changelog']].map(([to, label]) => (
+              <li key={to}><Link to={to} className="text-[#aeb4ff]">{label}</Link></li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <h2 className="fx-home-title">Questions</h2>
+          <div className="flex flex-col gap-3">
+            {QUESTIONS.map(([q, a]) => (
+              <details key={q} className="rounded-xl p-4" style={cardStyle}>
+                <summary className="cursor-pointer font-semibold text-white">{q}</summary>
+                <p className="text-sm text-white/60 leading-relaxed mt-2 mb-0">{a}</p>
+              </details>
+            ))}
+          </div>
+          <p className="text-sm mt-4 mb-0"><Link to="/faq" className="text-[#aeb4ff]">All questions in the FAQ</Link></p>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export default function Home() {
   const stats = useData('stats')
   const raw = useData('technologies')
@@ -500,6 +578,15 @@ export default function Home() {
   return (
     <Page>
       <Hero stats={stats} download={download} />
+      <section id="get" className="fx-home-section">
+        <div className="fx-home-section-inner max-w-[1100px]">
+          <Heading eyebrow="Download" rgb="109,120,255" color="#aeb4ff" title="Download and start fixing" className="mb-10">
+            Free installers for macOS, Windows and Linux. No account.
+          </Heading>
+          <DownloadCards platform={system.platform} release={system.release} />
+        </div>
+      </section>
+      <Reach release={system.release} />
       <Marquee technologies={technologies} />
       <Onboarding />
       <ChallengeModes stats={stats} />
@@ -510,14 +597,8 @@ export default function Home() {
       <Datacenter />
       <Features />
       <HowItWorks />
-      <section id="get" className="fx-home-section" style={{ paddingTop: 0 }}>
-        <div className="fx-home-section-inner max-w-[1100px]">
-          <Heading eyebrow="Download" rgb="109,120,255" color="#aeb4ff" title="Download and start fixing">
-            Free installers for macOS, Windows and Linux. No account.
-          </Heading>
-          <DownloadCards platform={system.platform} release={system.release} />
-        </div>
-      </section>
+      <Learn stats={stats} />
+      <AboutAndHelp />
     </Page>
   )
 }

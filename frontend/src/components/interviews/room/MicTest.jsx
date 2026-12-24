@@ -5,7 +5,7 @@ import { serverTranscribe } from '../../../hooks/useInterviewVoice'
 const MAX_MS = 8000
 
 /** Preflight check of the whole voice path: record a sentence, show what was heard. */
-export default function MicTest({ stream, format }) {
+export default function MicTest({ stream, format, language = 'en' }) {
   const [state, setState] = useState('idle')       // idle | recording | working
   const [result, setResult] = useState(null)       // { ok, text }
   const recorderRef = useRef(null)
@@ -35,7 +35,7 @@ export default function MicTest({ stream, format }) {
         setState('working')
         try {
           const type = (recorder.mimeType || 'audio/webm').split(';')[0]
-          const heard = await serverTranscribe(new Blob(chunks, { type }), type, '', 'en', format)
+          const heard = await serverTranscribe(new Blob(chunks, { type }), type, '', language, format)
           const text = (heard?.transcript || '').trim()
           setResult(text
             ? { ok: true, text }

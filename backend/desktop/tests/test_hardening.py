@@ -15,7 +15,7 @@ from django.test import SimpleTestCase, override_settings
 from apps.labs import code_exec
 from desktop import config_store, jobs, ollama, updater
 
-from .helpers import Server
+from .helpers import Server, TEST_PUB_B64, sign
 
 INSECURE = {"FIXITLAB_ALLOW_INSECURE_TEST_URLS": "1"}
 
@@ -100,8 +100,9 @@ class UpdatePathTests(SimpleTestCase):
         config_store.save({"packs": {"core": "2.0"}})
         manifest = {"schema": 1, "packs": [{"id": "core", "version": "1.0", "size": 1, "sha256": "0" * 64,
                                             "url": updater.ALLOWED_DOWNLOAD_PREFIXES[0] + "v1/p.zip"}]}
-        with self.assertRaisesRegex(updater.UpdateError, "newer version"):
-            updater.install_pack(jobs.Job(id="p", kind="pack-install"), "core", manifest=manifest)
+        with mock.patch.object(updater, "TRUSTED_PUBLIC_KEYS_B64", [TEST_PUB_B64]), \
+                self.assertRaisesRegex(updater.UpdateError, "newer version"):
+            updater.install_pack(jobs.Job(id="p", kind="pack-install"), "core", manifest=sign(manifest))
 
 
 class PowershellQuoteTests(SimpleTestCase):

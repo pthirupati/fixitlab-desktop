@@ -5,7 +5,7 @@ import MicLevelMeter from './MicLevelMeter'
 export default function RoomSettingsPanel({
   audioDevices = [], videoDevices = [], selectedAudioId = '', selectedVideoId = '',
   onSelectAudio, onSelectVideo, stream, micOn, mode, onModeChange, relaxed, onRelaxedChange,
-  sttUsesDefaultMic = false,
+  sttUsesDefaultMic = false, bargeIn = false, onBargeInChange,
 }) {
   return (
     <div className="absolute right-3 bottom-14 z-30 w-72 rounded-xl border border-surface-700 bg-surface-900 p-3 shadow-xl space-y-3 text-xs text-surface-300" role="dialog" aria-label="Audio and turn-taking settings" data-testid="room-settings">
@@ -46,6 +46,12 @@ export default function RoomSettingsPanel({
           <span><strong className="text-surface-200">Push-to-talk.</strong> Hold Space to talk; release to send. Never cuts you off.</span>
         </label>
       </fieldset>
+      {onBargeInChange && (
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={bargeIn} onChange={(e) => onBargeInChange(e.target.checked)} />
+          <span>Let me interrupt by talking (use headphones)</span>
+        </label>
+      )}
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={relaxed} onChange={(e) => onRelaxedChange(e.target.checked)} />
         <span>Take your time: wait longer before ending my answer</span>

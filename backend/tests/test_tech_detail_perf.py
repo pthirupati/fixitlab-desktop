@@ -253,10 +253,7 @@ class TechnologiesListScenarioCountTest(TestCase):
         from unittest.mock import patch
 
         cache.clear()
-        with patch(
-            "apps.certifications.services.scenario_groups.certification_scenario_ids",
-            side_effect=RuntimeError("db down"),
-        ):
+        with patch("apps.public_api.views.TechnologySerializer", side_effect=RuntimeError("db down")):
             resp = self.client.get("/api/technologies/")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json(), [])

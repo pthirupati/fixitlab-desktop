@@ -47,8 +47,13 @@ Requirements: macOS 13 or newer (0.1.3 and earlier ran on macOS 11), Windows 10/
 
 macOS: right-click the app, Open (or System Settings, Privacy & Security, Open Anyway).
 Windows: SmartScreen, More info, Run anyway.
-If macOS says FixItLab "is damaged", run `xattr -cr /Applications/FixItLab.app` once and open it again (the app is ad-hoc signed; this only clears the download quarantine flag). Because an unsigned Mac app cannot replace itself,
-the in-app "Update app" button downloads and opens the new installer; **scenario packs update in place**.
+If macOS says FixItLab "is damaged", run `xattr -cr /Applications/FixItLab.app` once and open it again (the app is ad-hoc signed; this only clears the download quarantine flag).
+
+**Updates install in place on macOS and Linux.** From 0.1.5 the app downloads the new version, checks it against the signed update list,
+replaces itself, restarts, and puts the previous version back if the new one does not start (log: `logs/update.log` in
+the data folder). Progress is untouched. A copy run from the disk image or from a folder it cannot write to opens the
+installer instead. On Windows the app downloads and verifies the installer and opens it for you to run (an unattended
+install has not been proven against SmartScreen on a real machine). Scenario packs also update in place. Moving from 0.1.4 to 0.1.5 is still a manual install.
 
 ## Website and downloads (Vercel)
 
@@ -62,19 +67,20 @@ the in-app "Update app" button downloads and opens the new installer; **scenario
 
 ## Publishing updates
 
-Updates are described by a plain `manifest.json` served over HTTPS from the project site. **No signing key is
-needed.** Content packs are checked by SHA-256 and size before unpacking. (If a manifest does carry an Ed25519
-`signature` it must verify, and `FIXITLAB_REQUIRE_SIGNED=1` makes signatures mandatory.)
+Updates are described by `manifest.json` served over HTTPS from the project site. It **must be signed** with your
+Ed25519 key (`~/.fixitlab-release-keys/manifest-signing.pem`, back it up; never commit it): from 0.1.5 the app
+ignores an unsigned list. The signature covers each installer's and pack's SHA-256.
 
 New or changed scenarios:
 ```
 python tools/release/make_pack.py --id core-scenarios --version 2026.12.3 --title "Core scenarios" \
     --src scenarios --out dist-packs --url https://github.com/pthirupati/fixitlab-desktop/releases/download/packs-2026.12.3/core-scenarios-2026.12.3.zip
 # upload the zip to a GitHub Release, paste the printed JSON into "packs" in site/manifest.src.json
-make site-manifest      # copies the source file; commit site/manifest.json, Vercel redeploys, apps notice within 30 minutes
+make site-manifest      # signs the source file; commit site/manifest.json, Vercel redeploys, apps notice within 30 minutes
 ```
 New app version: bump `desktop-app/package.json` and `FIXITLAB_APP_VERSION`, tag the release, then update
-`app.version` and `app.downloads` in `site/manifest.src.json` and run `make site-manifest`.
+`app.version` and `app.downloads` in `site/manifest.src.json` and run `make site-manifest` (after the release is
+published: installer checksums are read from its `SHA256SUMS.txt`).
 
 ## Data and privacy
 

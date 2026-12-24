@@ -1,4 +1,5 @@
-import { ExternalLink, Terminal, Server, Gauge, Layers } from 'lucide-react'
+import { PanelRight, Terminal, Server, Gauge, Layers } from 'lucide-react'
+import { inPanel, openVmwarePanelFromHref } from '../../store/sidePanelStore'
 
 /**
  * Compact cross-tool lab journey strip — Terminal · vCenter · Grafana · AWX.
@@ -27,7 +28,7 @@ export default function LabJourneyStrip({
     }`
     if (href) {
       return (
-        <a href={href} target="_blank" rel="noopener noreferrer" title={title} className={cls}>
+        <a href={href} onClick={inPanel(() => openVmwarePanelFromHref(href))} title={title} className={cls}>
           {children}
         </a>
       )
@@ -53,7 +54,7 @@ export default function LabJourneyStrip({
       {showVmware && (
         <Item active={false} href={vmHref} title="Open vCenter — perform hypervisor-side steps">
           <Server size={11} className="text-[#4fa7e8]" /> vCenter
-          <ExternalLink size={10} className="opacity-60" />
+          <PanelRight size={10} className="opacity-60" />
         </Item>
       )}
       {showGrafana && onOpenGrafana && (

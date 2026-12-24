@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { scaleIn, viewportOnce } from './motion'
 
-export default function FxStatCard({ value, label, color = '#fff', icon, delay = 0 }) {
+export default function FxStatCard({ value, label, color = 'rgb(var(--s-200))', icon, delay = 0 }) {
   return (
     <motion.div
       variants={scaleIn}
@@ -20,7 +20,7 @@ export default function FxStatCard({ value, label, color = '#fff', icon, delay =
       <p className="font-display font-extrabold text-[30px] m-0 leading-none" style={{ color }}>
         {value}
       </p>
-      <p className="text-[13px] text-white/50 mt-1 font-medium">{label}</p>
+      <p className="text-[13px] text-surface-400 mt-1 font-medium">{label}</p>
     </motion.div>
   )
 }

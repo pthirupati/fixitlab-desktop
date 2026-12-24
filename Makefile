@@ -31,7 +31,7 @@ catalog:  ## Seed and compress the bundled catalog database (about 3 minutes)
 	$(PY) tools/build_catalog_db.py
 
 backend-bundle: frontend catalog  ## Freeze the engine with PyInstaller
-	cd backend && ../$(PY) -m PyInstaller ../packaging/backend.spec --noconfirm \
+	cd backend && DJANGO_SETTINGS_MODULE=config.settings_desktop ../$(PY) -m PyInstaller ../packaging/backend.spec --noconfirm \
 		--distpath ../build/backend-dist --workpath ../build/pyi-work
 
 app-mac: backend-bundle  ## Build the macOS installer (run on a Mac)
@@ -40,8 +40,11 @@ app-mac: backend-bundle  ## Build the macOS installer (run on a Mac)
 app-win: backend-bundle  ## Build the Windows installer (run on Windows)
 	cd desktop-app && npm run dist:win
 
-site-manifest:  ## Publish site/manifest.src.json as site/manifest.json (no signing key needed)
-	cp site/manifest.src.json site/manifest.json
+MANIFEST_SRC ?= site/manifest.src.json
+MANIFEST_OUT ?= site/manifest.json
+
+site-manifest:  ## Sign site/manifest.src.json into site/manifest.json (needs the release published and your signing key)
+	$(PY) tools/release/sign_manifest.py $(MANIFEST_SRC) $(MANIFEST_OUT)
 
 e2e:  ## Restart-persistence and scenario-update end-to-end checks (needs build/catalog)
 	$(PY) tools/e2e/persistence.py

@@ -27,7 +27,7 @@ export default function InterviewShowcase() {
         <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/50 border border-white/15 text-[10px] font-semibold text-white/90 group-hover:bg-indigo-600/80 transition-colors">
           <Play size={10} fill="currentColor" stroke="none" /> Get the app
         </div>
-        <div className="fx-interview-showcase-header">
+        <div className="fx-interview-showcase-header" style={{ paddingRight: 112 }}>
           <div className="fx-interview-rec">
             <span className="fx-rec-dot" />
             REC · Technical Round · Q3 of 8
@@ -54,7 +54,7 @@ export default function InterviewShowcase() {
 
         <div className="fx-interview-question">
           <p>&ldquo;How would you design a rate limiter for 1M req/s across a distributed fleet?&rdquo;</p>
-          <div className="fx-interview-typing">&gt; sharded token-bucket on Redis + burst cache…</div>
+          <div className="fx-interview-typing">You, speaking: &ldquo;A sharded token bucket in Redis…&rdquo;</div>
         </div>
 
         <div className="fx-star-row">

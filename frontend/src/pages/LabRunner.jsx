@@ -19,6 +19,9 @@ import { purgeGuestStateForLab } from '../components/vmware/linuxShell'
 import { awsSimStorageKey, hardResetAwsSim } from '../components/aws/store/awsStore'
 import { ConfirmDialog, useModalA11y } from '../components/ConfirmModal'
 import JiraTicketPanel from '../components/JiraTicketPanel'
+import ResizeHandle from '../components/layout/ResizeHandle'
+import { usePersistentState } from '../hooks/usePersistentState'
+import { inPanel, openReplayPanel, openVmwarePanel, openVmwarePanelFromHref } from '../store/sidePanelStore'
 import ItsmTicketPanel from '../components/itsm/ItsmTicketPanel'
 import { itsmApi } from '../api/itsm'
 import { scenarioApi } from '../api/scenarios'
@@ -347,6 +350,9 @@ function HintTierCard({ tier, collapsed, feedback, onCollapse, onReveal, onFeedb
   )
 }
 
+// The desktop engine grants unlimited extensions; the daily cap is a hosted-service rule.
+const EXTENSION_CAP = import.meta.env.VITE_DESKTOP ? Infinity : 2
+
 export default function LabRunner() {
   const { sessionId } = useParams()
   const navigate = useNavigate()
@@ -368,7 +374,10 @@ export default function LabRunner() {
   const [failedValidationCount, setFailedValidationCount] = useState(0)
   const [collapsedHints, setCollapsedHints] = useState({})
   const { feedback: hintFeedback, mark: markHintFeedback, seed: seedHintFeedback } = useHintFeedback(sessionId)
-  const [sidebarOpen, setSidebarOpen] = useState(false)
+  // Lab panel: open on a desktop-sized window so the task is visible; choice and width are remembered.
+  const [sidebarOpen, setSidebarOpen] = usePersistentState(
+    'fixitlab_lab_panel_open', typeof window !== 'undefined' && window.innerWidth >= 1024)
+  const [panelWidth, setPanelWidth] = usePersistentState('fixitlab_lab_panel_width', 340)
   const isMobile = useIsMobile()
   const [sidebarTab, setSidebarTab] = useState('instructions') // instructions | guided | hints | result
   const [guidedStep, setGuidedStep] = useState(0)
@@ -923,7 +932,9 @@ export default function LabRunner() {
 
   // Auto-terminate lab on tab close / navigate away
   useEffect(() => {
-    if (!session) return
+    // Not in the desktop app: Electron cancels the close without asking, so the window and Quit
+    // would silently do nothing while a lab is running. The local lab survives a restart anyway.
+    if (!session || IS_DESKTOP) return
 
     const handleBeforeUnload = (e) => {
       // Only show a warning dialog — do NOT send stopLab here.
@@ -1928,7 +1939,7 @@ export default function LabRunner() {
     onExtend: handleExtendLab,
     hintsLabel: `Hints (${hints.hints_used}/${hints.total_hints})`,
     checkDisabled: validating || solved || isPracticeLab,
-    extendDisabled: extending || extensionsUsed >= 2,
+    extendDisabled: extending || extensionsUsed >= EXTENSION_CAP,
     // LabRunner is the only place that knows WHICH condition disabled these, so
     // it names it. LabChromeControls falls back to a generic string for the
     // simulators that still pass bare booleans (audit L2306).
@@ -1937,7 +1948,7 @@ export default function LabRunner() {
       : solved
       ? 'Already solved — this lab is complete.'
       : 'Checking your work…',
-    extendDisabledReason: extensionsUsed >= 2
+    extendDisabledReason: extensionsUsed >= EXTENSION_CAP
       ? 'No extensions left today (limit 2 per day).'
       : 'Adding 30 minutes…',
   }
@@ -2292,13 +2303,13 @@ export default function LabRunner() {
       <button
         type="button"
         onClick={handleExtendLab}
-        disabled={extending || extensionsUsed >= 2}
+        disabled={extending || extensionsUsed >= EXTENSION_CAP}
         title={
-          extensionsUsed >= 2
+          extensionsUsed >= EXTENSION_CAP
             ? 'No extensions left today (limit 2)'
             : extending
               ? 'Adding time…'
-              : `Add 30 min (${2 - extensionsUsed} left today)`
+              : EXTENSION_CAP === Infinity ? 'Add 30 min' : `Add 30 min (${2 - extensionsUsed} left today)`
         }
         className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-surface-600 text-surface-200 hover:border-accent-cyan hover:text-accent-cyan disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-surface-600 disabled:hover:text-surface-200 text-xs"
       >
@@ -2464,9 +2475,11 @@ export default function LabRunner() {
             type="button"
             aria-label={sidebarOpen && !terminalFullscreen ? 'Hide lab panel' : 'Show lab panel'}
             aria-expanded={sidebarOpen && !terminalFullscreen}
-            className="text-surface-400 hover:text-white transition-colors"
+            title={sidebarOpen && !terminalFullscreen ? 'Hide lab panel' : 'Show lab panel'}
+            className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-md border border-surface-700 text-xs text-surface-300 hover:text-white hover:border-surface-500 transition-colors"
           >
             {sidebarOpen && !terminalFullscreen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+            <span className="hidden md:inline whitespace-nowrap">{sidebarOpen && !terminalFullscreen ? 'Hide panel' : 'Show panel'}</span>
           </button>
           <h2 className="text-sm font-semibold text-white truncate max-w-[280px]">
             {scenario.title || 'Lab Session'}
@@ -2520,10 +2533,12 @@ export default function LabRunner() {
         <div className={`${
           isMobile
             ? `fixed inset-y-0 left-0 ${simOverlayOpen && sidebarOpen ? 'z-[70]' : 'z-40'} w-80 max-w-[85vw] transform transition-transform ${sidebarOpen && !terminalFullscreen ? 'translate-x-0' : '-translate-x-full'}`
-            : `${sidebarOpen && !terminalFullscreen ? 'w-80' : 'w-0'} transition-all duration-300`
+            : ''
         } overflow-hidden border-r border-surface-700/50 bg-surface-900 shrink-0`}
+          style={isMobile ? undefined : { width: sidebarOpen && !terminalFullscreen ? panelWidth : 0 }}
+          inert={sidebarOpen && !terminalFullscreen ? undefined : ''}
         >
-          <div className="w-80 h-full flex flex-col">
+          <div className="h-full flex flex-col" style={{ width: isMobile ? '20rem' : panelWidth }}>
             {/* Tabs */}
             <div className="flex border-b border-surface-800">
               {[
@@ -2567,7 +2582,19 @@ export default function LabRunner() {
                   )}
                   <div>
                     <h3 className="text-xs font-semibold text-surface-400 uppercase tracking-wider mb-2">Description</h3>
-                    <p className="text-sm text-surface-300 leading-relaxed">{scenario.description || 'Fix the broken server.'}</p>
+                    {(() => {
+                      // Lab briefs are written as "CONTEXT: … ENVIRONMENT: …": show them as sections, not one block.
+                      const sections = parseScenarioSections(scenario.description || '')
+                      if (!sections) {
+                        return <p className="text-sm text-surface-300 leading-relaxed whitespace-pre-line">{scenario.description || 'Fix the broken server.'}</p>
+                      }
+                      return Object.entries(sections).map(([label, body]) => (
+                        <div key={label} className="mb-3">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-surface-500 m-0 mb-1">{label}</p>
+                          <p className="text-sm text-surface-300 leading-relaxed whitespace-pre-line m-0">{body}</p>
+                        </div>
+                      ))
+                    })()}
                   </div>
                   {scenario.objectives && scenario.objectives.length > 0 && (
                     <div>
@@ -2975,15 +3002,14 @@ export default function LabRunner() {
                         </div>
                       )}
 
-                      {/* Review your own run. Opens in a new tab on purpose —
-                          the lab is mid-close-countdown and navigating away
+                      {/* Review your own run. Opens beside the lab on purpose —
+                          it is mid-close-countdown and navigating away
                           would lose the rest of this panel. */}
                       {replayAvailable && (
                         <div className="border-t border-surface-800 pt-4">
                           <a
                             href={`/session-replay/${sessionId}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                            onClick={inPanel(() => openReplayPanel(sessionId))}
                             className="flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-md border border-surface-600 text-surface-200 hover:border-accent-cyan hover:text-accent-cyan text-xs font-medium transition-colors"
                           >
                             <Eye size={13} /> Replay this session
@@ -3104,6 +3130,10 @@ export default function LabRunner() {
           </div>
         </div>
 
+        {!isMobile && sidebarOpen && !terminalFullscreen && (
+          <ResizeHandle label="Resize lab panel" value={panelWidth} min={280} max={640} onChange={setPanelWidth} />
+        )}
+
         <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative">
         {isSimPrimaryLab ? (
           <>
@@ -3156,8 +3186,7 @@ export default function LabRunner() {
               {showSimVmwareLink && (
                 <a
                   href={vmwareServerHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  onClick={inPanel(() => openVmwarePanelFromHref(vmwareServerHref))}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#4fa7e8]/50 text-[#4fa7e8] bg-[#4fa7e8]/10 hover:bg-[#4fa7e8]/20 font-semibold"
                   title={(isNetappLab || isDellemcLab) ? 'The same ESXi hosts and datastores in vCenter — changes on the array show there live' : 'Same server in VMware — add disk/NIC, then return and rescan'}
                 >
@@ -3355,8 +3384,7 @@ export default function LabRunner() {
           {isVmwareLab && (
             <Link
               to={`/vmware/${sessionId}`}
-              target="_blank"
-              rel="noopener noreferrer"
+              onClick={inPanel(() => openVmwarePanel(sessionId, scenario?.slug))}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#4fa7e8]/40 text-[#4fa7e8] bg-[#4fa7e8]/10 hover:bg-[#4fa7e8]/20 text-[10px] font-medium"
             >
               <ExternalLink size={12} /> Open vCenter
@@ -3395,8 +3423,7 @@ export default function LabRunner() {
           {showVmwareCompanionLink && (
             <Link
               to={`/vmware/${sessionId}?scenario=${scenario?.slug || ''}`}
-              target="_blank"
-              rel="noopener noreferrer"
+              onClickCapture={inPanel(() => openVmwarePanel(sessionId, scenario?.slug))}
               onClick={() => toast('After changing VMware hardware, return to the terminal and rescan or reboot so the guest sees it.', { icon: 'i', duration: 7000, ...TOAST })}
               title="This server also lives in VMware. Open vCenter to perform the hypervisor-side step (e.g. add a disk), then return here and rescan/reboot."
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#4fa7e8]/50 text-[#4fa7e8] bg-[#4fa7e8]/10 hover:bg-[#4fa7e8]/20 text-[10px] font-semibold"
@@ -3546,8 +3573,7 @@ export default function LabRunner() {
           {isTerraformSimLab && (
             <Link
               to={`/vmware/${sessionId}?scenario=${scenario?.slug || ''}`}
-              target="_blank"
-              rel="noopener noreferrer"
+              onClick={inPanel(() => openVmwarePanel(sessionId, scenario?.slug))}
               title="Open VMware vSphere — verify VMs created by Terraform apply (vsphere_*)"
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
               style={{ borderColor: 'rgba(113,175,229,.5)', color: '#71afe5', background: 'rgba(113,175,229,.12)' }}
@@ -3723,12 +3749,12 @@ export default function LabRunner() {
             )}
             Check
           </button>
-          {extensionsUsed < 2 && (
+          {extensionsUsed < EXTENSION_CAP && (
             <button
               onClick={handleExtendLab}
               disabled={extending}
               className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-accent-cyan/30 text-accent-cyan bg-accent-cyan/10 hover:bg-accent-cyan/20 disabled:opacity-50"
-              title={`Add 30 min (${2 - extensionsUsed} left today)`}
+              title={EXTENSION_CAP === Infinity ? 'Add 30 min' : `Add 30 min (${2 - extensionsUsed} left today)`}
             >
               {extending ? (
                 <span className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />

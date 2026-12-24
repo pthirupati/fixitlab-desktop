@@ -46,13 +46,14 @@ function BackToLabLink({ sessionId, className, children }) {
   )
 }
 
-export default function JiraTicketPage() {
-  const { issueKey } = useParams()
+export default function JiraTicketPage({ embedded = false, issueKey: issueKeyProp = '', sessionId = '' }) {
+  const params = useParams()
+  const issueKey = embedded ? issueKeyProp : params.issueKey
   const [searchParams] = useSearchParams()
   // Set only when the ticket was opened from inside a running lab
   // (JiraTicketLink sessionId prop). Absent for Dashboard / admin ticket lists,
   // where /dashboard remains the right destination.
-  const labSessionId = searchParams.get('session') || ''
+  const labSessionId = embedded ? sessionId : searchParams.get('session') || ''
   const [ticket, setTicket] = useState(null)
   const [loading, setLoading] = useState(true)
   const [comment, setComment] = useState('')
@@ -144,9 +145,11 @@ export default function JiraTicketPage() {
           <p className="text-sm text-surface-400 mb-6">
             Issue {issueKey} does not exist.
           </p>
-          <BackToLabLink sessionId={labSessionId} className="btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm">
-            <ArrowLeft size={14} /> {labSessionId ? 'Return to lab' : 'Return to FixitLab'}
-          </BackToLabLink>
+          {!embedded && (
+            <BackToLabLink sessionId={labSessionId} className="btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm">
+              <ArrowLeft size={14} /> {labSessionId ? 'Return to lab' : 'Return to FixitLab'}
+            </BackToLabLink>
+          )}
         </div>
       </div>
     )
@@ -155,9 +158,9 @@ export default function JiraTicketPage() {
   const projectKey = (ticket.issue_key || issueKey || 'KAN').split('-')[0]
 
   return (
-    <div className="fx-jira-page font-sans antialiased">
+    <div className={`fx-jira-page font-sans antialiased ${embedded ? '!min-h-full' : ''}`}>
       {/* Jira top navigation — authentic Jira chrome */}
-      <header className="bg-[#0747A6] text-white h-12 flex items-center px-4 gap-4 shadow-sm">
+      {!embedded && <header className="bg-[#0747A6] text-white h-12 flex items-center px-4 gap-4 shadow-sm">
         <div className="flex items-center gap-2 shrink-0">
           <div className="w-7 h-7 bg-white rounded flex items-center justify-center">
             <svg viewBox="0 0 24 24" className="w-5 h-5" fill="#0052CC">
@@ -183,7 +186,7 @@ export default function JiraTicketPage() {
           <Bell size={18} className="opacity-80 hidden sm:block" />
           <FixitLogo to="/dashboard" size="sm" showText={false} className="opacity-90 hover:opacity-100" />
         </div>
-      </header>
+      </header>}
 
       {/* Project breadcrumb bar */}
       <div className="fx-jira-breadcrumb px-4 sm:px-6 py-2.5 flex items-center justify-between">
@@ -192,18 +195,20 @@ export default function JiraTicketPage() {
           <ChevronRight size={14} />
           <span className="text-surface-200 font-medium font-mono">{ticket.issue_key}</span>
         </nav>
-        <BackToLabLink
-          sessionId={labSessionId}
-          className="text-xs text-surface-500 hover:text-accent-cyan flex items-center gap-1 transition-colors"
-        >
-          <ArrowLeft size={12} /> {labSessionId ? 'Back to lab' : 'Back to FixitLab'}
-        </BackToLabLink>
+        {!embedded && (
+          <BackToLabLink
+            sessionId={labSessionId}
+            className="text-xs text-surface-500 hover:text-accent-cyan flex items-center gap-1 transition-colors"
+          >
+            <ArrowLeft size={12} /> {labSessionId ? 'Back to lab' : 'Back to FixitLab'}
+          </BackToLabLink>
+        )}
       </div>
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 animate-fx-rise">
         <p className="fx-page-eyebrow mb-4">Incident ticket</p>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-6">
+        <div className={`grid grid-cols-1 gap-6 ${embedded ? '' : 'lg:grid-cols-[1fr_280px]'}`}>
           {/* Main content */}
           <main className="space-y-4">
             {/* Issue header */}

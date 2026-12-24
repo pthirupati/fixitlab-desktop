@@ -39,9 +39,31 @@ def _indicf5_ready() -> bool:
     return bool(os.environ.get("FIXITLAB_INDICF5_URL"))
 
 
-def synthesize(text: str, voice_code: str = "default", streaming: bool = False) -> TTSResult:
-    """Prefer self-hosted Piper/IndicF5 when configured; else browser."""
+def _desktop_voices() -> list[str]:
+    """Languages the desktop app's own neural voice can speak: those whose pack is downloaded."""
+    from django.conf import settings
+
+    if not getattr(settings, "DESKTOP_MODE", False):
+        return []
+    from .speech import tts
+
+    return [lang for lang in ("en", "hi", "te") if tts.ready(lang)]
+
+
+def synthesize(text: str, voice_code: str = "default", streaming: bool = False, language: str = "en") -> TTSResult:
+    """The desktop neural voice, else self-hosted Piper/IndicF5 when configured, else browser."""
     code = (voice_code or "default").lower()
+    if language in _desktop_voices():
+        try:
+            from .speech import tts
+
+            gender = "f" if "female" in code or "_f_" in code else "m"
+            audio = tts.synthesize(text, language=language, gender=gender)
+            if audio:
+                return TTSResult(provider="local_neural", audio_b64=base64.b64encode(audio).decode("ascii"), mime_type="audio/wav",
+                                 use_browser=False, voice_hint=voice_code or "default")
+        except Exception:
+            logger.warning("on-device voice failed", exc_info=True)
     try:
         from . import voice_stack as vs
 
@@ -94,7 +116,9 @@ def synthesize(text: str, voice_code: str = "default", streaming: bool = False) 
 def tts_config_for_frontend() -> dict:
     piper = _piper_ready()
     indic = _indicf5_ready()
-    uses_server = piper or indic
+    local_languages = _desktop_voices()
+    local = bool(local_languages)
+    uses_server = local or piper or indic
     status = {}
     sim = True
     try:
@@ -105,7 +129,7 @@ def tts_config_for_frontend() -> dict:
     except Exception:
         status = {}
     if uses_server:
-        provider = "piper" if piper else "indicf5"
+        provider = "local_neural" if local else "piper" if piper else "indicf5"
     elif sim:
         provider = "browser_sim"
     else:
@@ -114,6 +138,7 @@ def tts_config_for_frontend() -> dict:
         "tts_provider": provider,
         "uses_paid_apis": False,
         "uses_server_tts": uses_server,
+        "tts_languages": local_languages,
         "simulation": sim and not uses_server,
         "synthesize_endpoint": "/api/interviews/tts/synthesize/" if uses_server else None,
         "streaming_supported": False,

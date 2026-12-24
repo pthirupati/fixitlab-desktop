@@ -15,7 +15,7 @@ export default function VMwareShowcase({ demoHref = '/download' }) {
         <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/50 border border-white/15 text-[10px] font-semibold text-white/90 group-hover:bg-[#2a6ab5]/90 transition-colors">
           <Play size={10} fill="currentColor" stroke="none" /> Get the app
         </div>
-        <div className="fx-vmware-header">
+        <div className="fx-vmware-header" style={{ paddingRight: 112 }}>
           <span className="fx-vmware-header-title">
             <em>vm</em>ware vSphere
           </span>

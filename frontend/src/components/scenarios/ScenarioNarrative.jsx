@@ -2,8 +2,10 @@ import TutorialMermaid from '../tutorials/TutorialMermaid'
 
 /** Parse CONTEXT:/ENVIRONMENT:/SYMPTOM:/OBJECTIVE: labelled scenario text. */
 export function parseScenarioSections(text = '') {
-  const labels = ['CONTEXT', 'ENVIRONMENT', 'SYMPTOM', 'SYMPTOMS', 'OBJECTIVE', 'OBJECTIVES', 'IMPACT', 'TASK']
-  const pattern = new RegExp(`\\b(${labels.join('|')})\\s*:\\s*`, 'gi')
+  const labels = ['CONTEXT', 'ENVIRONMENT', 'SYMPTOM / STARTING STATE', 'SYMPTOM', 'SYMPTOMS', 'OBJECTIVE', 'OBJECTIVES', 'IMPACT', 'TASK']
+  // Briefs with upper-case headings use ordinary words like "Business impact:" in prose: match headings only.
+  const upper = new RegExp(`\\b(${labels.join('|')})\\s*:`).test(text)
+  const pattern = new RegExp(`\\b(${labels.join('|')})\\s*:\\s*`, upper ? 'g' : 'gi')
   const matches = [...text.matchAll(pattern)]
   if (!matches.length) return null
   const sections = {}
@@ -90,7 +92,7 @@ export default function ScenarioNarrative({ scenario }) {
   const blocks = [
     { key: 'context', label: 'Background', text: sections.context },
     { key: 'impact', label: 'Impact', text: sections.impact },
-    { key: 'symptom', label: 'Symptoms', text: sections.symptom || sections.symptoms },
+    { key: 'symptom', label: 'Symptoms', text: sections['symptom / starting state'] || sections.symptom || sections.symptoms },
     { key: 'environment', label: 'Environment', text: sections.environment },
     { key: 'objective', label: 'Your goal', text: sections.objective || sections.objectives || sections.task },
   ].filter((b) => b.text)

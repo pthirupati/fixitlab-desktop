@@ -69,7 +69,10 @@ export default function DesktopSettings() {
     } catch (e) { if (alive.current) setDl({ state: 'error', percent: 0, error: errMsg(e) }); toast.error(errMsg(e)) }
   }
   const openInstaller = async () => {
-    try { await desktopApi.openInstaller(); toast('Installer opened. Close FixItLab, then follow the installer.', { duration: 8000 }) } catch (e) { toast.error(errMsg(e)) }
+    try {
+      const r = await desktopApi.openInstaller()
+      toast(r?.restarting ? 'Installing the update. FixItLab will close and open again by itself.' : 'Installer opened. Close FixItLab, then follow the installer.', { duration: 8000 })
+    } catch (e) { toast.error(errMsg(e)) }
   }
 
   const installPack = async (id) => {
@@ -120,13 +123,14 @@ export default function DesktopSettings() {
           <p className="text-sm text-amber-300 flex items-center gap-2 mt-0"><WifiOff size={14} /> Updates cannot be checked or downloaded right now. Your labs, scenarios and progress still work. Use “Check for updates” to retry.</p>
         )}
         {upd?.error && <p role="alert" className="text-sm text-amber-300 mt-0">{upd.error}</p>}
+        {upd?.failed_version && <p role="alert" className="text-sm text-amber-300 mt-0">Version {upd.failed_version} did not start, so the previous version was restored. Your progress is unchanged.</p>}
         {app && (
           <div className="rounded-xl border border-white/10 p-3 mb-3">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="m-0 text-sm font-semibold text-white">App version {app.current}</p>
                 <p className="m-0 text-xs text-surface-400">
-                  {app.update_available ? `Version ${app.latest} is available${app.required ? ' (required)' : ''}` : app.latest ? 'You are up to date.' : conn.online === false ? 'Latest version unknown while offline' : 'You have the latest version'}
+                  {app.update_available ? `Version ${app.latest} is available${app.required ? ' (required)' : ''}` : app.latest ? 'You are up to date.' : conn.online === false ? 'Latest version unknown while offline' : upd.error ? 'Latest version could not be checked' : 'You have the latest version'}
                 </p>
               </div>
               {app.update_available && app.download_url && dl?.state !== 'done' && (
@@ -138,8 +142,8 @@ export default function DesktopSettings() {
             {app.update_available && app.notes && <p className="text-xs text-surface-300 mt-2 mb-0 whitespace-pre-line">{app.notes}</p>}
             {dl?.state === 'running' && <div className="mt-3"><ProgressBar percent={dl.percent ?? 0} label={dl.message} /></div>}
             {dl?.state === 'error' && <p role="alert" className="text-xs text-red-300 mt-2 mb-0">{dl.error} <button className="underline" onClick={downloadApp}>Retry</button></p>}
-            {dl?.state === 'done' && <p className="text-xs text-emerald-300 mt-2 mb-0">Downloaded and checksum verified. Choose Install, close FixItLab, and follow the installer. Your progress is kept.</p>}
-            {app.update_available && dl?.state !== 'done' && <p className="text-xs text-surface-500 mt-2 mb-0">{conn.online ? 'Your progress is kept. The installer is checked against its published checksum before it opens.' : 'You are offline. Reconnect to download this update.'}</p>}
+            {dl?.state === 'done' && <p className="text-xs text-emerald-300 mt-2 mb-0">Downloaded and verified. {upd.in_place ? 'Choose Install: FixItLab updates itself and restarts.' : 'Choose Install to open the installer, close FixItLab and follow its steps.'} Your progress is kept.</p>}
+            {app.update_available && dl?.state !== 'done' && <p className="text-xs text-surface-500 mt-2 mb-0">{conn.online ? 'Your progress is kept. The download is checked against the signed update list before it is installed.' : 'You are offline. Reconnect to download this update.'}</p>}
           </div>
         )}
         {packs.length > 0 && <h3 className="text-sm font-semibold text-white mt-4 mb-2">Scenario &amp; content packs</h3>}

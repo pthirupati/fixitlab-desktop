@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { openVmwarePanel } from '../../store/sidePanelStore'
 import { terraformApi } from '../../api/terraform'
 import toast from 'react-hot-toast'
 import { useConfirm } from '../../hooks/useConfirm'
@@ -361,7 +362,7 @@ export default function TerraformWorkspaceIde({
       }
     }
     if (key === 'vmware' && sessionId) {
-      window.open(`/vmware/${sessionId}?scenario=${scenario?.slug || ''}`, '_blank', 'noopener,noreferrer')
+      openVmwarePanel(sessionId, scenario?.slug)
     } else if ((key === 'maas' || key === 'lxd' || key === 'baremetal') && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('fixitlab:open-companion', { detail: { kind: 'baremetal' } }))
     }

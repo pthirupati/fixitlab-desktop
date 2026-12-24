@@ -21,7 +21,7 @@ const SECTIONS = [
   { key: 'technologies', to: '/technologies', label: 'Technologies', icon: Layers, unit: 'technologies',
     load: () => scenarioApi.getTechnologies().then((d) => asList(d, 'technologies').filter((t) => !t.coming_soon).length) },
   { key: 'scenarios', to: '/scenarios', label: 'Scenarios', icon: Target, unit: 'hands-on labs',
-    load: () => scenarioApi.getScenarios().then((d) => d?.count) },
+    load: () => scenarioApi.getScenarios({ scoring: 'all' }).then((d) => d?.count) },
   { key: 'tutorials', to: '/tutorials', label: 'Tutorials', icon: BookOpen, unit: 'tutorials',
     load: () => tutorialApi.list().then((d) => d.tutorials.length) },
   { key: 'certifications', to: '/certifications', label: 'Certifications', icon: Award, unit: 'tracks',

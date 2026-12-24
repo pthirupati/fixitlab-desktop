@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { interviewsApi } from '../../api/interviews'
 import { adminApi } from '../../api/admin'
@@ -12,14 +12,7 @@ import {
   resumeSpeechSynthesis,
   detectSpeechCapabilities,
 } from '../../hooks/useInterviewVoice'
-import {
-  getMediaErrorMessage,
-  isMediaDevicesSupported,
-  isPermissionDeniedError,
-  requestUserMedia,
-  stopMediaStream,
-  streamHasLiveTrack,
-} from '../../utils/mediaDevices'
+import { getMediaErrorMessage, isMediaDevicesSupported, stopMediaStream, streamHasLiveTrack } from '../../utils/mediaDevices'
 import { pickBackchannel } from '../../utils/interviewBackchannel'
 import InterviewVideoPreview from '../../components/interviews/InterviewVideoPreview'
 import InterviewerTile from '../../components/interviews/room/InterviewerTile'
@@ -27,8 +20,9 @@ import TurnStatus from '../../components/interviews/room/TurnStatus'
 import HeardPanel from '../../components/interviews/room/HeardPanel'
 import VoiceProblemBanner from '../../components/interviews/room/VoiceProblemBanner'
 import RoomSettingsPanel from '../../components/interviews/room/RoomSettingsPanel'
-import MicLevelMeter from '../../components/interviews/room/MicLevelMeter'
-import MicTest from '../../components/interviews/room/MicTest'
+import PreJoinLobby from '../../components/interviews/room/PreJoinLobby'
+import VoicePackCard from '../../components/interviews/room/VoicePackCard'
+import SmartInterviewerCard from '../../components/interviews/room/SmartInterviewerCard'
 import { IS_DESKTOP } from '../../desktop/env'
 import { CandidateCaption, InterimLine } from '../../components/interviews/room/LiveCaptions'
 import { createStore } from '../../hooks/interview/interimStore'
@@ -58,6 +52,19 @@ import { usePageTitle } from '../../hooks/usePageTitle'
 const HOLD_MAX_MS = 90000
 const POST_SPEECH_SETTLE_MS = 250   // let the speaker tail die before the mic opens
 const TURN_MODE_KEY = 'fixitlab.interview.turnMode'
+const BARGE_IN_KEY = 'fixitlab.interview.bargeIn'
+function loadBargeIn() {
+  try { return localStorage.getItem(BARGE_IN_KEY) === 'on' } catch { return false }
+}
+const LANGUAGE_KEY = 'fixitlab.interview.language'
+function loadLanguage() {
+  try { return localStorage.getItem(LANGUAGE_KEY) || '' } catch { return '' }
+}
+const SPEAKER_TEST_LINE = {
+  en: 'Hi, this is how I will sound during your interview. If you can hear me, you are ready to join.',
+  hi: 'नमस्ते, interview में मेरी आवाज़ ऐसी सुनाई देगी। अगर आप मुझे सुन पा रहे हैं, तो आप तैयार हैं।',
+  te: 'నమస్కారం, interview లో నా గొంతు ఇలా వినిపిస్తుంది. నేను మీకు వినిపిస్తే, మీరు సిద్ధంగా ఉన్నారు.',
+}
 function loadTurnMode() {
   try { return localStorage.getItem(TURN_MODE_KEY) === 'push_to_talk' ? 'push_to_talk' : 'hands_free' } catch { return 'hands_free' }
 }
@@ -124,12 +131,26 @@ function assessTranscriptClarity(text, result) {
   const words = t.split(/\s+/).filter(Boolean)
   if (result?.had_speech && words.length <= 1 && !/^(yes|no|ok|okay)$/i.test(t)) return 'unclear'
   if (result?.reason === 'error' && result?.had_speech) return 'unclear'
-  const alpha = (t.match(/[a-zA-Z]/g) || []).length
+  // Letters and their vowel marks in any script: Hindi and Telugu answers are clear speech too.
+  const alpha = (t.match(/[\p{L}\p{M}]/gu) || []).length
   if (t.length > 8 && alpha / t.length < 0.55) return 'unclear'
   return 'ok'
 }
 
-export default function InterviewRoom() {
+// What "Repeat" says for the candidate, in the interview language (the engine recognises each).
+const REPEAT_LINE = {
+  en: 'Could you repeat the question, please?',
+  hi: 'क्या आप सवाल दोबारा पूछ सकते हैं?',
+  te: 'ప్రశ్న మళ్ళీ అడగగలరా?',
+}
+
+/** A new round is a new join: its own lobby, with camera and microphone off. */
+export default function InterviewRoomRoute() {
+  const { roundId } = useParams()
+  return <InterviewRoom key={roundId} />
+}
+
+function InterviewRoom() {
   const { roundId } = useParams()
   const [searchParams] = useSearchParams()
   const observerToken = searchParams.get('observer')
@@ -170,7 +191,7 @@ export default function InterviewRoom() {
   const bargedInRef = useRef(false)        // guard: only barge in once per utterance
   const silenceTimerRef = useRef(null)     // skip-on-silence countdown
   const awaitingAnswerRef = useRef(false)  // true while a question is open
-  const answerRef = useRef('')             // live mirror of the answer box
+  const answerRef = useRef('')             // live mirror of what is being said
   const bargeInHandlerRef = useRef(null)   // latest barge-in action (set below)
   const [mediaStream, setMediaStream] = useState(null)
   const [recordingReady, setRecordingReady] = useState(false)
@@ -186,13 +207,25 @@ export default function InterviewRoom() {
     config: voiceConfig,
     interimStore,
     isSpeaking, isListening, isTranscribing,
-    browserVoices, naturalVoices, selectedVoiceURI, selectVoice,
+    browserVoices, naturalVoices, selectedVoiceURI, selectVoice, refreshConfig,
   } = useInterviewVoice({ trackInterimState: false })
   // Turn-taking UI state. `countdownStore` is a store (not state): it updates ~7x/s
   // while the end-of-answer window drains and only the countdown bar subscribes.
   const countdownStore = useMemo(() => createStore(null), [])
   const [turnMode, setTurnMode] = useState(loadTurnMode)
-  const typingAnswerRef = useRef(false)
+  // Interrupting by voice is off unless asked for: without headphones the interviewer's own voice
+  // reaches the microphone and cuts it off mid-sentence.
+  const [bargeInOn, setBargeInOn] = useState(loadBargeIn)
+  const bargeInOnRef = useRef(bargeInOn)
+  bargeInOnRef.current = bargeInOn
+  const changeBargeIn = (on) => {
+    setBargeInOn(on)
+    try { localStorage.setItem(BARGE_IN_KEY, on ? 'on' : 'off') } catch { /* private mode */ }
+  }
+  const unsentRef = useRef('')          // an answer the server did not accept, kept for "send again"
+  const stageRef = useRef('')
+  const mountedRef = useRef(true)
+  const [voicePackReady, setVoicePackReady] = useState(null)
   const turnModeRef = useRef(turnMode)
   turnModeRef.current = turnMode
   const [relaxedPace, setRelaxedPace] = useState(false)
@@ -237,7 +270,6 @@ export default function InterviewRoom() {
 
   const [round, setRound] = useState(null)
   const [messages, setMessages] = useState([])
-  const [answer, setAnswer] = useState('')
   const [micOn, setMicOn] = useState(false)
   const [cameraOn, setCameraOn] = useState(false)
   // "Mute interviewer" — silences TTS output while keeping the live caption and
@@ -266,6 +298,9 @@ export default function InterviewRoom() {
   const [hostFeedback, setHostFeedback] = useState('')
   const [consentAccepted, setConsentAccepted] = useState(false)
   const [interviewLanguage, setInterviewLanguage] = useState('en')
+  // Read through a ref: the voice loop runs closures created before the language was chosen.
+  const languageRef = useRef('en')
+  languageRef.current = interviewLanguage
   const [showReschedule, setShowReschedule] = useState(false)
   const [rescheduleAt, setRescheduleAt] = useState('')
   const [mediaError, setMediaError] = useState('')
@@ -275,7 +310,6 @@ export default function InterviewRoom() {
   // engine returns an instant coaching tip after each answer.
   const [practiceMode, setPracticalCoaching] = useState(false)
   const [coaching, setCoaching] = useState(null)
-  const [typingAnswer, setTypingAnswer] = useState(false)
   const [mobileTranscriptOpen, setMobileTranscriptOpen] = useState(false)
   const [speechSupported, setSpeechSupported] = useState(true)
   const [ttsSupported, setTtsSupported] = useState(true)
@@ -307,7 +341,6 @@ export default function InterviewRoom() {
     const t = setTimeout(() => setVoicesMissing(!window.speechSynthesis.getVoices().length), 4000)
     return () => clearTimeout(t)
   }, [browserVoices.length])
-  const typedByCapsRef = useRef(false)
   useEffect(() => {
     const caps = detectSpeechCapabilities()
     const sttOk = (caps.stt || serverStt) && sttLanguageOk
@@ -315,15 +348,12 @@ export default function InterviewRoom() {
     noTtsRef.current = !ttsOk
     setSpeechSupported(sttOk)
     setTtsSupported(ttsOk)
-    if (!sttOk) {
-      typedByCapsRef.current = true
-      setTypingAnswer(true)
-    } else if (typedByCapsRef.current) {
-      // The capability config arrived after we defaulted to Type mode.
-      typedByCapsRef.current = false
-      setTypingAnswer(false)
-    }
   }, [serverStt, serverTts, sttLanguageOk, voicesMissing])
+
+  const onVoicePack = useCallback((ready) => {
+    setVoicePackReady(ready)
+    if (ready) refreshConfig()
+  }, [refreshConfig])
 
   useEffect(() => {
     if (!isMediaDevicesSupported()) return
@@ -352,8 +382,6 @@ export default function InterviewRoom() {
   // Keep refs in sync so the VAD loop and timers see current speaking/listening.
   useEffect(() => { isSpeakingRef.current = isSpeaking }, [isSpeaking])
   useEffect(() => { isListeningRef.current = isListening }, [isListening])
-  useEffect(() => { answerRef.current = answer }, [answer])
-  typingAnswerRef.current = typingAnswer
   // Mirror practical mode + the persona voice so the host-sync poll can read the
   // latest value WITHOUT listing them as effect deps. Previously `practicalMode`
   // (which toggles mid-interview) was a dependency of the 3s poll, so every
@@ -379,33 +407,10 @@ export default function InterviewRoom() {
     ? messages.filter(m => m?.content && (m.role === 'candidate' || m.role === 'interviewer'))
     : []
 
-  // Proactively request permissions when preflight loads — triggers the browser
-  // dialog immediately (like Google Meet), before the user clicks any button.
-  // Goes through the same acquireMedia() path as the buttons so a grant attaches
-  // the stream and clears any error automatically (no manual re-click needed).
   useEffect(() => {
-    if (observerMode && !preflight && isMediaDevicesSupported()) {
-      acquireMedia('both', { silent: true })
-    }
-  }, [observerMode]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (!preflight || observerMode || !isMediaDevicesSupported()) return
-    acquireMedia('both', { silent: true })
-  }, [preflight]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Recover automatically when a device is plugged in or permission is granted
-  useEffect(() => {
-    if ((!preflight && !observerMode) || !navigator.mediaDevices?.addEventListener) return
-    const onDeviceChange = () => {
-      if (!micOn || !cameraOn) acquireMedia('both', { silent: true })
-    }
-    navigator.mediaDevices.addEventListener('devicechange', onDeviceChange)
-    return () => navigator.mediaDevices.removeEventListener('devicechange', onDeviceChange)
-  }, [preflight, observerMode, micOn, cameraOn]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
       stopMediaStream(streamRef.current)
       streamRef.current = null
       setMediaStream(null)
@@ -467,7 +472,8 @@ export default function InterviewRoom() {
         if (speakingNow && audibleNow !== wasAudible) detector.audio(audibleNow, now)
         wasSpeaking = speakingNow
         wasAudible = audibleNow
-        if (speakingNow && turnModeRef.current !== 'push_to_talk' && !bargedInRef.current && detector.feed(level, now)) {
+        if (speakingNow && bargeInOnRef.current && turnModeRef.current !== 'push_to_talk' && !bargedInRef.current
+            && detector.feed(level, now)) {
           bargedInRef.current = true
           bargeInHandlerRef.current?.()
         }
@@ -515,114 +521,84 @@ export default function InterviewRoom() {
     setCameraOn(!!videoTrack?.enabled)
   }
 
-  // Single, serialized media-acquisition path used by the proactive prompt, the
-  // Enable/Mic/Camera buttons, the in-room toggles, and "Try again". Centralizing
-  // it guarantees: (1) only one getUserMedia runs at a time, (2) a successful
-  // stream is authoritative — we attach it and clear any error, and (3) the
-  // "blocked" error is only shown after a real getUserMedia rejection, never
-  // because of a race with another in-flight request.
-  const acquireMedia = (type = 'both', { silent = false } = {}) => {
-    // Coalesce concurrent callers onto the in-flight promise.
+  // Devices are opened only by the candidate's own clicks, one kind at a time.
+  const enableDevice = (kind, deviceId) => {
     if (mediaInFlightRef.current) return mediaInFlightRef.current
-
-    const constraints =
-      type === 'audio' ? { audio: selectedAudioId ? { deviceId: { exact: selectedAudioId } } : true, video: false } :
-      type === 'video' ? { audio: false, video: selectedVideoId ? { deviceId: { exact: selectedVideoId } } : true } :
-      {
-        audio: selectedAudioId ? { deviceId: { exact: selectedAudioId } } : true,
-        video: selectedVideoId ? { deviceId: { exact: selectedVideoId } } : true,
-      }
-
     const run = async () => {
-      // Camera/microphone access requires HTTPS (or localhost).
-      const host = window.location.hostname
-      if (window.location.protocol !== 'https:' && host !== 'localhost' && host !== '127.0.0.1') {
-        const msg = 'Camera and microphone access requires a secure (HTTPS) connection. Please open this page over HTTPS and try again.'
-        setMediaError(msg)
-        if (!silent) toast.error(msg)
-        return
-      }
       if (!isMediaDevicesSupported()) {
-        const msg = getMediaErrorMessage({ name: 'NotSupportedError' })
-        setMediaError(msg)
-        if (!silent) toast.error(msg)
+        setMediaError(getMediaErrorMessage({ name: 'NotSupportedError' }))
         return
       }
-
       setMediaLoading(true)
       try {
-        // requestUserMedia falls back gracefully (e.g. video fails -> audio-only)
-        // and merges into the existing stream.
-        const { stream, audio, video } = await requestUserMedia(constraints, streamRef.current)
-        stream.getAudioTracks().forEach((t) => { t.enabled = true })
-        stream.getVideoTracks().forEach((t) => { t.enabled = true })
-        syncMediaState(stream)
-        // Success is authoritative: clear any stale "blocked" banner.
+        const device = deviceId ? { deviceId: { exact: deviceId } } : {}
+        const next = await navigator.mediaDevices.getUserMedia(kind === 'audio'
+          ? { audio: { ...device, echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false }
+          : { audio: false, video: { ...device, width: { ideal: 1280 }, height: { ideal: 720 } } })
+        if (!mountedRef.current) { stopMediaStream(next); return }
+        const previous = streamRef.current?.getTracks() || []
+        previous.filter((t) => t.kind === kind).forEach((t) => t.stop())
+        const kept = previous.filter((t) => t.kind !== kind && t.readyState === 'live')
+        syncMediaState(new MediaStream([...kept, ...next.getTracks()]))
         setMediaError('')
-        if (!silent) {
-          if (audio && video) toast.success('Camera and microphone ready')
-          else if (video) toast.success('Camera enabled')
-          else if (audio) toast.success('Microphone enabled')
-        }
+        setVoiceProblem(null)
       } catch (err) {
-        // If a working track already exists (e.g. a concurrent/prior request
-        // succeeded, or video failed but audio is live), do NOT paint an error.
-        if (streamHasLiveTrack(streamRef.current, constraints) ||
-            streamHasLiveTrack(streamRef.current)) {
-          syncMediaState(streamRef.current)
-          setMediaError('')
-          return
-        }
-        const msg = getMediaErrorMessage(err)
-        setMediaError(msg)
-        // Only nag with a toast for a genuine permission denial, and never on
-        // the silent auto-prompt (the user may simply not have answered yet).
-        if (!silent && isPermissionDeniedError(err)) toast.error(msg)
+        setMediaError(getMediaErrorMessage(err))
+        if (kind === 'audio') setVoiceProblem(describeVoiceFailure(err))
       } finally {
         setMediaLoading(false)
       }
     }
-
     const promise = run().finally(() => { mediaInFlightRef.current = null })
     mediaInFlightRef.current = promise
     return promise
   }
 
-  const enableMic = () => acquireMedia('audio')
-  const enableCamera = () => acquireMedia('video')
-  const enableMedia = () => acquireMedia('both')
-
-  // Switch (or re-acquire) the microphone. requestUserMedia() ignores deviceId
-  // constraints and will not replace an existing audio track, so the old picker
-  // never actually changed device; this does the swap directly and builds a NEW
-  // MediaStream so the VAD / meter / recorder effects rebind to the new track.
-  const switchAudioDevice = async (deviceId) => {
-    setSelectedAudioId(deviceId)
-    if (!isMediaDevicesSupported()) return
-    try {
-      const next = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
-          echoCancellation: true, noiseSuppression: true, autoGainControl: true,
-        },
-        video: false,
-      })
-      const prev = streamRef.current
-      const tracks = [...next.getAudioTracks(), ...(prev ? prev.getVideoTracks() : [])]
-      prev?.getAudioTracks().forEach((t) => t.stop())
-      syncMediaState(new MediaStream(tracks))
-      setMediaError('')
-      setVoiceProblem(null)
-    } catch (err) {
-      setVoiceProblem(describeVoiceFailure(err))
-    }
+  // Stops the track, so the device's indicator light goes out.
+  const disableDevice = (kind) => {
+    const tracks = streamRef.current?.getTracks() || []
+    tracks.filter((t) => t.kind === kind).forEach((t) => t.stop())
+    const kept = tracks.filter((t) => t.kind !== kind)
+    syncMediaState(kept.length ? new MediaStream(kept) : null)
   }
 
-  // Banner recovery: re-acquire a dead mic, leave Type mode, and reopen the turn.
+  // Used by the live-host controls, which are explicit clicks too.
+  const acquireMedia = async (type) => {
+    if (type !== 'video') await enableDevice('audio', selectedAudioId)
+    if (type !== 'audio') await enableDevice('video', selectedVideoId)
+  }
+
+  const toggleCamera = () => (cameraOn ? disableDevice('video') : enableDevice('video', selectedVideoId))
+  const switchAudioDevice = (deviceId) => {
+    setSelectedAudioId(deviceId)
+    if (micOn) enableDevice('audio', deviceId)
+  }
+  const switchVideoDevice = (deviceId) => {
+    setSelectedVideoId(deviceId)
+    if (cameraOn) enableDevice('video', deviceId)
+  }
+
+  const changeLanguage = async (next) => {
+    setInterviewLanguage(next)
+    try { localStorage.setItem(LANGUAGE_KEY, next) } catch { /* private mode */ }
+    setVoicePackReady(null)
+    setSoundVerified(false)
+    try {
+      const updated = await interviewsApi.setRoundLanguage(roundId, next)
+      setRound((prev) => ({ ...prev, ...updated }))
+    } catch { /* startRound still sends it */ }
+  }
+
+  // Voice problem recovery: reopen a dead microphone, send a kept answer, or listen again.
   const retryVoice = async () => {
     setVoiceProblem(null)
-    if (!streamHasLiveTrack(streamRef.current, { audio: true })) await switchAudioDevice(selectedAudioId)
-    setTypingAnswer(false)
+    if (!streamHasLiveTrack(streamRef.current, { audio: true })) await enableDevice('audio', selectedAudioId)
+    if (unsentRef.current) {
+      const text = unsentRef.current
+      unsentRef.current = ''
+      submitAnswer(text)
+      return
+    }
     awaitingAnswerRef.current = true
     voiceAnswerRef.current?.()
   }
@@ -654,7 +630,10 @@ export default function InterviewRoom() {
     interviewsApi.getRound(roundId, { signal: controller.signal }).then((data) => {
       if (!active) return
       setRound(data)
-      if (data?.language) setInterviewLanguage(data.language)
+      // A round not yet started takes the language chosen last time; a running one keeps its own.
+      const preferred = data?.status !== 'in_progress' && loadLanguage()
+      if (preferred && preferred !== data?.language) changeLanguage(preferred)
+      else if (data?.language) setInterviewLanguage(data.language)
       // Reconnect (audit L420): the round survives a refresh server-side, but the
       // room used to come back as a blank pre-interview check with the transcript
       // gone. Rehydrate it here so the candidate can read what was already said.
@@ -924,8 +903,7 @@ export default function InterviewRoom() {
       if (!(t instanceof HTMLElement)) return
       // Answer box, practical code/command editors, or any contenteditable in the room.
       const isAnswer =
-        t.id === 'interview-answer-input'
-        || t.closest?.('[data-interview-answer="1"]')
+        t.closest?.('[data-interview-answer="1"]')
         || t.closest?.('.cm-editor')
         || t.isContentEditable
       if (!isAnswer) return
@@ -994,10 +972,10 @@ export default function InterviewRoom() {
     const iv = setInterval(() => {
       interviewsApi.reportAv(roundId, micOn, cameraOn).then(res => {
         if (res.ended) {
-          toast.error('Interview ended — camera/mic required')
+          toast.error('Interview ended: the microphone was off too long')
           navigate(`/interviews/round/${roundId}/report`)
         } else if (res.action === 'warn') {
-          toast('Enable mic and camera within 5 minutes', { icon: '⚠️' })
+          toast('Turn your microphone on within 5 minutes to continue', { icon: '⚠️' })
         }
       }).catch(() => {})
     }, 30000)
@@ -1027,8 +1005,8 @@ export default function InterviewRoom() {
   }, [started, preflight])
 
   const beginInterview = async () => {
-    if (!micOn || !cameraOn) {
-      toast.error('Enable microphone and camera first')
+    if (!micOn) {
+      toast.error('Turn on your microphone first')
       return
     }
     // User gesture — hard-unlock TTS and HOLD the synth queue across startRound().
@@ -1036,7 +1014,8 @@ export default function InterviewRoom() {
     // Chrome's autoplay grant is tied to a real utterance, not only a silent prime.
     unlockSpeech()
     holdSpeechUnlock()
-    const gestureWarm = speak(
+    // The neural voice needs no warm-up line; the browser voice does.
+    const gestureWarm = serverTts ? Promise.resolve() : speak(
       `Hi, this is ${round?.persona_name || 'your interviewer'}. One moment while we begin.`,
       round?.persona_voice_id,
     ).catch(() => ({ spoken: false }))
@@ -1056,6 +1035,7 @@ export default function InterviewRoom() {
       reassertSpeechUnlockAfterAwait()
       setRound(data)
       const { messages: msgs, resuming } = mergeStartTranscript(data)
+      unsentRef.current = ''
       // Mark bootstrap messages BEFORE setStarted so syncHost cannot cancelSpeech
       // on the same intro/first_question we are about to speak locally.
       for (const m of msgs) {
@@ -1111,8 +1091,7 @@ export default function InterviewRoom() {
   }
 
   // text === '' (explicit, e.g. skip-on-silence) submits an empty answer the
-  // engine scores as "skipped" and advances. A null/undefined text falls back
-  // to the typed box and must be non-empty.
+  // engine scores as "skipped" and advances.
   //
   // WS5: pass { asQuestion: true } when the candidate is ASKING the interviewer
   // (Ask a question / Repeat that, or a barge-in classified as a question). The
@@ -1128,7 +1107,7 @@ export default function InterviewRoom() {
     bargeIn = false,
   } = {}) => {
     const isSkip = text === '' && !forceAdvance
-    const ans = (text === '' && forceAdvance) ? '' : (isSkip ? '' : (text ?? answer).trim())
+    const ans = (text || '').trim()
     if (!forceAdvance && !audioUnclear && !isSkip && !ans) return
     // A candidate question is never a skip — guard so '' can't be sent as one.
     const isQuestion = asQuestion && !isSkip && !!ans
@@ -1139,7 +1118,7 @@ export default function InterviewRoom() {
     stopListening()
     awaitingAnswerRef.current = false
     setProcessing(true)
-    setAnswer('')
+    unsentRef.current = ''
     // Reset ask-mode now that we've consumed it for this turn.
     askModeRef.current = false
     setAskMode(false)
@@ -1202,12 +1181,12 @@ export default function InterviewRoom() {
           })
         }
       }
-      setMessages(m => [
-        ...m,
-        res.candidate_message,
-        res.interviewer_reply,
-        ...(advanced ? [res.next_question] : []),
-      ].filter(Boolean))
+      // The host-sync poll may already have added some of these.
+      setMessages((m) => {
+        const have = new Set(m.map((x) => x.id))
+        const fresh = [res.candidate_message, res.interviewer_reply, advanced ? res.next_question : null]
+        return [...m, ...fresh.filter((x) => x && !have.has(x.id))]
+      })
       for (const m of [res.candidate_message, res.interviewer_reply, res.next_question].filter(Boolean)) {
         if (m?.id) processedHostMsgRef.current.add(m.id)
       }
@@ -1218,10 +1197,17 @@ export default function InterviewRoom() {
           })
         } else {
           awaitingAnswerRef.current = true
-          if (micOn && !practicalMode && !typingAnswer) {
+          if (micOn && !practicalMode) {
             setTimeout(() => voiceAnswer(), 400)
           }
         }
+        return
+      }
+      stageRef.current = turn.stage || stageRef.current
+      // The interviewer has said goodbye: speak it, then close the round.
+      if (turn.stage === 'done') {
+        await speakThenListen(turn.replyText || res.reply, { autoListen: false, thinkingDelayMs, chunks: turn.chunks })
+        if (mountedRef.current) endInterview({ reason: 'completed' })
         return
       }
       if (advanced) {
@@ -1249,13 +1235,12 @@ export default function InterviewRoom() {
         // Same question stands. Speak the clarification/reply, then re-open the
         // mic so the candidate can now answer the (unchanged) question — but
         // only when we're not in a practical question (they work in the lab).
-        if (audioUnclear && unclearAudioCountRef.current >= 4 && !typingAnswer) {
+        if (audioUnclear && unclearAudioCountRef.current >= 4) {
           const now = Date.now()
           if (now - audioCutoutToastAtRef.current > 90_000) {
             audioCutoutToastAtRef.current = now
-            toast('Audio keeps cutting out — try Type mode below if that\'s easier.', { icon: '⌨️', duration: 6000 })
+            toast('Audio keeps cutting out. Check your microphone under Audio.', { icon: '🎤', duration: 6000 })
           }
-          if (unclearAudioCountRef.current >= 6) setTypingAnswer(true)
         }
         await speakThenListen(
           turn.replyText || res.reply,
@@ -1271,18 +1256,17 @@ export default function InterviewRoom() {
         navigate(`/interviews/round/${roundId}/report`, { state: { report: data.report } })
         return
       }
-      // The input was cleared optimistically above. A network error, a throttle (429) or a
-      // double-submit (409) used to throw the candidate's answer away with only a toast;
-      // put it back so nothing they typed or said is lost, and let them retry.
-      if (ans && !isQuestion) setAnswer((prev) => prev || ans)
-      awaitingAnswerRef.current = true
-      if (status === 409) {
-        toast.error('Still processing your previous answer — give it a moment, then send again.')
-      } else if (status === 429) {
-        toast.error('You are sending answers too quickly — wait a moment, then send again.')
-      } else {
-        toast.error('Could not send answer — your text is still in the box, press send to retry.')
-      }
+      // A network error, a throttle (429) or a double-submit (409) must not lose what was said:
+      // keep it and offer to send it again.
+      if (ans && !isQuestion) unsentRef.current = ans
+      awaitingAnswerRef.current = false
+      setVoiceProblem({
+        kind: 'send', title: 'Your answer was not sent',
+        message: status === 429 ? 'That was too quick. Wait a moment, then send it again.'
+          : status === 409 ? 'The previous answer is still being processed. Wait a moment, then send it again.'
+            : 'The answer could not be delivered. It has been kept, so you can send it again.',
+        actions: ['retry'],
+      })
     } finally {
       setProcessing(false)
     }
@@ -1295,7 +1279,9 @@ export default function InterviewRoom() {
   // fallback. Browser SpeechRecognition by default; when uses_server_stt is on,
   // listenLive records + transcribes via /stt/transcribe/ (no paid STT).
   const voiceAnswer = async () => {
-    if (isListening) {
+    // The ref, not the state: the turn after a Repeat is opened from a render in which
+    // the mic was still on, and would otherwise be "stopped" instead of started.
+    if (isListeningRef.current) {
       // Manual "done" affordance — finalize the current capture immediately.
       stopListening()
       return
@@ -1317,7 +1303,7 @@ export default function InterviewRoom() {
     // time" mode, frozen by "I'm still thinking", and absent in push-to-talk.
     // Interim text goes to the caption store, not React state.
     const result = await listenLive(streamRef.current, {
-      locale: interviewLocale(round?.language || interviewLanguage),
+      locale: interviewLocale(languageRef.current),
       minSpeechMs: 600,
       // Recorded answers get three minutes (the upload limit allows five).
       ...(voiceConfig?.uses_server_stt ? { maxDuration: 180000 } : {}),
@@ -1332,13 +1318,13 @@ export default function InterviewRoom() {
     })
     countdownStore.set(null)
     if (result?.reason === 'unsupported') {
-      // Keep the interview going in Type mode, and say why + how to recover.
-      setTypingAnswer(true)
+      awaitingAnswerRef.current = false
       setVoiceProblem(describeVoiceFailure({ reason: 'unsupported' }))
       return
     }
     if (result?.error_code === 'stt_unavailable' || (result?.reason === 'error' && !result?.transcript)) {
-      setTypingAnswer(true)
+      // Wait for the candidate to choose a recovery; reopening the mic at once would loop.
+      awaitingAnswerRef.current = false
       setVoiceProblem(describeVoiceFailure(result))
       return
     }
@@ -1346,15 +1332,11 @@ export default function InterviewRoom() {
     // If the skip-silence timer (or a manual skip / barge-in) already resolved
     // this turn, awaitingAnswerRef is false — don't submit again even if late
     // STT text arrives. Closes the double-submit race.
-    if (!awaitingAnswerRef.current) {
-      setAnswer('')
-      return
-    }
+    if (!awaitingAnswerRef.current) return
     // Barge-in that turned out to be a cough, noise, or an "mm-hm / go on":
     // the interviewer picks up where it was cut off instead of dropping the question.
     if (bargedInRef.current && decideAfterBargeIn({ text, remainingChunks: lastBargeRemainingRef.current }) === 'resume') {
       bargedInRef.current = false
-      setAnswer('')
       const r = await resumeSpeechRef.current?.()
       if (r?.status === 'completed' && awaitingAnswerRef.current && !isListeningRef.current
           && turnModeRef.current !== 'push_to_talk') {
@@ -1383,13 +1365,9 @@ export default function InterviewRoom() {
     } else if (result?.reason === 'silence' || result?.reason === 'manual') {
       // The mic reopens by itself; say why, so the candidate repeats the answer.
       if (result.had_speech) toast('I did not catch that. Please say it again.', { icon: '🎤' })
-      setAnswer('')
-    } else {
-      // Recognizer ended with nothing captured (e.g. the candidate clicked Done
-      // before speaking). Don't submit an empty answer here — leave the
-      // skip-silence timer running so a truly idle turn still advances the round.
-      setAnswer('')
     }
+    // Otherwise the recogniser ended with nothing (e.g. "Done" before speaking): the silence
+    // timer keeps running, so a truly idle turn still advances the round.
   }
   voiceAnswerRef.current = voiceAnswer
 
@@ -1466,24 +1444,24 @@ export default function InterviewRoom() {
   }, [started, observerMode, turnMode])
 
   // A microphone that disappears mid-interview (unplugged, revoked) must say so
-  // and keep the interview going in Type mode instead of silently going deaf.
+  // and offer to reconnect instead of silently going deaf.
   useEffect(() => {
     const track = mediaStream?.getAudioTracks?.()[0]
     if (!track || !started || observerMode) return undefined
     const onEnded = () => {
       stopListening()
       setMicOn(false)
-      setTypingAnswer(true)
+      awaitingAnswerRef.current = false
       setVoiceProblem(describeVoiceFailure({ reason: 'track_ended' }))
     }
     track.addEventListener('ended', onEnded)
     return () => track.removeEventListener('ended', onEnded)
   }, [mediaStream, started, observerMode]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Begin the candidate's turn. Hands-free opens the mic; push-to-talk and Type
-  // mode wait for the candidate but still run the silence ladder.
+  // Begin the candidate's turn. Hands-free opens the mic; push-to-talk waits for the
+  // candidate but still runs the silence ladder.
   const openTurn = () => {
-    if (turnModeRef.current === 'push_to_talk' || typingAnswerRef.current) armSilenceSkip()
+    if (turnModeRef.current === 'push_to_talk') armSilenceSkip()
     else voiceAnswer()
   }
 
@@ -1538,6 +1516,7 @@ export default function InterviewRoom() {
       pauseQuestionMs: sp.pause_question_ms,
       pausePeriodMs: sp.pause_period_ms,
     } : {}
+    speechOpts.language = languageRef.current
     // Soft re-prime — silent SpeechSynthesis primes race with the real line.
     unlockSpeech({ soft: true })
     resumeSpeechSynthesis()
@@ -1601,7 +1580,9 @@ export default function InterviewRoom() {
           const isNewQuestion = m.message_type === 'question' && m.role === 'interviewer'
           const isWelcome = meta.event === 'admin_welcome'
           const isHandoff = meta.event === 'ai_resume'
-          if (!isWelcome && !isHandoff && !(isNewQuestion && m.content)) continue
+          // Only a human host's lines are spoken from here. The interviewer's own questions arrive
+          // with the answer's response; speaking them again from the poll cut the voice off.
+          if (!isWelcome && !isHandoff && !(isAdminLine && isNewQuestion && m.content)) continue
           // During Join bootstrap, do not cancel/re-speak — beginInterview owns TTS.
           // Leave IDs unmarked so a real host question after bootstrap still fires.
           if (bootstrapVoiceRef.current) continue
@@ -1609,7 +1590,7 @@ export default function InterviewRoom() {
           if (isWelcome && m.content) {
             cancelSpeechRef.current()
             setAiCaption((prev) => (prev === m.content ? prev : m.content))
-            await speakRef.current(m.content, personaVoiceIdRef.current)
+            await speakRef.current(m.content, personaVoiceIdRef.current, { language: languageRef.current })
           } else if (isHandoff && m.content) {
             cancelSpeechRef.current()
             setAiCaption((prev) => (prev === m.content ? prev : m.content))
@@ -1772,7 +1753,7 @@ export default function InterviewRoom() {
   // Hands-free loop: when the interview is live and idle, keep the mic open so
   // the candidate never needs a Send button — speak, pause, auto-submit.
   useEffect(() => {
-    if (!started || preflight || observerMode || practicalMode || typingAnswer) return
+    if (!started || preflight || observerMode || practicalMode || voiceProblem) return
     if (turnMode === 'push_to_talk' || processing) return
     if (isSpeaking || isListening || isTranscribing) return
     if (!awaitingAnswerRef.current || !micOn) return
@@ -1785,12 +1766,12 @@ export default function InterviewRoom() {
     // voiceAnswer is called via voiceAnswerRef (always latest), so it is
     // deliberately not a dependency — listing it would re-arm this timer every
     // render and fight the hands-free loop.
-  }, [started, preflight, observerMode, practicalMode, typingAnswer, isSpeaking, isListening, isTranscribing, micOn, turnMode, processing])
+  }, [started, preflight, observerMode, practicalMode, voiceProblem, isSpeaking, isListening, isTranscribing, micOn, turnMode, processing])
 
   // P2.R2 — while candidate is mid-answer (sustained interim STT), inject a soft
   // greyed backchannel line so the call feels attended, not silent.
   useEffect(() => {
-    if (!started || preflight || observerMode || practicalMode || typingAnswer) {
+    if (!started || preflight || observerMode || practicalMode) {
       backchannelStateRef.current = pickBackchannel(backchannelStateRef.current, {
         speechActive: false,
       }).state
@@ -1827,7 +1808,7 @@ export default function InterviewRoom() {
     const id = setInterval(tick, 1200)
     tick()
     return () => clearInterval(id)
-  }, [started, preflight, observerMode, practicalMode, typingAnswer, isListening, interimStore])
+  }, [started, preflight, observerMode, practicalMode, isListening, interimStore])
 
   const startRecording = (stream) => {
     if (!stream || !window.MediaRecorder) return
@@ -1864,7 +1845,7 @@ export default function InterviewRoom() {
   }
 
   const endInterview = async (opts = {}) => {
-    const { goNextRound = false } = opts
+    const { goNextRound = false, reason = 'candidate_ended' } = opts
     clearSilenceTimer()
     awaitingAnswerRef.current = false
     stopListening()
@@ -1874,7 +1855,7 @@ export default function InterviewRoom() {
     streamRef.current = null
     setMediaStream(null)
     try {
-      const res = await interviewsApi.endRound(roundId)
+      const res = await interviewsApi.endRound(roundId, reason)
       if (res.closing_remark) {
         setIsThinking(false)
         setAiCaption(res.closing_remark)
@@ -1883,7 +1864,8 @@ export default function InterviewRoom() {
           rate: sp.rate, pitch: sp.pitch,
           pauseQuestionMs: sp.pause_question_ms,
           pausePeriodMs: sp.pause_period_ms,
-        } : {})
+          language: languageRef.current,
+        } : { language: languageRef.current })
       }
       if (goNextRound && res.next_round?.id) {
         toast.success('Moving to the next interview round')
@@ -1899,7 +1881,7 @@ export default function InterviewRoom() {
 
   timeUpHandlerRef.current = () => {
     toast('Time is up — wrapping up your round', { icon: '⏱️' })
-    endInterview()
+    endInterview({ reason: 'time_up' })
   }
 
   const finishAndNextRound = async () => {
@@ -2052,16 +2034,6 @@ export default function InterviewRoom() {
                 {cameraOn ? <Video size={12} /> : <VideoOff size={12} />}
                 Cam
               </button>
-              {!micOn && !cameraOn && (
-                <button
-                  type="button"
-                  onClick={() => acquireMedia('both')}
-                  disabled={mediaLoading}
-                  className="btn-primary text-[10px] py-1 px-2"
-                >
-                  Allow mic & camera
-                </button>
-              )}
             </div>
           </div>
           {mediaError && (
@@ -2263,6 +2235,9 @@ export default function InterviewRoom() {
     )
   }
 
+  // Hindi and Telugu cannot run without their download; English works with the system voice.
+  const voiceMissing = IS_DESKTOP && interviewLanguage !== 'en' && voicePackReady !== true
+
   if (preflight) {
     return (
       <>
@@ -2312,36 +2287,28 @@ export default function InterviewRoom() {
         {round.is_sample && (
           <p className="text-xs text-cyan-400 font-medium -mt-4">Sample interview — {round.duration_minutes} minutes</p>
         )}
-        {!speechSupported && (
+        {!speechSupported && sttLanguageOk && (
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100" role="status">
-            <strong>Voice input unavailable</strong>{' '}
-            {!sttLanguageOk
-              ? '— voice answers on this computer are English only. Choose English, or type your answers.'
-              : IS_DESKTOP
-                ? '— the speech recognition engine is missing or has not loaded. Type mode is on; reinstalling the app restores voice.'
-                : '— Firefox, Safari, and some mobile browsers do not support live speech recognition. Type mode is enabled automatically; you can still read the interviewer captions.'}
+            <strong>Voice answers are not available.</strong>{' '}
+            {IS_DESKTOP
+              ? 'The speech recognition engine is missing or has not loaded. Reinstalling the app restores it.'
+              : 'This browser cannot turn speech into text. Use the desktop app, Chrome or Edge.'}
           </div>
         )}
         {speechSupported && !ttsSupported && (
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100" role="status">
             <strong>Interviewer audio unavailable</strong> — {IS_DESKTOP ? 'no speech voices are installed on this computer.' : 'your browser cannot play synthesized speech.'}
-            Questions appear as on-screen captions; answer with the mic or Type mode.
+            Questions appear as on-screen captions; answer out loud.
           </div>
         )}
         <ul className="text-xs text-surface-400 space-y-2 list-disc pl-4">
-          <li>This is a spoken interview: listen to the question, then answer out loud. A short pause ends your answer. Typing is there as a fallback.</li>
-          <li>Quiet room, headphones recommended</li>
-          <li>Microphone and camera must stay on</li>
-          <li>5-minute grace if either is disabled — then session ends</li>
-          <li>
-            Round duration: {round.duration_minutes} minutes
-            {!round.is_sample && ' (+10 optional extension)'}
-          </li>
-          {round.is_sample && (
-            <li>This is a short preview round</li>
-          )}
+          <li>This is a spoken interview: listen to the question, then answer out loud. A short pause ends your answer.</li>
+          <li>Ask to hear a question again, or say you need a moment to think, at any time</li>
+          <li>A quiet room helps; headphones are recommended</li>
+          <li>Round duration: {round.duration_minutes} minutes{!round.is_sample && ' (+10 optional extension)'}</li>
+          {round.is_sample && <li>This is a short preview round</li>}
           <li>Transcripts are stored for feedback; video is not recorded</li>
-          <li>We may ask for fullscreen; tab switches and paste-into-answer are noted on your report (not blocked)</li>
+          <li>We may ask for fullscreen; tab switches and paste into code answers are noted on your report (not blocked)</li>
         </ul>
         <label className="flex items-start gap-2 text-xs text-surface-400 cursor-pointer">
           <input
@@ -2351,116 +2318,40 @@ export default function InterviewRoom() {
             className="mt-0.5 rounded"
           />
           <span>
-            I agree to camera/mic use and local transcript processing for AI Interview Studio.
+            I agree to the devices I turn on being used for this interview and to local transcript processing.
           </span>
         </label>
-        <label className="flex flex-col gap-1 text-xs text-surface-400">
-          <span className="font-medium text-surface-300">Interview language</span>
-          <select
-            value={interviewLanguage}
-            onChange={async (e) => {
-              const next = e.target.value
-              setInterviewLanguage(next)
-              try {
-                const updated = await interviewsApi.setRoundLanguage(roundId, next)
-                setRound((prev) => ({ ...prev, ...updated }))
-              } catch { /* pre-start PATCH may fail on older servers — startRound still sends it */ }
-            }}
-            className="rounded-lg border border-surface-700 bg-surface-900 px-2 py-1.5 text-surface-200"
-          >
-            <option value="en">English</option>
-            <option value="hi">Hindi</option>
-            <option value="te">Telugu</option>
-          </select>
-        </label>
-        <div className="aspect-video rounded-xl overflow-hidden border border-surface-700">
-          <InterviewVideoPreview
-            stream={mediaStream}
-            cameraOn={cameraOn}
-            backgroundId={backgroundId}
-            onBackgroundChange={setBackgroundId}
-            className="w-full h-full min-h-[200px]"
-            mirror
-            placeholder="Click Allow below — your browser will ask to use camera & mic"
-          />
-        </div>
-        {micOn && mediaStream && (
-          <div className="space-y-1.5">
-            <p className="text-xs text-surface-400 flex items-center gap-1.5">
-              <Mic size={12} className="text-emerald-400" />
-              Microphone level — speak to test
-            </p>
-            <MicLevelMeter stream={mediaStream} active={micOn} />
-            {serverStt && sttLanguageOk && <MicTest stream={mediaStream} format={voiceConfig?.stt_audio_format} />}
-          </div>
-        )}
-        {(audioDevices.length > 1 || videoDevices.length > 1) && (
-          <div className="grid sm:grid-cols-2 gap-2">
-            {audioDevices.length > 1 && (
-              <label className="text-xs text-surface-400 space-y-1">
-                <span className="flex items-center gap-1"><Mic size={12} /> Microphone</span>
-                <select
-                  value={selectedAudioId}
-                  onChange={e => switchAudioDevice(e.target.value)}
-                  className="input-field text-xs w-full"
-                >
-                  <option value="">System default</option>
-                  {audioDevices.map(d => (
-                    <option key={d.deviceId} value={d.deviceId}>{d.label || `Mic ${d.deviceId.slice(0, 6)}`}</option>
-                  ))}
-                </select>
-                {!voiceConfig?.uses_server_stt && (
-                  <span className="block text-[10px] text-surface-500">
-                    Browser speech recognition always listens to your system default microphone; this choice drives the level meter.
-                  </span>
-                )}
-              </label>
-            )}
-            {videoDevices.length > 1 && (
-              <label className="text-xs text-surface-400 space-y-1">
-                <span className="flex items-center gap-1"><Video size={12} /> Camera</span>
-                <select
-                  value={selectedVideoId}
-                  onChange={e => { setSelectedVideoId(e.target.value); if (cameraOn) acquireMedia('video') }}
-                  className="input-field text-xs w-full"
-                >
-                  <option value="">System default</option>
-                  {videoDevices.map(d => (
-                    <option key={d.deviceId} value={d.deviceId}>{d.label || `Camera ${d.deviceId.slice(0, 6)}`}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-        )}
-        {mediaError && (
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100 space-y-1.5">
-            <p>{mediaError}</p>
-            {(mediaError.includes('blocked') || mediaError.includes('Allow')) && (
-              <p className="text-amber-300/80">
-                Open your computer&apos;s <strong>privacy settings</strong> → Camera and Microphone → allow FixItLab, then restart the app.
-                Safari: Settings → Safari → Camera &amp; Microphone → Allow.
-              </p>
-            )}
-            <button
-              type="button"
-              onClick={enableMedia}
-              disabled={mediaLoading}
-              className="text-amber-300 underline hover:text-amber-100 disabled:opacity-50 inline-flex items-center gap-1"
-            >
-              {mediaLoading && <Loader2 size={12} className="animate-spin" />}
-              Try again
-            </button>
-          </div>
-        )}
+        <PreJoinLobby
+          stream={mediaStream}
+          micOn={micOn}
+          cameraOn={cameraOn}
+          onToggleMic={() => (micOn ? disableDevice('audio') : enableDevice('audio', selectedAudioId))}
+          onToggleCamera={toggleCamera}
+          mediaBusy={mediaLoading}
+          mediaError={mediaError}
+          audioDevices={audioDevices}
+          videoDevices={videoDevices}
+          selectedAudioId={selectedAudioId}
+          selectedVideoId={selectedVideoId}
+          onSelectAudio={switchAudioDevice}
+          onSelectVideo={switchVideoDevice}
+          language={interviewLanguage}
+          onLanguage={changeLanguage}
+          languageLocked={isResume}
+          voiceConfig={voiceConfig}
+          backgroundId={backgroundId}
+          onBackgroundChange={setBackgroundId}
+        />
+        {IS_DESKTOP && <VoicePackCard language={interviewLanguage} onStatus={onVoicePack} />}
+        {IS_DESKTOP && <SmartInterviewerCard language={interviewLanguage} />}
         {ttsSupported && (
           <div className="space-y-1.5">
             <p className="text-xs text-surface-400 flex items-center gap-1.5">
               <Volume2 size={12} className="text-indigo-400" />
-              Interviewer voice — most natural voices first. You can also change this mid-interview.
+              {serverTts ? 'Check that you can hear the interviewer.' : 'Interviewer voice. You can also change this mid-interview.'}
             </p>
             <div className="flex items-center gap-2">
-              <select
+              {!serverTts && <select
                 value={selectedVoiceURI}
                 onChange={e => selectVoice(e.target.value)}
                 className="input-field text-xs flex-1"
@@ -2469,7 +2360,7 @@ export default function InterviewRoom() {
                 {naturalVoices('en-US').map(v => (
                   <option key={v.voiceURI} value={v.voiceURI}>{v.name} ({v.lang})</option>
                 ))}
-              </select>
+              </select>}
               <button
                 type="button"
                 disabled={soundTesting}
@@ -2481,8 +2372,9 @@ export default function InterviewRoom() {
                     unlockSpeech()
                     holdSpeechUnlock()
                     const { spoken } = await speak(
-                      'Hi, this is how I will sound during your interview. If you can hear me, you are ready to join.',
+                      SPEAKER_TEST_LINE[interviewLanguage] || SPEAKER_TEST_LINE.en,
                       round.persona_voice_id,
+                      { language: interviewLanguage },
                     ) || {}
                     if (spoken) {
                       setSoundVerified(true)
@@ -2506,46 +2398,17 @@ export default function InterviewRoom() {
             <p className="text-[10px] text-surface-600">
               {soundVerified
                 ? 'Speakers verified. Join will keep this unlock so the interviewer can speak after Start.'
-                : browserVoices.length > 0
+                : serverTts || browserVoices.length > 0
                   ? 'Tap Test speakers and confirm you hear the voice before Join — required for reliable interview audio.'
                   : 'Voices are free and run in your browser. Tap Test speakers first — more options appear once voices load.'}
             </p>
           </div>
         )}
-        <div className="flex flex-wrap gap-3">
-          <button
-            type="button"
-            onClick={enableMedia}
-            disabled={mediaLoading}
-            className="interview-media-btn interview-media-btn-primary flex-1 min-w-[160px]"
-          >
-            {mediaLoading ? <Loader2 size={16} className="animate-spin" /> : <Video size={16} />}
-            Enable camera & mic
+        {!round.is_sample && (
+          <button type="button" onClick={() => setShowReschedule(s => !s)} className="interview-media-btn">
+            <Calendar size={16} /> Reschedule
           </button>
-          <button
-            type="button"
-            onClick={enableMic}
-            disabled={mediaLoading || micOn}
-            className={`interview-media-btn ${micOn ? 'interview-media-btn-active' : ''}`}
-          >
-            {micOn ? <Mic size={16} /> : <MicOff size={16} />}
-            {micOn ? 'Mic on' : 'Mic only'}
-          </button>
-          <button
-            type="button"
-            onClick={enableCamera}
-            disabled={mediaLoading || cameraOn}
-            className={`interview-media-btn ${cameraOn ? 'interview-media-btn-active' : ''}`}
-          >
-            {cameraOn ? <Video size={16} /> : <VideoOff size={16} />}
-            {cameraOn ? 'Camera on' : 'Camera only'}
-          </button>
-          {!round.is_sample && (
-            <button type="button" onClick={() => setShowReschedule(s => !s)} className="interview-media-btn">
-              <Calendar size={16} /> Reschedule
-            </button>
-          )}
-        </div>
+        )}
         {showReschedule && (
           <div className="flex gap-2 items-center">
             <input
@@ -2561,14 +2424,16 @@ export default function InterviewRoom() {
         )}
         <button
           type="button"
-          disabled={!micOn || !cameraOn || !consentAccepted || (ttsSupported && !soundVerified)}
+          disabled={!micOn || !consentAccepted || !speechSupported || voiceMissing || (ttsSupported && !soundVerified)}
           onClick={beginInterview}
           className="w-full interview-media-btn interview-media-btn-primary py-3.5 text-base disabled:opacity-40"
           title={ttsSupported && !soundVerified ? 'Tap Test speakers first and confirm you hear audio' : undefined}
         >
-          {ttsSupported && !soundVerified
-            ? 'Test speakers first — then start'
-            : isResume ? 'Rejoin interview' : "I'm ready — start interview"}
+          {voiceMissing ? 'Download the voice first'
+            : !micOn ? 'Turn on your microphone to join'
+              : ttsSupported && !soundVerified
+                ? 'Test speakers first, then start'
+                : isResume ? 'Rejoin interview' : "I'm ready, start interview"}
         </button>
       </div>
       </>
@@ -2591,7 +2456,7 @@ export default function InterviewRoom() {
           <p className="text-sm font-medium text-white truncate">{round.title}</p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <label className="flex items-center gap-1 text-[10px] text-surface-400" title="Change interviewer voice anytime">
+          {!serverTts && <label className="flex items-center gap-1 text-[10px] text-surface-400" title="Change interviewer voice anytime">
             <Volume2 size={12} className="text-indigo-400" />
             <select
               value={selectedVoiceURI}
@@ -2616,7 +2481,7 @@ export default function InterviewRoom() {
             >
               Test
             </button>
-          </label>
+          </label>}
           <span className="text-sm font-mono text-amber-400 flex items-center gap-1">
             <Clock size={14} /> <span ref={clockRef}>--:--</span>
           </span>
@@ -2630,7 +2495,7 @@ export default function InterviewRoom() {
                 resumeSpeechSynthesis()
                 const text = pendingHearText
                 const vid = pendingHearVoiceRef.current ?? round?.persona_voice_id
-                const { spoken } = await speak(text, vid) || {}
+                const { spoken } = await speak(text, vid, { language: languageRef.current }) || {}
                 if (spoken) {
                   setPendingHearText(null)
                   voiceUnavailableToastRef.current = false
@@ -2749,7 +2614,7 @@ export default function InterviewRoom() {
                   type="button"
                   onClick={async () => {
                     const t = streamRef.current?.getAudioTracks()[0]
-                    if (!t) { await acquireMedia('audio'); return }
+                    if (!t) { await enableDevice('audio', selectedAudioId); return }
                     t.enabled = !t.enabled
                     setMicOn(t.enabled)
                   }}
@@ -2762,12 +2627,7 @@ export default function InterviewRoom() {
                 </button>
                 <button
                   type="button"
-                  onClick={async () => {
-                    const t = streamRef.current?.getVideoTracks()[0]
-                    if (!t) { await acquireMedia('video'); return }
-                    t.enabled = !t.enabled
-                    setCameraOn(t.enabled)
-                  }}
+                  onClick={toggleCamera}
                   className={`p-2.5 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full transition-colors ${cameraOn ? 'bg-surface-800/90 text-white hover:bg-surface-700' : 'bg-red-500/90 text-white'}`}
                   title={cameraOn ? 'Turn camera off' : 'Turn camera on'}
                   aria-label={cameraOn ? 'Turn camera off' : 'Turn camera on'}
@@ -2790,11 +2650,7 @@ export default function InterviewRoom() {
           <VoiceProblemBanner
             problem={voiceProblem}
             onRetry={retryVoice}
-            onType={() => {
-              setTypingAnswer(true)
-              setVoiceProblem(null)
-              setTimeout(() => document.getElementById('interview-answer-input')?.focus(), 0)
-            }}
+            onRepeat={() => { setVoiceProblem(null); askQuestion(REPEAT_LINE[languageRef.current] || REPEAT_LINE.en) }}
             onDevice={() => { setSettingsOpen(true); setVoiceProblem(null) }}
             onDismiss={() => setVoiceProblem(null)}
           />
@@ -2804,13 +2660,14 @@ export default function InterviewRoom() {
             countdownStore={countdownStore}
             interimStore={interimStore}
             mode={turnMode}
+            canInterrupt={bargeInOn}
             held={held}
             silencePrompt={silencePrompt}
             askMode={askMode}
             pttActive={pttActive}
             onHold={holdTurn}
             onRelease={releaseHold}
-            onRepeat={() => askQuestion('Could you repeat the question, please?')}
+            onRepeat={() => askQuestion(REPEAT_LINE[languageRef.current] || REPEAT_LINE.en)}
             onRephrase={() => askQuestion('Could you ask that another way? I am not sure how to approach it.')}
             onMoveOn={nextQuestion}
             onDone={stopListening}
@@ -2865,7 +2722,7 @@ export default function InterviewRoom() {
           )}
 
           {/* Control bar — hands-free is the default; these are fallbacks for
-              accessibility (manual mic toggle, type-to-answer, Done, Skip). */}
+              accessibility (manual mic toggle, repeat, Done, Skip). */}
           <div className="p-3 border-t border-surface-800 flex flex-wrap gap-2 items-center">
             <button
               type="button"
@@ -2890,16 +2747,14 @@ export default function InterviewRoom() {
             </button>
             <button
               type="button"
-              onClick={() => { setTypingAnswer(false); voiceAnswer() }}
+              onClick={() => { awaitingAnswerRef.current = true; setVoiceProblem(null); voiceAnswer() }}
               className={`px-3 py-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors shrink-0 ${
                 isListening
                   ? 'bg-emerald-500/30 text-emerald-200 ring-1 ring-emerald-400 animate-pulse'
-                  : 'btn-secondary opacity-60'
+                  : 'btn-secondary'
               }`}
-              title={isListening ? 'Listening…' : 'Voice (automatic)'}
+              title={isListening ? 'Listening…' : 'Answer now'}
               aria-label={isListening ? 'Listening for answer' : 'Start voice answer'}
-              aria-hidden={!typingAnswer}
-              tabIndex={typingAnswer ? 0 : -1}
             >
               {isListening ? <CheckCircle2 size={16} /> : <Mic size={16} />}
             </button>
@@ -2921,7 +2776,7 @@ export default function InterviewRoom() {
             </button>
             <button
               type="button"
-              onClick={() => askQuestion('Could you repeat the question, please?')}
+              onClick={() => askQuestion(REPEAT_LINE[languageRef.current] || REPEAT_LINE.en)}
               disabled={observerMode}
               className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium shrink-0 inline-flex items-center gap-1 btn-secondary"
               title="Ask the interviewer to repeat the question"
@@ -2965,7 +2820,9 @@ export default function InterviewRoom() {
                   selectedAudioId={selectedAudioId}
                   selectedVideoId={selectedVideoId}
                   onSelectAudio={switchAudioDevice}
-                  onSelectVideo={(id) => { setSelectedVideoId(id); if (cameraOn) acquireMedia('video') }}
+                  onSelectVideo={switchVideoDevice}
+                  bargeIn={bargeInOn}
+                  onBargeInChange={changeBargeIn}
                   stream={mediaStream}
                   micOn={micOn}
                   mode={turnMode}
@@ -2976,29 +2833,7 @@ export default function InterviewRoom() {
                 />
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => { setTypingAnswer(true); setTimeout(() => document.getElementById('interview-answer-input')?.focus(), 0) }}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium shrink-0 ${typingAnswer ? 'bg-indigo-500/20 text-indigo-200' : 'btn-secondary'}`}
-              title="Type your answer instead of speaking"
-            >
-              Type
-            </button>
-            <input
-              id="interview-answer-input"
-              data-interview-answer="1"
-              value={answer}
-              readOnly={started && !typingAnswer}
-              onChange={e => { setAnswer(e.target.value); if (e.target.value.trim()) setTypingAnswer(true) }}
-              onKeyDown={e => e.key === 'Enter' && typingAnswer && submitAnswer()}
-              placeholder={isListening ? 'Listening… speak naturally' : (typingAnswer ? 'Type your answer…' : turnMode === 'push_to_talk' ? 'Hold Space to talk' : 'Live call — speak naturally')}
-              className={`input-field flex-1 text-sm ${isListening ? 'ring-1 ring-emerald-500/40' : ''}`}
-            />
-            {typingAnswer && answer.trim() && (
-              <button type="button" onClick={() => submitAnswer()} className="btn-primary px-4 text-sm shrink-0" title="Send typed answer">
-                Send
-              </button>
-            )}
+            <span className="flex-1" />
             <button
               type="button"
               onClick={nextQuestion}

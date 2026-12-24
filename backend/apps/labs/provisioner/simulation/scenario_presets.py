@@ -792,6 +792,16 @@ def _preset_rs_db_redis_down(state: RHELOSState) -> None:
     state.services['redis'] = SimService('redis', active="failed", enabled="enabled", description='redis service')
 
 
+def _preset_redis_bind_wrong(state: RHELOSState) -> None:
+    from .rhel_os import SimService
+    state._mkdir("/etc/redis")
+    state._write_file("/etc/redis/redis.conf", "bind 10.255.255.1\nport 6379\ndaemonize no\nlogfile /var/log/redis/redis.log\ndir /var/lib/redis\n")
+    state._mkdir("/var/log/redis")
+    state._write_file("/var/log/redis/redis.log",
+                      "# Warning: Could not create server TCP listening socket 10.255.255.1:6379: bind: Cannot assign requested address\n")
+    state.services['redis'] = SimService('redis', active="failed", enabled="enabled", description='Redis persistent key-value database')
+
+
 def _preset_rs_db_mariadb_down(state: RHELOSState) -> None:
     from .rhel_os import SimService
     state.services['mariadb'] = SimService('mariadb', active="failed", enabled="enabled", description='mariadb service')
@@ -3580,6 +3590,7 @@ _SIM_BM_PRESETS = {
 
 _PRESETS: dict[str, callable] = {
     **_SIM_BM_PRESETS,
+    'redis-bind-wrong': _preset_redis_bind_wrong,
     'html-img-missing-alt': _preset_rs_html_img_missing_alt,
     'html-table-no-headers': _preset_rs_html_table_no_headers,
     'html-heading-skip': _preset_rs_html_heading_skip,

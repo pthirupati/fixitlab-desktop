@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useState } from 'react'
 import { Ticket, MessageSquare, ExternalLink, History, Send } from 'lucide-react'
 import JiraTicketLink from './JiraTicketLink'
+import { inPanel, openJiraPanel } from '../store/sidePanelStore'
 import { JiraRichText } from './JiraRichText'
 import { StatusLozenge, PriorityIcon, ActivityItem } from './jira/JiraUi'
 
@@ -65,7 +66,6 @@ export default function JiraTicketPanel({
               issueKey={ticket.issue_key}
               issueUrl={issueUrl}
               showIcon={!compact}
-              openInNewTab
             />
           </div>
           {ticket.summary && (
@@ -105,7 +105,8 @@ export default function JiraTicketPanel({
           )}
           {!infoMode && (
             <Link
-              to={issueUrl.startsWith('/') ? issueUrl : `/jira/${ticket.issue_key}`}
+              to={`/jira/${ticket.issue_key}`}
+              onClick={inPanel(() => openJiraPanel(ticket.issue_key))}
               className="inline-flex items-center gap-1 text-xs text-accent-cyan hover:underline mt-2"
             >
               Open full Jira view <ExternalLink size={12} />

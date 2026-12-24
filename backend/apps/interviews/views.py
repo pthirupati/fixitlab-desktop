@@ -1106,6 +1106,8 @@ class InterviewRoundEndView(APIView):
         reason = request.data.get("reason", "completed")
         if reason not in ("completed", "candidate_ended", "time_up"):
             reason = "completed"
+        import logging
+        logging.getLogger(__name__).info("interview round %s ended by the room: %s", round_obj.id, reason)
         result = engine.end_round(round_obj, reason=reason)
         # Concurrent end (double-click, or AV-timeout racing a manual end) returns
         # {"already_ended": True} with no report — return the existing report

@@ -691,6 +691,28 @@ def evict_sim_stream(session_key: str, host_key: str = "primary", stream_key: st
                 pass
 
 
+def _is_gpu_node_lab(slug: str) -> bool:
+    from apps.vmware_sim.gpu_labs import LABS
+    return LABS.has_lab(slug or "")
+
+
+def _gpu_node_stream(session_id: str, slug: str) -> SimulationStreamHolder:
+    from apps.vmware_sim import gpu_engine
+
+    hostname = gpu_engine.get_state(session_id, slug)["node"]["hostname"] or "gpu-node"
+
+    def handler(line: str) -> str:
+        res = gpu_engine.apply_action(session_id, "cli", {"line": line})
+        return res.get("output") if res.get("ok") else res.get("error", "")
+
+    def prompt() -> str:
+        entry = gpu_engine._load(session_id)
+        cwd = entry["state"].get("cwd", "/root") if entry else "/root"
+        return f"root@{hostname}:{'~' if cwd == '/root' else cwd}# "
+
+    return SimulationStreamHolder(handler, prompt=prompt(), dynamic_prompt=prompt, banner=f"{hostname} - GPU node")
+
+
 class SimulationProvisioner:
     """Provisioner for lab_mode=simulation — one engine, scenario-driven behavior."""
 
@@ -942,6 +964,10 @@ class SimulationProvisioner:
                 clear_editor=clear_ed,
                 shell=shell,
             )
+        elif hk == "primary" and _is_gpu_node_lab(engine.scenario_slug):
+            # The GPU console and the lab terminal are the same machine: without this the terminal shows a different
+            # server, where nvidia-smi fails and nothing the learner types counts towards the lab.
+            holder = _gpu_node_stream(session_key, engine.scenario_slug)
         else:
             _wire_engine_hosts(engine, entry)
             holder = engine.create_stream()

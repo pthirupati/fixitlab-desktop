@@ -20,6 +20,13 @@
     return Promise.resolve(p) // Safari/Firefox cannot tell Intel from Apple Silicon: the user picks below
   }
   function mb(n) { return n ? (n / 1048576).toFixed(0) + ' MB' : '' }
+  // Installers are fetched through /api/download, which counts the country and redirects to GitHub.
+  var INSTALLER = /^FixItLab-(\d+\.\d+\.\d+)-(mac-arm64\.dmg|mac-x64\.dmg|win-x64\.exe|linux-x64\.AppImage)$/
+  function href(platform, asset) {
+    var m = asset && INSTALLER.exec(asset.name)
+    if (m) return '/api/download?platform=' + m[2].split('.')[0] + '&v=' + m[1]
+    return asset ? asset.browser_download_url : '/api/download?platform=' + platform
+  }
   function pick(rel) {
     var by = {}
     ;(rel.assets || []).forEach(function (a) { Object.keys(cfg.assetPattern).forEach(function (k) { if (cfg.assetPattern[k].test(a.name)) by[k] = a }) })
@@ -31,23 +38,23 @@
   function paint() {
     var by = state.by, v = state.version ? 'v' + state.version : ''
     var mac = by[state.chip], win = by['win-x64']
-    if ($('dl-mac')) { $('dl-mac').href = mac ? mac.browser_download_url : REPO + '/releases/latest'; set('mac-ver', 'Version: ' + (v || 'first release coming soon')); set('mac-size', 'Installer: .dmg' + (mac ? ' · ' + mb(mac.size) : '')); set('cnt-mac', mac && mac.download_count ? mac.download_count.toLocaleString() + ' downloads of this version' : '') }
-    if ($('dl-win')) { $('dl-win').href = win ? win.browser_download_url : REPO + '/releases/latest'; set('win-ver', 'Version: ' + (v || 'first release coming soon')); set('win-size', 'Installer: .exe' + (win ? ' · ' + mb(win.size) : '')); set('cnt-win', win && win.download_count ? win.download_count.toLocaleString() + ' downloads of this version' : '') }
+    if ($('dl-mac')) { $('dl-mac').href = href(state.chip, mac); set('mac-ver', 'Version: ' + (v || 'first release coming soon')); set('mac-size', 'Installer: .dmg' + (mac ? ' · ' + mb(mac.size) : '')); set('cnt-mac', mac && mac.download_count ? mac.download_count.toLocaleString() + ' downloads of this version' : '') }
+    if ($('dl-win')) { $('dl-win').href = href('win-x64', win); set('win-ver', 'Version: ' + (v || 'first release coming soon')); set('win-size', 'Installer: .exe' + (win ? ' · ' + mb(win.size) : '')); set('cnt-win', win && win.download_count ? win.download_count.toLocaleString() + ' downloads of this version' : '') }
     var lin = by['linux-x64']
-    if ($('dl-linux')) { $('dl-linux').href = lin ? lin.browser_download_url : REPO + '/releases/latest'; set('linux-ver', 'Version: ' + (v || 'first release coming soon')); set('linux-size', 'Installer: .AppImage' + (lin ? ' · ' + mb(lin.size) : '')); set('cnt-linux', lin && lin.download_count ? lin.download_count.toLocaleString() + ' downloads of this version' : '') }
+    if ($('dl-linux')) { $('dl-linux').href = href('linux-x64', lin); set('linux-ver', 'Version: ' + (v || 'first release coming soon')); set('linux-size', 'Installer: .AppImage' + (lin ? ' · ' + mb(lin.size) : '')); set('cnt-linux', lin && lin.download_count ? lin.download_count.toLocaleString() + ' downloads of this version' : '') }
     var p = state.platform, prim = $('dl-primary') || {}, other = $('dl-other') || {}, sub = $('dl-sub') || {}
     var hit = p === 'other' ? null : by[p]
     var cardId = p === 'win-x64' ? 'card-win' : p === 'linux-x64' ? 'card-linux' : p === 'other' ? '' : 'card-mac'
     if ($(cardId)) $(cardId).classList.add('me')
     if (p === 'other') {
-      prim.textContent = 'Download for Mac'; prim.href = (by['mac-arm64'] || {}).browser_download_url || '#get'
-      other.textContent = 'Download for Windows'; other.href = (win || {}).browser_download_url || '#get'
+      prim.textContent = 'Download for Mac'; prim.href = href('mac-arm64', by['mac-arm64'])
+      other.textContent = 'Download for Windows'; other.href = href('win-x64', win)
       sub.textContent = 'FixItLab runs on macOS, Windows and Linux. Open this page on one of them to install.'
     } else {
       var askChip = p.indexOf('mac') === 0 && !state.archKnown
-      prim.textContent = 'Download for ' + SHORT[p]; prim.href = hit && !askChip ? hit.browser_download_url : '#get'
+      prim.textContent = 'Download for ' + SHORT[p]; prim.href = askChip ? '#get' : href(p, hit)
       var op = p === 'win-x64' ? 'mac-arm64' : 'win-x64'
-      other.textContent = p === 'win-x64' ? 'Download for Mac' : 'Download for Windows'; other.href = (by[op] || {}).browser_download_url || '#get'
+      other.textContent = p === 'win-x64' ? 'Download for Mac' : 'Download for Windows'; other.href = href(op, by[op])
       if (p === 'linux-x64') { other.textContent = 'Download for Windows' }
       sub.textContent = askChip ? 'Choose Apple Silicon or Intel below · free' : (v ? v + ' · ' : '') + LABEL[p] + (hit ? ' · ' + mb(hit.size) : '') + ' · free'
     }
@@ -91,7 +98,7 @@
 
   // Used by the React pages (site-src/), which render their own download UI.
   window.FXL = {
-    labels: LABEL, short: SHORT, mb: mb, repo: REPO,
+    labels: LABEL, short: SHORT, mb: mb, repo: REPO, href: href,
     platform: function () { return refine(detect()).then(function (p) { return { platform: p, archKnown: state.archKnown } }) },
     release: function () { return load().then(summarise) },
   }

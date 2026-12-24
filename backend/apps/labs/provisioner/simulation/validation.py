@@ -5,27 +5,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .rhel_os import RHELOSState
+from .marker_fixes import MARKER_PATHS
 from .rhel_shell import RHELShell
 
 if TYPE_CHECKING:
     from .unified_sim import UnifiedSimulationEngine
 
-_MARKER_PATHS: dict[str, str] | None = None
 
 
 def _marker_paths_by_slug() -> dict[str, str]:
-    global _MARKER_PATHS
-    if _MARKER_PATHS is not None:
-        return _MARKER_PATHS
-    import importlib.util
-    from pathlib import Path
+    return MARKER_PATHS
 
-    e2e_path = Path(__file__).resolve().parents[5] / "scripts" / "e2e_simulation_fix.py"
-    spec = importlib.util.spec_from_file_location("e2e_simulation_fix", e2e_path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    _MARKER_PATHS = dict(mod._RS_MARKER_FIX)
-    return _MARKER_PATHS
 
 CANONICAL_NGINX_CHECK = """#!/bin/bash
 nginx -t 2>/dev/null
@@ -420,6 +410,14 @@ def _run_line_check(
     # logic up front keeps the bridge semantics (fail-closed until the VMware
     # action + terminal fix) from being shadowed.
     _xslug0 = (getattr(state, "scenario_slug", "") or "").lower()
+    if _xslug0 == "redis-bind-wrong" and "redis-cli ping" in stripped:
+        from .rhel_shell import redis_bind_ok
+        service = state.services.get("redis")
+        if not redis_bind_ok(state):
+            failures.append("redis.conf still binds an address this host does not have")
+        elif not service or service.active != "active":
+            failures.append("redis is not running — restart it and check `redis-cli ping`")
+        return True
     if _xslug0.startswith("linux-server-hung-needs-vmware-reset") and (
         "is-active nginx" in stripped or "uptime" in stripped or "pgrep" in stripped
     ):

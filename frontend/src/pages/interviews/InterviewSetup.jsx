@@ -437,7 +437,7 @@ export default function InterviewSetup() {
           ))}
           <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 text-xs text-amber-200/90">
             <User size={14} className="inline mr-1" />
-            Before each round: enable microphone and camera. Interview exits after 5 minutes if either stays off.
+            Each round needs your microphone and ends after 5 minutes without it. The camera is optional.
           </div>
 
           {resumeFile || (resumeScore?.has_resume !== false && resumeScore?.overall_score != null) ? (

@@ -38,6 +38,7 @@ import DcAmbientAudio from './DcAmbientAudio'
 import { detectWebGL } from './webglSupport'
 
 const LazyDatacenterTwin3D = lazyWithRetry(() => import('./DatacenterTwin3D'))
+const LazyAiHall = lazyWithRetry(() => import('./AiHall'))
 const LazyDcServerChassis3D = lazyWithRetry(() => import('./DcServerChassis3D'))
 
 /**
@@ -358,6 +359,17 @@ export default function DatacenterSimulator({
   const [labTasksOpen, setLabTasksOpen] = useState(true)
   const [supportOpen, setSupportOpen] = useState(false)
   const [gpuOpen, setGpuOpen] = useState(true)
+  const [aiHallOpen, setAiHallOpen] = useState(false)
+  // The AI GPU hall keeps its own notices, so it talks to the engine directly rather than through run().
+  const aiHallAction = useCallback(async (action, payload) => {
+    try {
+      const res = await datacenterApi.action(sessionId, action, payload)
+      if (res?.state) setState(res.state)
+      return res
+    } catch (e) {
+      return { ok: false, error: e?.response?.data?.error || e?.message || 'Action failed' }
+    }
+  }, [sessionId, setState])
   const gpuHall = slug.startsWith('dcgpu-') ? (st.hall || state?.hall || null) : null
   const supportGraded = Boolean(st.support_graded)
   const [impactOpen, setImpactOpen] = useState(false)
@@ -595,6 +607,15 @@ export default function DatacenterSimulator({
     )
   }
 
+  // Replaces the console while open, so only one WebGL scene is ever alive.
+  if (aiHallOpen && st.ai_hall) {
+    return (
+      <Suspense fallback={<div className="p-6 text-sm text-slate-400">Loading the AI GPU hall…</div>}>
+        <LazyAiHall hall={st.ai_hall} onAction={aiHallAction} onClose={() => setAiHallOpen(false)} />
+      </Suspense>
+    )
+  }
+
   return (
     <div className={simPanelRoot(embedded, `dc-shell sim-product${immersed3d ? ' dc-shell-game' : ''}`)}
       style={st.lab && labTasksOpen && !immersed3d ? { paddingRight: 300 } : undefined}>
@@ -648,6 +669,11 @@ export default function DatacenterSimulator({
       )}
       {immersed3d && impactOpen && st.service_impact && (
         <div className="fixed left-3 top-24 z-40 w-[min(520px,92vw)] max-h-[60vh] overflow-y-auto"><ServiceImpactPanel impact={st.service_impact} onClose={() => setImpactOpen(false)} /></div>
+      )}
+      {immersed3d && st.ai_hall && (
+        <button type="button" data-testid="dc-open-ai-hall"
+          className="fixed left-3 top-[7.5rem] z-40 rounded-full bg-emerald-700 text-white text-xs px-3 py-1 shadow-lg"
+          onClick={() => setAiHallOpen(true)}>AI GPU Hall</button>
       )}
       {st.lab && !labTasksOpen && immersed3d && (
         <button type="button" data-testid="dc-open-lab-tasks"
@@ -727,6 +753,12 @@ export default function DatacenterSimulator({
             ))}
           </div>
           <div className="dc-status-hint">
+            {st.ai_hall && (
+              <button type="button" className="dc-btn-primary dc-btn-xs" onClick={() => setAiHallOpen(true)}
+                title="Walk the GPU hall, service DGX-class servers and work from the BMC and SSH workstation">
+                <Cpu size={11} /> AI GPU Hall
+              </button>
+            )}
             {isWalkable3dRoom(currentRoom.type) && (
               <span className="dc-view-toggle">
                 <button

@@ -5,8 +5,9 @@ import { Play, Pause, RotateCcw, Clock, Terminal, FastForward, Sparkles, CheckCi
 import toast from 'react-hot-toast'
 import { PageHeader, FixitPanel } from '../components/design'
 
-export default function SessionReplay() {
-  const { sessionId } = useParams()
+export default function SessionReplay({ embedded = false, sessionId: sessionIdProp = '' }) {
+  const params = useParams()
+  const sessionId = embedded ? sessionIdProp : params.sessionId
   const [replay, setReplay] = useState(null)
   const [commands, setCommands] = useState(null)
   const [loading, setLoading] = useState(true)

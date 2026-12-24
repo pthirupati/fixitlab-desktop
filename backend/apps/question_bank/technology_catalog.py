@@ -321,15 +321,20 @@ def enrich_catalog_specs(specs: list[dict]) -> list[dict]:
 
 
 def sync_tutorial_scenario_links(stdout=None, style=None) -> dict:
+    from apps.question_bank.models import Scenario
     from apps.tutorials.models import Tutorial
 
     clear_scenario_index_cache()
     updated = 0
     linked = 0
+    active = set(Scenario.objects.filter(is_active=True).values_list("slug", flat=True))
 
     for tutorial in Tutorial.objects.all().only("id", "topic", "module_order", "scenario_slug"):
+        if tutorial.scenario_slug in active:
+            linked += 1  # an author chose this lab for this lesson: keep it
+            continue
         slug = resolve_module_scenario_slug(tutorial.topic, tutorial.module_order or 1)
-        if not slug:
+        if not slug or slug not in active:
             continue
         if tutorial.scenario_slug != slug:
             Tutorial.objects.filter(pk=tutorial.pk).update(scenario_slug=slug)

@@ -36,7 +36,10 @@ def pick_port(preferred: int = DEFAULT_PORT) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings_desktop")
+    if getattr(sys, "frozen", False):
+        os.environ["DJANGO_SETTINGS_MODULE"] = "config.settings_desktop"  # not another project's
+    else:
+        os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings_desktop")
     os.environ.setdefault("AUTOBAHN_USE_NVX", "0")  # no C compiler on end-user machines
     # Resolve the port BEFORE settings load: CORS/CSRF origins are derived from it.
     port = pick_port(int(os.environ.get("FIXITLAB_PORT", DEFAULT_PORT)))

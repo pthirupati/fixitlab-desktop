@@ -52,6 +52,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
+from common import learner_sandbox
+
 logger = logging.getLogger(__name__)
 
 # Hard limits — deliberately conservative. Grading a single function should be
@@ -343,7 +345,7 @@ def _run_program(
     )
     try:
         proc = subprocess.Popen(
-            argv,
+            learner_sandbox.wrap(argv, cwd),
             cwd=cwd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

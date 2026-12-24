@@ -139,3 +139,27 @@ FixitLab source, content, or trademarks.
 | Ollama | MIT | Optional, installed by the user's consent from ollama.com; not redistributed in this repo |
 | Llama 3.2 (`llama3.2:3b`) | Llama 3.2 Community License | Optional, downloaded on demand by the user. "Built with Llama." Subject to Meta's Acceptable Use Policy |
 | Qwen2.5 (`qwen2.5:1.5b`) | Apache-2.0 | Optional, downloaded on demand |
+
+## Speech models and libraries
+
+Details, copyright lines and use restrictions are in `packaging/THIRD_PARTY_SPEECH.txt`.
+The models marked "downloaded" are not in the installer; the app fetches them when the user asks.
+
+| Component | License | Notes |
+|---|---|---|
+| Whisper base.en (CTranslate2 conversion by Systran) | MIT | English speech recognition, in the installer |
+| faster-whisper, CTranslate2 | MIT | |
+| Silero VAD | MIT | |
+| ONNX Runtime | MIT | |
+| NumPy | BSD-3-Clause | |
+| tokenizers, huggingface_hub | Apache-2.0 | |
+| Supertonic 3 (Supertone) | BigScience Open RAIL-M (model), MIT (sample code) | English and Hindi voice, downloaded. Use restrictions pass on to the user |
+| Piper voices te_IN padmavathi and venkatesh | CC BY 4.0 | Telugu voice, downloaded, unmodified. Trained on AI4Bharat IndicVoices-R |
+| IndicConformer (AI4Bharat; ONNX export by OpenVoiceOS) | MIT | Hindi and Telugu recognition, downloaded |
+
+## Website
+
+| Component | License | Notes |
+|---|---|---|
+| Natural Earth 5.1.2 | Public domain | World map on the home page (`site/map/world.json`) |
+| Mermaid | MIT | Self-hosted in `site/vendor/` |

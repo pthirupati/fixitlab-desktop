@@ -1250,7 +1250,7 @@ class InterviewApiSecurityTest(_EngineCase):
 
         seen = {}
 
-        def fake(text, voice):
+        def fake(text, voice, language="en"):
             seen["text"] = text
             return TTSResult(provider="piper", audio_b64="AAAA", mime_type="audio/wav", use_browser=False)
 

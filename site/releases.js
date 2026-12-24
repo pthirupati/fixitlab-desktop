@@ -23,7 +23,7 @@
           var ul = el('ul')
           ;(r.assets || []).filter(function (a) { return /(\.(dmg|exe|AppImage)|SHA256SUMS\.txt)$/i.test(a.name) }).forEach(function (a) {
             var li = el('li'), l = el('a', a.name)
-            l.href = a.browser_download_url; l.rel = 'noopener'
+            l.href = window.FXL.href('', a); l.rel = 'noopener nofollow'
             li.appendChild(l)
             li.appendChild(el('span', mb(a.size) + (a.download_count ? ' · ' + a.download_count.toLocaleString() + ' downloads' : '')))
             ul.appendChild(li)

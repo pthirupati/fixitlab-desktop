@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import queue
+import re
 import logging
 import threading
 import time
@@ -47,6 +48,71 @@ class StreamedCommandResult:
         return item in str(self)
 
 
+_HEREDOC_OP = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+
+
+def _join_continuation(text: str) -> str | None:
+    """Return the command ready to run, or None while bash would still be waiting for more input.
+
+    Covers here-documents, unclosed quotes, a trailing backslash and a trailing | or &&.
+    """
+    lines = text.split("\n")
+    quote = ""
+    cmd = ""
+    pending: list[str] = []     # here-document delimiters still open
+    for idx, line in enumerate(lines):
+        if pending:
+            cmd += "\n" + line
+            if line.strip() == pending[0]:
+                pending.pop(0)
+            continue
+        if idx:
+            if quote:
+                cmd += "\n"
+            elif (len(cmd) - len(cmd.rstrip("\\"))) % 2:
+                cmd = cmd[:-1]
+            else:
+                cmd += " "
+        i = 0
+        while i < len(line):
+            ch = line[i]
+            if quote:
+                if ch == "\\" and quote == '"':
+                    cmd += line[i:i + 2]
+                    i += 2
+                    continue
+                if ch == quote:
+                    quote = ""
+            elif ch == "\\":
+                cmd += line[i:i + 2]
+                i += 2
+                continue
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "#" and (i == 0 or line[i - 1] in " \t;"):
+                cmd += line[i:]
+                break
+            elif line.startswith("<<<", i):
+                cmd += "<<<"
+                i += 3
+                continue
+            elif ch == "<":
+                m = _HEREDOC_OP.match(line, i)
+                if m and "((" not in line[:i]:     # not the shift operator in $(( ))
+                    pending.append(m.group(2))
+                    cmd += m.group(0)
+                    i = m.end()
+                    continue
+            cmd += ch
+            i += 1
+    if pending or quote:
+        return None
+    tail = cmd.rstrip()
+    if "\n" not in tail and ((len(cmd) - len(cmd.rstrip("\\"))) % 2 or tail.endswith(("|", "&&"))):
+        return None
+    return cmd
+
+
 class SimulationStreamHolder:
     """Mimics ExecStreamHolder for WebSocket terminal consumer."""
 
@@ -73,6 +139,7 @@ class SimulationStreamHolder:
         self._fg = None                # shell_term.FgWait while a foreground command holds the terminal
         self._fg_timer = None
         self._vi_cmd_buf = ""
+        self._continuation: list[str] = []   # lines typed so far of an unfinished command (PS2 "> ")
         self._out_q: queue.Queue[bytes] = queue.Queue()
         self._closed = False
         self._timeout = 60.0
@@ -230,7 +297,11 @@ class SimulationStreamHolder:
             return
 
         for action, payload in self._editor.process(chunk):
-            if action == "tab":
+            if action == "tab" and self._continuation:
+                self._editor.buffer += "\t"       # a tab inside a here-document is text, not completion
+                self._editor.cursor = len(self._editor.buffer)
+                self._emit("\t")
+            elif action == "tab":
                 self._on_tab(payload)
             elif action == "search":
                 self._emit("\r" + payload + "\x1b[K")
@@ -253,13 +324,23 @@ class SimulationStreamHolder:
                 self._emit("\x1b[2J\x1b[H")
                 self._redraw_line(self._editor.buffer)
             elif action == "interrupt":
+                self._continuation = []
                 self._editor.reset()
                 self._emit("^C\r\n")
                 self._emit_prompt()
             elif action == "submit":
                 line = self._editor.submit()
                 self._emit("\r\n")
-                if line.strip() and self._shell is not None:
+                if self._takes_continuation():
+                    command = _join_continuation("\n".join([*self._continuation, line]))
+                    if command is None:
+                        self._continuation.append(line)
+                        self._emit("> ")
+                        continue
+                    continued, self._continuation = bool(self._continuation), []
+                    if continued:
+                        line = command
+                if line.strip() and self._shell is not None and "\n" not in line:
                     try:
                         from . import shell_term
                         new_line, changed, err = shell_term.expand_history(self._shell, line)
@@ -275,7 +356,8 @@ class SimulationStreamHolder:
                         shell_term.record_history(self._shell, line)
                     except Exception:  # noqa: BLE001
                         pass
-                if line.strip():
+                # At the GRUB menu and login prompts an empty Enter is input ("Press Enter to boot"), not a blank line.
+                if line.strip() or self.prompt.startswith("grub") or self.prompt.endswith("login: "):
                     try:
                         out = self._handler(line) or ""
                     except Exception as exc:
@@ -321,6 +403,12 @@ class SimulationStreamHolder:
                     elif text_for_prompt and "grub>" in text_for_prompt.lower() and "GNU GRUB" in text_for_prompt:
                         self.set_prompt("grub> ")
                 self._emit_prompt()
+
+    def _takes_continuation(self) -> bool:
+        """Only a POSIX shell prompt waits for more input; network and Windows consoles run each line as typed."""
+        if self._shell is None:
+            return False
+        return self.prompt.rstrip().endswith(("$", "#"))
 
     def _on_tab(self, payload: str) -> None:
         if self._shell is None:
@@ -568,6 +656,9 @@ def register_sim_session(session_id: str, resource_id: str, sim_type: str, state
             cache_put_engine_snapshot(str(session_id), engine=engine)
         except Exception:
             pass
+        # The mirror is stamped after the entry was: without this the next lookup takes our own
+        # write for a newer one, swaps in a copy and leaves an open terminal on the old engine.
+        mark_sim_engine_mutated(str(session_id))
 
 
 def get_sim_session(session_id: str) -> dict | None:

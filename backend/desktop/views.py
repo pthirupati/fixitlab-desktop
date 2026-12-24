@@ -2,18 +2,19 @@
 from __future__ import annotations
 
 from django.conf import settings
+from django.db import DataError, IntegrityError
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import backup, config_store, diagnostics, jobs, ollama, updater
+from . import backup, config_store, diagnostics, jobs, ollama, self_update, updater
 from .local_user import ensure_local_user
 from .runtime import resolve_lab_runtime
 from .system_probe import probe
 
 _LOOPBACK = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
-APP_VERSION = getattr(settings, "FIXITLAB_APP_VERSION", "0.1.4")
+APP_VERSION = getattr(settings, "FIXITLAB_APP_VERSION", "0.1.5")
 
 
 def _is_loopback(request) -> bool:
@@ -47,7 +48,15 @@ class _LoopbackOnly(APIView):
 class DesktopStatusView(_LoopbackOnly):
     """GET /api/desktop/status/: cheap, no probing. Used by the shell's splash screen."""
 
+    started_marked = False
+
     def get(self, request):
+        if not DesktopStatusView.started_marked:  # answering this is what "the new version works" means
+            try:
+                self_update.mark_started()
+                DesktopStatusView.started_marked = True
+            except OSError:
+                pass
         cfg = config_store.load()
         return Response({
             "app": "fixitlab-desktop",
@@ -138,11 +147,15 @@ class UpdateCheckView(_LoopbackOnly):
 
     def get(self, request):
         res = updater.check(force=False)
-        return Response({**res, "any_update": updater.any_update_available(res)})
+        return Response({**res, "any_update": updater.any_update_available(res),
+                         "failed_version": self_update.failed_version(),
+                         "in_place": self_update.install_target() is not None})
 
     def post(self, request):
         res = updater.check(force=True)
-        return Response({**res, "any_update": updater.any_update_available(res)})
+        return Response({**res, "any_update": updater.any_update_available(res),
+                         "failed_version": self_update.failed_version(),
+                         "in_place": self_update.install_target() is not None})
 
 
 class UpdateInstallPackView(_LoopbackOnly):
@@ -170,10 +183,14 @@ class AppDownloadView(_LoopbackOnly):
 
 
 class OpenInstallerView(_LoopbackOnly):
-    """POST: open the verified installer with the operating system."""
+    """POST: install the downloaded update. An installed app replaces itself and restarts;
+    otherwise the verified installer is opened for the user to run."""
 
     def post(self, request):
         try:
+            applied = self_update.apply_update()
+            if applied:
+                return Response(applied)
             return Response({"opened": updater.open_installer()})
         except updater.UpdateError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
@@ -213,6 +230,10 @@ class BackupView(_LoopbackOnly):
             return Response(backup.restore_backup(ensure_local_user(), request.data))
         except backup.BackupError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except (RecursionError, UnicodeError, IntegrityError, DataError, OverflowError):
+            # Absurd nesting, half a UTF-16 pair and the like. The restore is one
+            # transaction, so nothing was changed.
+            return Response({"error": "The backup file is damaged."}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class DesktopSessionView(_LoopbackOnly):

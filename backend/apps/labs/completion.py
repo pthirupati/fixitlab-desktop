@@ -24,8 +24,12 @@ def compute_score(session) -> int:
     modest 10 XP cost each for backwards compatibility with the rule-based AI
     coaching path.
     """
-    duration = session.duration_limit or 1
-    time_bonus = max(0, int(session.time_remaining * 100 / duration))
+    window = (session.metadata or {}).get("score_window")
+    if window:  # the session may stay open longer than the window the bonus is earned in
+        remaining = int(window - (timezone.now() - session.started_at).total_seconds())  # as time_remaining does
+    else:
+        window, remaining = session.duration_limit or 1, session.time_remaining
+    time_bonus = max(0, int(remaining * 100 / window))
     tier_penalties = [0, 25, 50]
     used = max(0, int(session.hints_used or 0))
     hint_penalty = sum(tier_penalties[:used])

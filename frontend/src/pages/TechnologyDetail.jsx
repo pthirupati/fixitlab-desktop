@@ -4,8 +4,8 @@ import { motion } from 'framer-motion'
 import { scenarioApi } from '../api/scenarios'
 import { tutorialApi } from '../api/tutorials'
 import {
-  ChevronLeft, Target, CheckCircle2, Lock, ChevronRight,
-  Wrench, Play, Skull, FolderKanban, Clock, Layers, ChevronDown, ChevronUp,
+  ChevronLeft, Target, CheckCircle2, Lock,
+  FolderKanban, Clock, Layers, ChevronDown, ChevronUp,
   BookOpen, AlertCircle, Circle, Award, PlayCircle, MessageSquare,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -17,13 +17,7 @@ import { fadeUp, staggerContainer, viewportOnce } from '../ui/motion'
 import { usePageTitle } from '../hooks/usePageTitle'
 import SmallScreenLabGate, { useSmallScreenLabGate } from '../components/SmallScreenLabGate'
 import PageBreadcrumbs from '../components/PageBreadcrumbs'
-import { PracticeBadge, PRACTICE_NOTE } from '../components/practice/PracticeLab'
-
-const difficultyConfig = {
-  easy:   { label: 'Easy',   color: '#56e0b0', bg: 'rgba(86,224,176,.12)' },
-  medium: { label: 'Medium', color: '#feb155', bg: 'rgba(254,177,85,.12)' },
-  hard:   { label: 'Hard',   color: '#ec6a5e', bg: 'rgba(236,106,94,.12)' },
-}
+import TechLabList from '../components/scenarios/TechLabList'
 
 const projectDifficulty = {
   beginner:     { label: 'Beginner',     color: 'text-green-400',  dot: 'bg-green-500' },
@@ -38,8 +32,6 @@ const archLabel = {
   cicd: 'CI/CD Pipeline',
   custom: 'Custom Project',
 }
-
-const typeIcons = { fix: Wrench, do: Play, hack: Skull }
 
 const TECH_TUTORIAL_TOPICS = {
   linux: ['Linux'],
@@ -96,45 +88,6 @@ function sortScenarios(scenarios) {
   })
 }
 
-function ScenarioListRow({ scenario, className = '' }) {
-  const TypeIcon = typeIcons[scenario.scenario_type] || Wrench
-  const isCompleted = scenario.user_progress?.completed
-  const inProgress = scenario.user_progress?.attempts > 0 && !isCompleted
-  const diff = difficultyConfig[scenario.difficulty] || difficultyConfig.medium
-  return (
-    <Link
-      to={`/scenarios/${scenario.slug}`}
-      className={`flex items-center gap-3.5 py-3 px-3 -mx-3 rounded-[11px] transition-colors group ${
-        'hover:bg-white/[0.03]'
-      } ${className}`}
-    >
-      <span
-        className="w-[30px] h-[30px] rounded-lg flex items-center justify-center shrink-0"
-        style={{
-          background: isCompleted ? 'rgba(86,224,176,.12)' : inProgress ? 'rgba(254,177,85,.12)' : 'rgba(255,255,255,.04)',
-          color: isCompleted ? '#56e0b0' : inProgress ? '#feb155' : 'rgba(255,255,255,.4)',
-        }}
-      >
-        {isCompleted ? <CheckCircle2 size={14} /> : <TypeIcon size={14} />}
-      </span>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 flex-wrap">
-          <p className="text-[13.5px] font-semibold text-white m-0 group-hover:text-accent-cyan transition-colors truncate">{scenario.title}</p>
-        </div>
-        <p className="text-[11.5px] text-white/40 mt-0.5">{diff.label} · {scenario.max_score || 100} XP</p>
-        {scenario.learn?.length > 0 && (
-          <p className="text-[11px] text-white/45 mt-0.5 truncate hidden sm:block">
-            <span className="text-white/30">You'll learn:</span> {scenario.learn[0]}
-          </p>
-        )}
-      </div>
-      <span className="text-[11px] font-semibold shrink-0" style={{ color: isCompleted ? '#56e0b0' : inProgress ? '#feb155' : 'rgba(255,255,255,.35)' }}>
-        {isCompleted ? 'Done' : inProgress ? 'In progress' : 'Start'}
-      </span>
-    </Link>
-  )
-}
-
 function ProjectCard({ project, onStart }) {
   const [expanded, setExpanded] = useState(false)
   const diff = projectDifficulty[project.difficulty] || projectDifficulty.intermediate
@@ -159,10 +112,10 @@ function ProjectCard({ project, onStart }) {
               {done && <span className="text-[10px] font-bold bg-green-500/15 text-green-400 border border-green-500/30 px-2 py-0.5 rounded-full">COMPLETED</span>}
               {started && !done && <span className="text-[10px] font-bold bg-accent-cyan/15 text-accent-cyan border border-accent-cyan/30 px-2 py-0.5 rounded-full">IN PROGRESS</span>}
             </div>
-            <p className="text-sm text-white/50 line-clamp-2">{project.description}</p>
+            <p className="text-sm text-surface-400 line-clamp-2">{project.description}</p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-3 mt-4 text-xs text-white/45">
+        <div className="flex flex-wrap items-center gap-3 mt-4 text-xs text-surface-500">
           <span className={`flex items-center gap-1 font-medium ${diff.color}`}>
             <span className={`w-1.5 h-1.5 rounded-full ${diff.dot}`} />
             {diff.label}
@@ -173,7 +126,7 @@ function ProjectCard({ project, onStart }) {
         </div>
         {started && totalTasks > 0 && (
           <div className="mt-3">
-            <div className="flex justify-between text-[11px] text-white/45 mb-1">
+            <div className="flex justify-between text-[11px] text-surface-500 mb-1">
               <span>{completedTasks}/{totalTasks} tasks done</span>
               <span>{pct}%</span>
             </div>
@@ -190,7 +143,7 @@ function ProjectCard({ project, onStart }) {
           >
             {done ? 'View Project' : started ? 'Continue Project' : 'Start Project'}
           </button>
-          <button type="button" onClick={() => setExpanded(e => !e)} className="text-xs text-white/45 hover:text-white flex items-center gap-1 px-3 py-2">
+          <button type="button" onClick={() => setExpanded(e => !e)} className="text-xs text-surface-500 hover:text-white flex items-center gap-1 px-3 py-2">
             {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
             {expanded ? 'Hide tasks' : 'Preview tasks'}
           </button>
@@ -204,11 +157,11 @@ function ProjectCard({ project, onStart }) {
             return (
               <div key={task.id} className={`flex items-center gap-3 p-2.5 rounded-lg text-sm ${taskDone ? 'bg-green-500/5 border border-green-500/15' : 'border border-white/[0.06]'}`}>
                 <div className="w-5 shrink-0">
-                  {taskDone ? <CheckCircle2 size={15} className="text-green-400" /> : taskActive ? <Circle size={15} className="text-accent-cyan fill-accent-cyan/20" /> : <Circle size={15} className="text-white/25" />}
+                  {taskDone ? <CheckCircle2 size={15} className="text-green-400" /> : taskActive ? <Circle size={15} className="text-accent-cyan fill-accent-cyan/20" /> : <Circle size={15} className="text-surface-500" />}
                 </div>
-                <span className="text-[10px] font-bold text-white/40 font-mono w-16 shrink-0">{task.jira_key}</span>
-                <span className={`flex-1 font-medium ${taskDone ? 'line-through text-white/40' : 'text-white'}`}>{task.title}</span>
-                {task.depends_on && i > 0 && <AlertCircle size={12} className="text-white/30" title="Has dependency" />}
+                <span className="text-[10px] font-bold text-surface-500 font-mono w-16 shrink-0">{task.jira_key}</span>
+                <span className={`flex-1 font-medium ${taskDone ? 'line-through text-surface-500' : 'text-white'}`}>{task.title}</span>
+                {task.depends_on && i > 0 && <AlertCircle size={12} className="text-surface-500" title="Has dependency" />}
               </div>
             )
           })}
@@ -248,7 +201,7 @@ export default function TechnologyDetail() {
   const [activeTab, setActiveTab] = useState('scenarios')
   const [techTutorials, setTechTutorials] = useState([])
   const [awsTrack, setAwsTrack] = useState('')
-  const [showPractice, setShowPractice] = useState(false)
+  const [labCategory, setLabCategory] = useState('')
 
   usePageTitle(
     techDetail?.name,
@@ -259,6 +212,7 @@ export default function TechnologyDetail() {
   useEffect(() => {
     if (!slug) return
     setLoading(true)
+    setLabCategory('')
     scenarioApi.getTechnologyDetail(slug)
       .then(data => {
         setTechDetail(data)
@@ -295,6 +249,12 @@ export default function TechnologyDetail() {
       })
       .catch(() => setTechTutorials([]))
   }, [slug])
+
+  const showCategory = (name) => {
+    setActiveTab('scenarios')
+    setLabCategory(name === 'General' ? '' : name)
+    requestAnimationFrame(() => document.getElementById('tech-lab-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
 
   const handleStartProject = async (project) => {
     // Audit Z6-9: the other path that provisions a lab and spends a daily slot.
@@ -428,13 +388,13 @@ export default function TechnologyDetail() {
   if (techDetail.coming_soon || techDetail.technology?.coming_soon) {
     return (
       <div className="space-y-4">
-        <Link to="/technologies" className="text-sm text-white/55 hover:text-accent-cyan flex items-center gap-1.5 font-semibold">
+        <Link to="/technologies" className="text-sm text-surface-400 hover:text-accent-cyan flex items-center gap-1.5 font-semibold">
           <ChevronLeft size={16} /> All technologies
         </Link>
         <FxPanel className="text-center py-16">
           <Lock size={32} className="mx-auto text-accent-amber mb-3" />
           <h1 className="text-xl font-bold text-white mb-2">{techDetail.technology?.name} — Coming Soon</h1>
-          <p className="text-white/50">Scenarios and labs for this technology are not available yet.</p>
+          <p className="text-surface-400">Scenarios and labs for this technology are not available yet.</p>
         </FxPanel>
       </div>
     )
@@ -453,7 +413,6 @@ export default function TechnologyDetail() {
   const certTracks = techDetail.cert_tracks || []
   const hasProjects = projects.length > 0
   const hasScenarios = filteredScenarios.length > 0
-  const popularScenarios = filteredScenarios.slice(0, 8)
 
   return (
     <motion.div
@@ -480,7 +439,7 @@ export default function TechnologyDetail() {
 
       {/* Hero */}
       <ScrollReveal variant={fadeUp}>
-        <div className="relative overflow-hidden rounded-[20px] p-7 sm:p-8 border border-white/[0.09] bg-[radial-gradient(120%_140%_at_100%_0%,#1a2d5e_0%,#15102f_55%,#0c0e1c_100%)]">
+        <div className="fx-on-dark relative overflow-hidden rounded-[20px] p-7 sm:p-8 border border-white/[0.09] bg-[radial-gradient(120%_140%_at_100%_0%,#1a2d5e_0%,#15102f_55%,#0c0e1c_100%)]">
           <div aria-hidden className="absolute -top-12 left-8 w-[280px] h-[200px] bg-accent-cyan/20 blur-[42px] rounded-full pointer-events-none" />
           <div className="relative flex items-start gap-5 flex-wrap">
             <span
@@ -491,12 +450,12 @@ export default function TechnologyDetail() {
             </span>
             <div className="flex-1 min-w-[240px]">
               <h1 className="font-display font-extrabold text-[28px] sm:text-[30px] tracking-tight text-white m-0">{tech.name}</h1>
-              <p className="text-[14.5px] text-white/60 mt-2.5 leading-relaxed max-w-xl">{tech.description}</p>
+              <p className="text-[14.5px] text-surface-400 mt-2.5 leading-relaxed max-w-xl">{tech.description}</p>
               {hasScenarios && (
                 <div className="mt-[18px] max-w-md">
-                  <div className="flex justify-between text-xs text-white/55 mb-1.5">
+                  <div className="flex justify-between text-xs text-surface-400 mb-1.5">
                     <span>Your progress</span>
-                    <span>{stats?.completed || 0} / {stats?.total || 0} labs · {progressPct}%</span>
+                    <span>{stats?.completed || 0} / {stats?.total || 0} scored labs · {progressPct}%</span>
                   </div>
                   <div className="h-[9px] rounded-md bg-white/[0.06] overflow-hidden">
                     <motion.div
@@ -518,7 +477,7 @@ export default function TechnologyDetail() {
               </Link>
               <Link
                 to={`/interviews/setup?tech=${tech.slug}`}
-                className="inline-flex items-center justify-center gap-2 px-[18px] py-2.5 rounded-[11px] text-[13px] font-bold text-white/90 bg-white/[0.06] border border-white/12 hover:bg-white/[0.1] hover:border-accent-cyan/40 transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-[18px] py-2.5 rounded-[11px] text-[13px] font-bold text-surface-300 bg-white/[0.06] border border-white/12 hover:bg-white/[0.1] hover:border-accent-cyan/40 transition-colors"
               >
                 <MessageSquare size={14} /> Practice interview questions
               </Link>
@@ -531,21 +490,21 @@ export default function TechnologyDetail() {
       {hasScenarios && (
         <div className="space-y-3">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <FxStatCard value={stats?.total || 0} label="Total labs" color="#fff" delay={0} />
+            <FxStatCard value={(stats?.total || 0) + practiceScenarios.length} label="Total labs" color="rgb(var(--s-200))" delay={0} />
             <FxStatCard value={stats?.completed || 0} label="Solved" color="#56e0b0" delay={0.05} />
             <FxStatCard value={stats?.avg || '—'} label="Avg score" color="#49b5ff" delay={0.1} />
             <FxStatCard value={topicCount} label="Topics covered" color="#b266e0" delay={0.15} />
           </div>
           {difficultyCounts.length > 0 && (
             <div className="flex flex-wrap items-center gap-2" aria-label="Difficulty mix">
-              <span className="text-[11px] font-semibold uppercase tracking-widest text-white/40">Depth</span>
+              <span className="text-[11px] font-semibold uppercase tracking-widest text-surface-500">Depth</span>
               {difficultyCounts.map(({ key, count }) => (
                 <span
                   key={key}
-                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/10 text-white/75 capitalize"
+                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/10 text-surface-300 capitalize"
                 >
                   {key}
-                  <span className="text-white/40 font-medium">({count})</span>
+                  <span className="text-surface-500 font-medium">({count})</span>
                 </span>
               ))}
             </div>
@@ -563,7 +522,7 @@ export default function TechnologyDetail() {
                 {curatedSteps.length} steps
               </span>
             </div>
-            <p className="text-[13px] text-white/50 m-0 mb-4">
+            <p className="text-[13px] text-surface-400 m-0 mb-4">
               Follow these labs in order — from fundamentals through production-ready skills.
             </p>
             <div className="flex flex-col gap-2">
@@ -582,12 +541,12 @@ export default function TechnologyDetail() {
                           : 'bg-white/[0.02] border-white/[0.07] hover:border-accent-cyan/30'
                     }`}
                   >
-                    <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-xs font-bold bg-white/[0.06] text-white/70">
+                    <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-xs font-bold bg-white/[0.06] text-surface-300">
                       {done ? <CheckCircle2 size={14} className="text-accent-green" /> : step.order}
                     </span>
                     <div className="flex-1 min-w-0">
                       <p className="text-[13px] font-semibold text-white m-0 truncate">{step.title}</p>
-                      <p className="text-[11px] text-white/40 mt-0.5 capitalize">{step.scenario.category || 'Lab'}</p>
+                      <p className="text-[11px] text-surface-500 mt-0.5 capitalize">{step.scenario.category || 'Lab'}</p>
                     </div>
                     <span className="text-[11px] font-semibold text-accent-cyan shrink-0">
                       {done ? 'Review' : inProgress ? 'Continue' : 'Start'}
@@ -597,7 +556,7 @@ export default function TechnologyDetail() {
               })}
             </div>
             {curatedSteps.length > 12 && (
-              <p className="text-[11px] text-white/45 mt-3 mb-0">
+              <p className="text-[11px] text-surface-500 mt-3 mb-0">
                 +{curatedSteps.length - 12} more steps in the full path below
               </p>
             )}
@@ -615,7 +574,7 @@ export default function TechnologyDetail() {
                 All tutorials
               </Link>
             </div>
-            <p className="text-[13px] text-white/50 m-0 mb-4">
+            <p className="text-[13px] text-surface-400 m-0 mb-4">
               Read theory first, then launch the linked hands-on lab for each module.
             </p>
             <div className="grid sm:grid-cols-2 gap-2">
@@ -630,7 +589,7 @@ export default function TechnologyDetail() {
                   </span>
                   <div className="min-w-0">
                     <p className="text-[13px] font-semibold text-white m-0 line-clamp-2">{tutorial.title}</p>
-                    <p className="text-[11px] text-white/40 mt-1">
+                    <p className="text-[11px] text-surface-500 mt-1">
                       {tutorial.estimated_minutes ? `~${tutorial.estimated_minutes} min` : tutorial.difficulty || 'Course module'}
                       {tutorial.scenario_slug ? ' · includes lab' : ''}
                     </p>
@@ -639,7 +598,7 @@ export default function TechnologyDetail() {
               ))}
             </div>
             {techTutorials.length > 8 && (
-              <p className="text-[11px] text-white/45 mt-3 mb-0">
+              <p className="text-[11px] text-surface-500 mt-3 mb-0">
                 +{techTutorials.length - 8} more tutorial modules for {tech.name}
               </p>
             )}
@@ -668,10 +627,10 @@ export default function TechnologyDetail() {
                   </span>
                   <div className="flex-1 min-w-[180px]">
                     <p className="text-sm font-semibold text-white m-0 capitalize">{mod.name}</p>
-                    <p className="text-xs text-white/45 mt-0.5">{mod.total} labs · {mod.level}</p>
+                    <p className="text-xs text-surface-500 mt-0.5">{mod.total} labs · {mod.level}</p>
                   </div>
                   <div className="w-[130px] min-w-[130px]">
-                    <div className="flex justify-between text-[11px] text-white/50 mb-1">
+                    <div className="flex justify-between text-[11px] text-surface-400 mb-1">
                       <span>{mod.done}/{mod.total}</span>
                       <span>{mod.pct}%</span>
                     </div>
@@ -679,12 +638,13 @@ export default function TechnologyDetail() {
                       <div className="h-full rounded bg-gradient-to-r from-accent-cyan to-accent-purple" style={{ width: `${mod.pct}%` }} />
                     </div>
                   </div>
-                  <Link
-                    to={`/scenarios?technology=${tech.slug}&category=${encodeURIComponent(mod.name)}`}
+                  <button
+                    type="button"
+                    onClick={() => showCategory(mod.name)}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[9px] text-xs font-semibold text-accent-cyan bg-accent-cyan/10 border border-accent-cyan/25 hover:bg-accent-cyan/15 transition-colors"
                   >
-                    {mod.pct === 100 ? 'Review' : mod.done > 0 ? 'Continue' : 'Start'}
-                  </Link>
+                    {mod.pct === 100 ? 'Review labs' : mod.done > 0 ? 'Continue' : 'Show labs'}
+                  </button>
                 </motion.div>
               ))}
             </div>
@@ -696,7 +656,7 @@ export default function TechnologyDetail() {
       {hasProjects && (
         <div className="flex gap-1 border-b border-white/[0.08]">
           {[
-            { id: 'scenarios', label: 'Scenarios', count: scenarios.length, icon: Target },
+            { id: 'scenarios', label: 'Labs', count: scenarios.length + practiceScenarios.length, icon: Target },
             { id: 'projects', label: 'Projects', count: projects.length, icon: FolderKanban },
           ].map(tab => {
             const Icon = tab.icon
@@ -706,7 +666,7 @@ export default function TechnologyDetail() {
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
                 className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
-                  activeTab === tab.id ? 'border-accent-cyan text-accent-cyan' : 'border-transparent text-white/45 hover:text-white'
+                  activeTab === tab.id ? 'border-accent-cyan text-accent-cyan' : 'border-transparent text-surface-500 hover:text-white'
                 }`}
               >
                 <Icon size={14} /> {tab.label}
@@ -724,90 +684,22 @@ export default function TechnologyDetail() {
           {tech.slug === 'aws' && (
             <ScrollReveal variant={fadeUp} className="lg:col-span-2">
               <div className="flex flex-wrap gap-2 items-center">
-                <span className="text-xs text-white/50 font-semibold uppercase tracking-wide">Learning tracks</span>
-                <button type="button" onClick={() => setAwsTrack('')} className={`text-xs px-3 py-1 rounded-full border ${!awsTrack ? 'border-accent-cyan text-accent-cyan bg-accent-cyan/10' : 'border-white/10 text-white/50'}`}>All</button>
+                <span className="text-xs text-surface-400 font-semibold uppercase tracking-wide">Learning tracks</span>
+                <button type="button" onClick={() => setAwsTrack('')} className={`text-xs px-3 py-1 rounded-full border ${!awsTrack ? 'border-accent-cyan text-accent-cyan bg-accent-cyan/10' : 'border-white/10 text-surface-400'}`}>All</button>
                 {AWS_LEARNING_TRACKS.map((t) => (
-                  <button key={t.id} type="button" onClick={() => setAwsTrack(t.id)} className={`text-xs px-3 py-1 rounded-full border ${awsTrack === t.id ? 'border-accent-cyan text-accent-cyan bg-accent-cyan/10' : 'border-white/10 text-white/50 hover:border-white/20'}`}>{t.label}</button>
+                  <button key={t.id} type="button" onClick={() => setAwsTrack(t.id)} className={`text-xs px-3 py-1 rounded-full border ${awsTrack === t.id ? 'border-accent-cyan text-accent-cyan bg-accent-cyan/10' : 'border-white/10 text-surface-400 hover:border-white/20'}`}>{t.label}</button>
                 ))}
               </div>
             </ScrollReveal>
           )}
           <FxPanel padding="p-6">
-            <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
-              <h3 className="font-display font-bold text-base text-white m-0">
-                {showPractice ? 'Practice labs' : 'Popular scenarios'}
-              </h3>
-              {practiceScenarios.length > 0 && (
-                <div className="flex gap-2" role="group" aria-label="Scoring">
-                  {[[false, 'Scored', scenarios.length], [true, 'Practice', practiceScenarios.length]].map(([value, label, count]) => (
-                    <button
-                      key={label}
-                      type="button"
-                      aria-pressed={showPractice === value}
-                      onClick={() => setShowPractice(value)}
-                      className={`text-xs px-3 py-1 rounded-full border ${showPractice === value ? 'border-accent-cyan text-accent-cyan bg-accent-cyan/10' : 'border-white/10 text-white/50'}`}
-                    >
-                      {label} ({count})
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            {showPractice ? (
-              <div className="flex flex-col max-h-[640px] overflow-y-auto">
-                <p className="text-xs text-accent-amber m-0 mb-2">{PRACTICE_NOTE}</p>
-                {practiceScenarios.map(scenario => (
-                  <Link
-                    key={scenario.id}
-                    to={`/scenarios/${scenario.slug}`}
-                    className="flex items-center gap-2 py-2 text-sm transition-colors text-white/75 hover:text-accent-cyan"
-                  >
-                    <ChevronRight size={12} className="text-white/25 shrink-0" />
-                    <span className="truncate flex-1">{scenario.title}</span>
-                    <span className="text-[11px] text-white/40 capitalize">{scenario.difficulty}</span>
-                    <PracticeBadge />
-                  </Link>
-                ))}
-              </div>
-            ) : popularScenarios.length > 0 ? (
-              <div className="flex flex-col">
-                {popularScenarios.map(scenario => (
-                  <ScenarioListRow key={scenario.id} scenario={scenario} />
-                ))}
-              </div>
-            ) : (
-              <div className="py-12 text-center">
-                <Target size={32} className="mx-auto text-white/20 mb-3" />
-                <p className="text-white/45">No scenarios available yet.</p>
-              </div>
-            )}
-
-            {/* Full scenario list by difficulty */}
-            {!showPractice && hasScenarios && filteredScenarios.length > popularScenarios.length && (
-              <div className="mt-6 pt-6 border-t border-white/[0.06]">
-                <h4 className="text-sm font-semibold text-white/70 mb-3">All scenarios by difficulty</h4>
-                {['easy', 'medium', 'hard'].map(difficulty => {
-                  const diffScenarios = sortScenarios(filteredScenarios.filter(s => s.difficulty === difficulty))
-                  if (!diffScenarios.length) return null
-                  const cfg = difficultyConfig[difficulty]
-                  return (
-                    <div key={difficulty} className="mb-4 last:mb-0">
-                      <p className="text-[11px] font-bold uppercase tracking-wider mb-2" style={{ color: cfg.color }}>{cfg.label} ({diffScenarios.length})</p>
-                      {diffScenarios.map(scenario => (
-                        <Link
-                          key={scenario.id}
-                          to={`/scenarios/${scenario.slug}`}
-                          className="flex items-center gap-2 py-2 text-sm transition-colors text-white/75 hover:text-accent-cyan"
-                        >
-                          <ChevronRight size={12} className="text-white/25" />
-                          <span className="truncate flex-1">{scenario.title}</span>
-                                        </Link>
-                      ))}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
+            <TechLabList
+              key={tech.slug}
+              scored={filteredScenarios}
+              practice={awsTrack && tech.slug === 'aws' ? [] : practiceScenarios}
+              category={labCategory}
+              onCategoryChange={setLabCategory}
+            />
           </FxPanel>
 
           <div className="flex flex-col gap-[22px]">
@@ -817,7 +709,7 @@ export default function TechnologyDetail() {
               </h3>
               {certTracks.length > 0 ? (
                 <>
-                  <p className="text-[12.5px] text-white/50 m-0 mb-3 leading-relaxed">
+                  <p className="text-[12.5px] text-surface-400 m-0 mb-3 leading-relaxed">
                     Vendor certification labs for {tech.name} live in a separate track — not mixed with regular scenarios.
                   </p>
                   <div className="space-y-2">
@@ -827,20 +719,20 @@ export default function TechnologyDetail() {
                         to={`/certifications/${ct.slug}`}
                         className="block text-sm px-3 py-2 rounded-lg border border-amber-500/25 bg-amber-500/5 text-amber-200 hover:bg-amber-500/10 transition-colors"
                       >
-                        {ct.name} {ct.code ? <span className="text-white/40 font-mono text-xs">({ct.code})</span> : null}
+                        {ct.name} {ct.code ? <span className="text-surface-500 font-mono text-xs">({ct.code})</span> : null}
                       </Link>
                     ))}
                   </div>
                 </>
               ) : (
                 <>
-                  <p className="text-[12.5px] text-white/50 m-0 mb-3.5 leading-relaxed">
+                  <p className="text-[12.5px] text-surface-400 m-0 mb-3.5 leading-relaxed">
                     Complete all {stats?.total || 0} labs to earn the {tech.name} platform certificate.
                   </p>
                   <div className="h-[7px] rounded bg-white/[0.06] overflow-hidden mb-2">
                     <div className="h-full rounded bg-gradient-to-r from-accent-amber to-orange-400" style={{ width: `${progressPct}%` }} />
                   </div>
-                  <p className="text-[11.5px] text-white/45 m-0">
+                  <p className="text-[11.5px] text-surface-500 m-0">
                     {(stats?.total || 0) - (stats?.completed || 0)} labs to go
                   </p>
                 </>
@@ -852,7 +744,7 @@ export default function TechnologyDetail() {
                 <h3 className="font-display font-bold text-[15px] text-white m-0 mb-3.5">Skills covered</h3>
                 <div className="flex flex-wrap gap-2">
                   {skills.map(skill => (
-                    <span key={skill} className="text-xs font-medium px-3 py-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-white/72">
+                    <span key={skill} className="text-xs font-medium px-3 py-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-surface-300">
                       {skill}
                     </span>
                   ))}
@@ -870,7 +762,7 @@ export default function TechnologyDetail() {
               <FolderKanban size={20} className="text-accent-purple shrink-0 mt-0.5" />
               <div>
                 <p className="text-sm font-semibold text-white">End-to-End Projects</p>
-                <p className="text-xs text-white/50 mt-0.5">
+                <p className="text-xs text-surface-400 mt-0.5">
                   Build real architectures step-by-step. Each project is guided by Jira tickets — open them in the AI lab, complete the tasks, and ask the Jira bot if you get stuck.
                 </p>
               </div>

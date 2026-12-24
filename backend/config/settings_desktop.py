@@ -97,10 +97,22 @@ _defaults = {
 }
 # A packaged app inherits whatever the user's shell exports (another project's
 # DJANGO_DEBUG=true, VAULT_ENABLED, ...). None of it may change this app's posture.
+# The same goes for another project's service credentials: with SENTRY_DSN or
+# SENDGRID_API_KEY in the shell, this app would report errors or send mail to it.
+_SERVER_ENV_PREFIXES = (
+    "DJANGO_", "JWT_", "VAULT_", "SENTRY_", "ALERT_", "EMAIL_", "SENDGRID_", "GMAIL_", "STRIPE_", "RAZORPAY_",
+    "GITHUB_CLIENT_", "GOOGLE_CLIENT_", "AWS_", "DO_", "CORS_", "CSRF_", "FRONTEND_URL", "SITE_URL",
+    "SANDBOX_", "FIXITLAB_ALLOW_INSECURE_TEST_URLS", "FIXITLAB_TEST_PUBLIC_KEY", "FIXITLAB_SKIP_CONFIG_CHECK",
+)
+
+
+def _drop_server_env(environ) -> None:
+    for name in [n for n in environ if n.startswith(_SERVER_ENV_PREFIXES) and n != "DJANGO_SETTINGS_MODULE"]:
+        environ.pop(name, None)
+
+
 if getattr(sys, "frozen", False):
-    for _k in ("DJANGO_DEBUG", "DJANGO_SECRET_KEY", "JWT_HS256_SECRET", "JWT_ALGORITHM", "VAULT_ENABLED",
-               "FIXITLAB_ALLOW_INSECURE_TEST_URLS"):
-        os.environ.pop(_k, None)
+    _drop_server_env(os.environ)
 for _k, _v in _defaults.items():
     os.environ.setdefault(_k, _v)
 
@@ -110,7 +122,7 @@ from .settings import INSTALLED_APPS, MIDDLEWARE, REST_FRAMEWORK  # noqa: E402
 DESKTOP_MODE = True
 # Fixed, never from the environment: a rebound DNS name must not be accepted.
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
-FIXITLAB_APP_VERSION = os.environ.get("FIXITLAB_APP_VERSION", "0.1.4")
+FIXITLAB_APP_VERSION = os.environ.get("FIXITLAB_APP_VERSION", "0.1.5")
 
 # Desktop-only app (local session, system probe, wizard settings, scheduler) and
 # its URLconf (= the full server routes + /api/desktop/).
@@ -147,6 +159,9 @@ CACHES = {"default": {
     "OPTIONS": {"MAX_ENTRIES": 5000},
 }}
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+# One engine process, so there is never another worker's newer copy of a lab to adopt. Adopting one
+# would detach the open terminal from the engine the grader reads.
+os.environ["SIM_ENGINE_CACHE_AUTHORITY"] = "0"
 
 # --------------------------------------------------
 # Celery: run tasks inline; periodic jobs are driven by desktop_scheduler.
@@ -243,3 +258,5 @@ OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "")  # empty = chosen by the setup
 # to demand, and demanding one made every coding lab impossible to pass. Code
 # still runs in a separate process with a scrubbed environment and time limits.
 SANDBOX_DOCKER = False
+# macOS: keep that code off the network and out of the user's files (common/learner_sandbox.py).
+LEARNER_CODE_SANDBOX = True

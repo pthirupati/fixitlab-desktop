@@ -47,12 +47,16 @@ class TTSSynthesizeView(APIView):
         if not isinstance(voice_code, str) or len(voice_code) > 64:
             voice_code = "US_F_ZIRA"
 
+        language = str(request.data.get("language") or "en").strip().lower().split("-")[0]
+        if language not in ("en", "hi", "te"):
+            language = "en"
+
         if not text:
             return JsonResponse({"error": "text required"}, status=400)
         if len(text) > self.MAX_CHARS:
             # Cut on a sentence/word boundary rather than mid-word.
             cut = text[: self.MAX_CHARS]
-            for sep in (". ", "? ", "! ", "; ", ", ", " "):
+            for sep in (". ", "? ", "! ", "। ", "; ", ", ", " "):
                 i = cut.rfind(sep)
                 if i > self.MAX_CHARS * 0.5:
                     cut = cut[: i + 1]
@@ -62,7 +66,7 @@ class TTSSynthesizeView(APIView):
         # Server TTS is an optimisation: any failure must degrade to the browser voice
         # (audio_b64 null), never to a 500 that stalls the interview loop.
         try:
-            result = synthesize(text, voice_code)
+            result = synthesize(text, voice_code, language=language)
             provider, audio, mime = result.provider, result.audio_b64, result.mime_type
         except Exception:  # noqa: BLE001
             import logging

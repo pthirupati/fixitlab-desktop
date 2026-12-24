@@ -52,7 +52,7 @@ describe('browser-surface lab layouts have a full header', () => {
       src.indexOf('// ── Prompt Engineering layout'),
     )
     expect(controls).toContain('onClick={handleExtendLab}')
-    expect(controls).toContain('extensionsUsed >= 2')
+    expect(controls).toContain('extensionsUsed >= EXTENSION_CAP')
   })
 
   it('routes Back through getLabExitPath, not a hardcoded path', () => {

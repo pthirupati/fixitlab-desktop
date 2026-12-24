@@ -20,7 +20,7 @@ function Countdown({ store }) {
  */
 export default function TurnStatus({
   phase, personaName = 'The interviewer', countdownStore, interimStore, mode = 'hands_free',
-  held = false, silencePrompt = 'none', askMode = false, pttActive = false,
+  canInterrupt = false, held = false, silencePrompt = 'none', askMode = false, pttActive = false,
   onHold, onRelease, onRepeat, onRephrase, onMoveOn, onDone,
 }) {
   const first = (personaName || 'The interviewer').split(' ')[0]
@@ -31,7 +31,7 @@ export default function TurnStatus({
     pillClass = 'is-them'; icon = <Volume2 size={12} />
     text = mode === 'push_to_talk'
       ? `${first} is speaking. Hold Space to jump in.`
-      : `${first} is speaking. Just start talking to jump in.`
+      : canInterrupt ? `${first} is speaking. Just start talking to jump in.` : `${first} is speaking.`
   } else if (phase === 'interviewer_thinking') {
     pillClass = 'is-them'; icon = <Pencil size={12} className="rm-pen" />
     text = `${first} is writing notes…`

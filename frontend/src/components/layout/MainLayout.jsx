@@ -3,12 +3,14 @@ import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import {
   Home, LayoutDashboard, Target, Trophy, User, Menu, X, Bookmark, Layers, Sun, Moon, History, Award, Search, Mic2, FolderKanban, Cpu, BookOpen,
+  Terminal, Monitor, Wrench, PanelLeftClose, PanelLeftOpen,
 } from '../../ui/eagerIcons'
 import { useState, useEffect, useRef } from 'react'
 import api from '../../api/client'
 import { FixitLogo } from '../design'
 import { useModalA11y } from '../ConfirmModal'
 import ConnectionBadge from '../../desktop/ConnectionBadge'
+import { usePersistentState } from '../../hooks/usePersistentState'
 
 const navItems = [
   { path: '/', icon: Home, label: 'Home' },
@@ -17,15 +19,15 @@ const navItems = [
   { path: '/scenarios', icon: Target, label: 'Scenarios' },
   { path: '/tutorials', icon: BookOpen, label: 'Tutorials' },
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
-  { path: '/playgrounds', icon: Cpu, label: 'Playgrounds' },
-  { path: '/simulators', icon: Layers, label: 'Simulators' },
+  { path: '/playgrounds', icon: Terminal, label: 'Playgrounds' },
+  { path: '/simulators', icon: Monitor, label: 'Simulators' },
   { path: '/certifications', icon: Award, label: 'Certifications' },
   { path: '/interviews', icon: Mic2, label: 'Interviews' },
   { path: '/achievements', icon: Trophy, label: 'Achievements' },
   { path: '/bookmarks', icon: Bookmark, label: 'Bookmarks' },
   { path: '/lab-history', icon: History, label: 'History' },
   { path: '/profile', icon: User, label: 'Profile' },
-  { path: '/desktop', icon: Cpu, label: 'Settings & Updates' },
+  { path: '/desktop', icon: Wrench, label: 'Settings & Updates' },
 ]
 
 const helpLinks = [
@@ -36,11 +38,24 @@ const helpLinks = [
   { path: '/privacy', label: 'Privacy' },
 ]
 
-function SidebarContent({ navVisible, location, user, theme, toggleTheme, onNavClick }) {
+function SidebarContent({ navVisible, location, user, theme, toggleTheme, onNavClick, collapsed = false, onToggleCollapsed }) {
   return (
     <>
-      <div className="shrink-0 px-3.5 pt-[18px] pb-4">
-        <FixitLogo to="/" size="md" />
+      <div className={`shrink-0 pt-[18px] pb-4 flex items-center gap-2 ${collapsed ? 'flex-col px-2' : 'justify-between px-3.5'}`}>
+        <FixitLogo to="/" size="md" showText={!collapsed} />
+        {onToggleCollapsed && (
+          <button
+            type="button"
+            onClick={onToggleCollapsed}
+            aria-expanded={!collapsed}
+            aria-keyshortcuts="Meta+B Control+B"
+            aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'}
+            title={`${collapsed ? 'Show' : 'Hide'} sidebar (⌘B / Ctrl+B)`}
+            className="p-2 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg sidebar-nav-idle shrink-0"
+          >
+            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
+        )}
       </div>
 
       <nav className="flex-1 min-h-0 overflow-y-auto px-2.5 space-y-0.5" aria-label="Main navigation">
@@ -52,18 +67,20 @@ function SidebarContent({ navVisible, location, user, theme, toggleTheme, onNavC
               to={path}
               onClick={onNavClick}
               aria-current={active ? 'page' : undefined}
-              className={`sidebar-nav-link ${active ? 'sidebar-nav-active' : 'sidebar-nav-idle'}`}
+              aria-label={collapsed ? label : undefined}
+              title={collapsed ? label : undefined}
+              className={`sidebar-nav-link ${collapsed ? 'justify-center' : ''} ${active ? 'sidebar-nav-active' : 'sidebar-nav-idle'}`}
             >
               <Icon size={18} aria-hidden="true" />
-              {label}
+              {!collapsed && label}
             </Link>
           )
         })}
 
       </nav>
 
-      <nav aria-label="Help and information" className="shrink-0 flex flex-wrap gap-x-3 gap-y-1 px-4 py-3 border-t border-white/[0.07]">
-        {helpLinks.map(({ path, label }) => (
+      <nav aria-label="Help and information" className={`shrink-0 flex flex-wrap gap-x-3 gap-y-1 px-4 py-3 border-t border-white/[0.07] ${collapsed ? 'justify-center !px-1' : ''}`}>
+        {(collapsed ? [{ path: '/support', label: 'Help' }] : helpLinks).map(({ path, label }) => (
           <Link key={path} to={path} onClick={onNavClick} aria-current={location.pathname === path ? 'page' : undefined}
             className={`text-xs py-1 ${location.pathname === path ? 'text-accent-cyan' : 'text-surface-400 hover:text-white'}`}>
             {label}
@@ -111,6 +128,19 @@ export default function MainLayout() {
   const searchInputRef = useRef(null)
   const shortcutsPanelRef = useModalA11y(showShortcuts, () => setShowShortcuts(false))
   const navVisible = navItems
+  const [collapsed, setCollapsed] = usePersistentState('fixitlab_sidebar_collapsed', false)
+
+  useEffect(() => {
+    const onKey = (e) => {
+      // Not while typing: Ctrl+B belongs to tmux in the lab terminals and to bold in editors.
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable
+      if (typing || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'b') return
+      e.preventDefault()
+      setCollapsed((v) => !v)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [setCollapsed])
 
   const isLabRoute = location.pathname.startsWith('/lab/')
   const isInterviewRoute = /^\/interviews\/(room|round|async)\//.test(location.pathname)
@@ -171,7 +201,7 @@ export default function MainLayout() {
   }, [isFullscreenRoute])
 
   return (
-    <div className="h-screen flex overflow-hidden bg-surface-950 relative">
+    <div className="h-screen flex overflow-hidden bg-surface-950 relative" style={{ paddingRight: 'var(--sidepanel-dock, 0px)' }}>
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-2 focus:left-2 focus:px-4 focus:py-2 focus:rounded-md focus:bg-accent-cyan focus:text-surface-950 focus:font-semibold"
@@ -186,7 +216,7 @@ export default function MainLayout() {
       </div>
 
       {/* Desktop sidebar — fixed height, nav scrolls internally */}
-      <aside className="hidden min-[1100px]:flex min-[1100px]:flex-col w-[248px] shrink-0 h-screen fx-sidebar z-30">
+      <aside className={`hidden min-[1100px]:flex min-[1100px]:flex-col ${collapsed ? 'w-[68px]' : 'w-[248px]'} shrink-0 h-screen fx-sidebar z-30 transition-[width] duration-150`}>
         <SidebarContent
           navVisible={navVisible}
           location={location}
@@ -194,6 +224,8 @@ export default function MainLayout() {
           theme={theme}
           toggleTheme={toggleTheme}
           onNavClick={() => {}}
+          collapsed={collapsed}
+          onToggleCollapsed={() => setCollapsed((v) => !v)}
         />
       </aside>
 
@@ -256,12 +288,10 @@ export default function MainLayout() {
                   onFocus={() => setSearchOpen(true)}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') { setSearchOpen(false); return }
-                    if (e.key !== 'Enter') return
-                    const first = (searchResults?.scenarios || searchResults?.results || [])[0]
-                    if (!first?.slug) return
+                    if (e.key !== 'Enter' || !searchQuery.trim()) return
                     setSearchOpen(false); setSearchQuery('')
                     e.currentTarget.blur()
-                    navigate(`/scenarios/${first.slug}`)
+                    navigate(`/scenarios?search=${encodeURIComponent(searchQuery.trim())}`)
                   }}
                   aria-keyshortcuts="Meta+K Control+K"
                   className="fx-input"
@@ -279,6 +309,15 @@ export default function MainLayout() {
                 )}
                 {searchOpen && searchResults && (
                   <div className="absolute top-full left-0 mt-2 w-full bg-surface-900 border border-white/10 rounded-xl shadow-2xl z-50 overflow-hidden max-h-80 overflow-y-auto">
+                    {!searchResults.failed && (searchResults.results?.length > 0) && (
+                      <Link
+                        to={`/scenarios?search=${encodeURIComponent(searchQuery.trim())}`}
+                        onClick={() => { setSearchOpen(false); setSearchQuery('') }}
+                        className="block px-4 py-2.5 text-xs font-semibold text-accent-cyan border-b border-surface-800 hover:bg-surface-800/50"
+                      >
+                        See every matching lab (Enter)
+                      </Link>
+                    )}
                     {(searchResults.scenarios?.length > 0 || searchResults.results?.length > 0) ? (
                       (searchResults.scenarios || searchResults.results || []).map((item, i) => (
                         <Link
@@ -380,6 +419,7 @@ export default function MainLayout() {
             <ul className="space-y-2.5 text-sm text-surface-300 m-0 p-0 list-none">
               {[
                 ['⌘ / Ctrl + K', 'Focus global search'],
+                ['⌘ / Ctrl + B', 'Hide or show the sidebar'],
                 ['?', 'Toggle this shortcut sheet'],
                 ['Esc', 'Close dialogs and menus'],
               ].map(([keys, desc]) => (

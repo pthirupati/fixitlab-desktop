@@ -19,7 +19,7 @@ never-returns-None, no repeats).
 from __future__ import annotations
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from apps.interviews.models import (
@@ -45,6 +45,7 @@ User = get_user_model()
 # (a) Full interview with an EMPTY question bank — pure generation.
 # ---------------------------------------------------------------------------
 
+@override_settings(INTERVIEW_DIALOGUE=False)  # exercises the v1 question generator
 class EmptyBankInterviewTest(TestCase):
     """With ZERO ``InterviewQuestion`` rows, a round must still ask many
     questions, score answers, reply, and end with a report — entirely from
@@ -179,6 +180,7 @@ class EmptyBankInterviewTest(TestCase):
 # (b) Follow-ups reference the candidate's OWN answer (cross-questioning).
 # ---------------------------------------------------------------------------
 
+@override_settings(INTERVIEW_DIALOGUE=False)  # exercises the v1 question generator
 class FollowUpReferencesAnswerTest(TestCase):
     """A generated follow-up must quote/probe a phrase the candidate actually
     used — the 'you said X, how does that handle Y' human-interviewer move."""
@@ -290,6 +292,7 @@ class FollowUpReferencesAnswerTest(TestCase):
 # (c) Difficulty adapts after strong answers.
 # ---------------------------------------------------------------------------
 
+@override_settings(INTERVIEW_DIALOGUE=False)  # exercises the v1 question generator
 class DifficultyAdaptsTest(TestCase):
     SNAP = {
         "experience_level": "mid",

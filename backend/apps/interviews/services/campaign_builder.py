@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from django.conf import settings
 from django.utils import timezone
 
 from apps.interviews.models import InterviewCampaign, InterviewRound
@@ -62,6 +63,10 @@ def create_campaign_rounds(campaign: InterviewCampaign, round_kinds=None) -> lis
         persona, voice = PERSONAS.get(rtype, PERSONAS["technical"])
         if profile_voice and profile_voice not in ("default", ""):
             voice = profile_voice
+        if getattr(settings, "DESKTOP_MODE", False):
+            from apps.interviews.services.dialogue.adapter import interviewer_for
+
+            persona, voice = interviewer_for(snap if isinstance(snap, dict) else {})
         status = "schedulable" if idx == 1 else "locked"
         rounds.append(
             InterviewRound(

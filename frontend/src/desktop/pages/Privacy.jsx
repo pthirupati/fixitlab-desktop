@@ -17,13 +17,16 @@ export default function Privacy() {
           <li>Update checks: it downloads the update list from the FixItLab download site.</li>
           <li>Connection status: it opens a connection to public DNS servers (1.1.1.1 or 8.8.8.8) without sending data.</li>
           <li>Updates and content packs you choose to install are downloaded from GitHub.</li>
+          <li>If you choose to download interview voices, they come from Hugging Face.</li>
           <li>If you set up local AI, Ollama and its model are downloaded. The model then runs on this computer.</li>
           <li>If you use Docker labs, Docker may download container images.</li>
         </ul>
         <p>Those services see your IP address, as any website you visit does.</p>
       </Card>
       <Card title="Microphone and camera">
-        <p>Used only for mock interviews when you allow it.</p>
+        <p>
+          Off until you turn them on when joining a mock interview. Speech is recognised and spoken on this computer.
+        </p>
       </Card>
       <Card title="Your control">
         <p>

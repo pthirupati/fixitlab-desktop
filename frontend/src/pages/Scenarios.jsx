@@ -268,6 +268,7 @@ export default function Scenarios() {
   const [scenarios, setScenarios] = useState([])
   const [totalCount, setTotalCount] = useState(0)
   const [scoringCounts, setScoringCounts] = useState(null)
+  const [difficultyCounts, setDifficultyCounts] = useState(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [technologies, setTechnologies] = useState([])
   const [tags, setTags] = useState([])
@@ -304,12 +305,13 @@ export default function Scenarios() {
     return q
   }
 
+  // Typing replaces the history entry, so Back leaves the page instead of undoing one letter at a time.
   const setFilter = (key, value) => {
     const params = new URLSearchParams(searchParams)
     if (value) params.set(key, value)
     else params.delete(key)
     params.delete('page')
-    setSearchParams(params)
+    setSearchParams(params, { replace: key === 'search' })
   }
 
   const setPage = (page) => {
@@ -317,7 +319,7 @@ export default function Scenarios() {
     if (page > 1) params.set('page', page)
     else params.delete('page')
     setSearchParams(params)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    document.getElementById('main-content')?.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const clearFilters = () => setSearchParams({})
@@ -335,9 +337,12 @@ export default function Scenarios() {
   }, [])
 
   useEffect(() => {
+    let current = true
     setLoading(true)
-    scenarioApi.getScenarios({ ...buildQueryFilters(), page: currentPage })
+    scenarioApi.getScenarios({ ...buildQueryFilters(), page: currentPage, page_size: PAGE_SIZE })
       .then(data => {
+        if (!current) return // a slower, older request must not overwrite newer results
+        setDifficultyCounts(data?.difficulty_counts || null)
         setLoadFailed(false)
         setScoringCounts(data?.scoring_counts || null)
         if (data?.results) {
@@ -355,12 +360,14 @@ export default function Scenarios() {
       // carries a "browse technologies" CTA — that would permanently disguise an
       // outage as an empty catalog. Track it so the error branch wins instead.
       .catch(err => {
+        if (!current) return
         console.error(err)
         setLoadFailed(true)
         setScenarios([])
         setTotalCount(0)
       })
-      .finally(() => setLoading(false))
+      .finally(() => { if (current) setLoading(false) })
+    return () => { current = false }
   }, [searchParams.toString()])
 
   const handleBookmark = async (e, scenarioId) => {
@@ -411,7 +418,7 @@ export default function Scenarios() {
                 : 'bg-surface-800 text-surface-400 hover:text-white border-surface-700'
             }`}
           >
-            {label}{count != null && <span className="opacity-70"> ({count})</span>}
+            {label}{count != null && <span> ({count})</span>}
           </button>
         ))}
         <span className="text-[11px] text-surface-500">Practice labs run like any lab but are not auto-scored.</span>
@@ -421,8 +428,8 @@ export default function Scenarios() {
         <div className="flex items-center justify-end gap-1.5 flex-wrap mb-2">
           <div className="flex items-center gap-1.5 flex-wrap">
             {Object.entries(difficultyConfig).map(([key, cfg]) => {
-              const count = grouped[key]?.length ?? 0
-              if (!count && !loading) return null
+              const count = difficultyCounts?.[key] ?? grouped[key]?.length ?? 0
+              if (!count && !loading && filters.difficulty !== key) return null
               return (
                 <button
                   key={key}
@@ -433,7 +440,7 @@ export default function Scenarios() {
                 >
                   <DifficultyDots difficulty={key} />
                   {cfg.label}
-                  {!loading && <span className="opacity-70">({count})</span>}
+                  {!loading && <span>({count})</span>}
                 </button>
               )
             })}

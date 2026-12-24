@@ -1,7 +1,8 @@
-import { ExternalLink } from 'lucide-react'
+import { PanelRight } from 'lucide-react'
+import { openJiraPanel } from '../store/sidePanelStore'
 
 /**
- * Jira issue key — opens the in-app Jira simulation in a new tab. There is no external Jira to
+ * Jira issue key — opens the in-app Jira simulation in the side panel. There is no external Jira to
  * link to, so a stored issue URL is deliberately ignored.
  */
 export default function JiraTicketLink({
@@ -9,7 +10,6 @@ export default function JiraTicketLink({
   className = '',
   showIcon = true,
   onNavigate,
-  openInNewTab = true,
   // Lab session this ticket was opened from, when there is one. Opt-in on
   // purpose: Dashboard / AdminUsers / AdminJira list tickets with no lab in
   // play, and they must keep linking to the plain /jira/:key page. Passing it
@@ -29,35 +29,21 @@ export default function JiraTicketLink({
   const href = inAppHref
   const baseClass = `font-mono font-semibold text-blue-400 underline decoration-blue-400/40 underline-offset-2 hover:text-blue-300 hover:decoration-blue-300 cursor-pointer transition-colors ${className}`
 
-  const scrollToPanel = (e) => {
-    if (onNavigate) {
-      e.preventDefault()
-      onNavigate()
-      return
-    }
-    if (openInNewTab) {
-      return
-    }
+  const openTicket = (e) => {
     e.preventDefault()
-    const panel = document.getElementById('jira-ticket-panel')
-    if (panel) {
-      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-      panel.classList.add('ring-2', 'ring-blue-400/50')
-      setTimeout(() => panel.classList.remove('ring-2', 'ring-blue-400/50'), 2000)
-    }
+    if (onNavigate) onNavigate()
+    else openJiraPanel(issueKey, sessionId)
   }
 
   return (
     <a
       href={href}
-      target={openInNewTab ? '_blank' : undefined}
-      rel={openInNewTab ? 'noopener noreferrer' : undefined}
-      onClick={scrollToPanel}
+      onClick={openTicket}
       className={`inline-flex items-center gap-1 ${baseClass}`}
       title="Open incident ticket (Jira)"
     >
       {issueKey}
-      {showIcon && openInNewTab && <ExternalLink size={12} className="opacity-70" />}
+      {showIcon && <PanelRight size={12} className="opacity-70" />}
     </a>
   )
 }

@@ -16,7 +16,7 @@ export function primaryDownload({ platform, archKnown, release }) {
   const askChip = known && platform.startsWith('mac') && !archKnown
   const asset = known && !askChip ? release?.by[platform] : null
   return {
-    href: asset ? asset.browser_download_url : '#get',
+    href: known && !askChip ? api.href(platform, asset) : '#get',
     label: known ? `Download for ${api.short[platform]}` : 'Download free',
     note: !known
       ? 'Runs on macOS, Windows and Linux.'
@@ -29,7 +29,7 @@ export function primaryDownload({ platform, archKnown, release }) {
 export default function DownloadCards({ platform, release }) {
   const [chip, setChip] = useState('mac-arm64')
   useEffect(() => { if (platform === 'mac-x64') setChip('mac-x64') }, [platform])
-  const { repo, mb } = window.FXL
+  const { href, mb } = window.FXL
   const keys = { mac: chip, win: 'win-x64', linux: 'linux-x64' }
 
   return (
@@ -64,7 +64,7 @@ export default function DownloadCards({ platform, release }) {
                 <li>{needs}</li>
                 <li>4 GB RAM minimum, 8 GB recommended</li>
               </ul>
-              <a href={asset ? asset.browser_download_url : `${repo}/releases/latest`} className="fx-btn-primary justify-center">
+              <a href={href(keys[id], asset)} rel="nofollow" className="fx-btn-primary justify-center">
                 <Download size={16} /> Download {ext}
               </a>
               <p className="text-xs text-white/55 mt-3 mb-0 min-h-[1.2em]">

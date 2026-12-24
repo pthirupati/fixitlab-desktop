@@ -22,6 +22,7 @@ function formatTimer(seconds) {
 }
 
 export default function VmwareLabChrome({
+  onClose,
   sessionId,
   searchQuery,
   onSearchChange,
@@ -281,9 +282,15 @@ export default function VmwareLabChrome({
           </button>
         )}
 
-        <Link to={sessionId ? `/lab/${sessionId}` : '/scenarios'} className="vm-toolbar-btn text-[#8fa5b8] hover:text-white ml-1">
-          ← Lab
-        </Link>
+        {onClose ? (
+          <button type="button" onClick={onClose} className="vm-toolbar-btn text-[#8fa5b8] hover:text-white ml-1">
+            ← Lab
+          </button>
+        ) : (
+          <Link to={sessionId ? `/lab/${sessionId}` : '/scenarios'} className="vm-toolbar-btn text-[#8fa5b8] hover:text-white ml-1">
+            ← Lab
+          </Link>
+        )}
       </header>
 
       {/* Hints drawer — Claude mockup with penalty cards */}

@@ -3,6 +3,7 @@ import DismissableToaster from './components/DismissableToaster'
 import { useEffect, useState } from 'react'
 import ErrorBoundary from './components/ErrorBoundary'
 import OfflineBanner from './components/OfflineBanner'
+import SidePanel from './components/SidePanel'
 import ScrollToTop from './components/ScrollToTop'
 import AppRouter from './router/AppRouter'
 import { useThemeStore } from './store/themeStore'
@@ -13,6 +14,7 @@ import { IS_DESKTOP } from './desktop/env'
 import DesktopBoot from './desktop/DesktopBoot'
 import OnboardingGate from './desktop/OnboardingGate'
 import UpdateBanner from './desktop/UpdateBanner'
+import ContentRefreshNotice from './desktop/ContentRefreshNotice'
 import { ensureDesktopSession } from './desktop/api'
 
 function ThemeInit() {
@@ -82,7 +84,9 @@ function AppShell() {
       <OfflineBanner />
       <DismissableToaster />
       {IS_DESKTOP ? <OnboardingGate><AppRouter /></OnboardingGate> : <AppRouter />}
+      <SidePanel />
       {IS_DESKTOP && <UpdateBanner />}
+      {IS_DESKTOP && <ContentRefreshNotice />}
     </AuthBootValidator>
   )
   return (

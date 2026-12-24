@@ -29,6 +29,7 @@
     }
     var f = el('figure', '', 'code'), pre = el('pre')
     pre.appendChild(el('code', text)); pre.tabIndex = 0; f.appendChild(pre)
+    if (lang) f.dataset.lang = lang
     if (caption) f.appendChild(el('figcaption', caption))
     return f
   }

@@ -1326,7 +1326,9 @@ def _infer_persona(sim_type: str, slug: str) -> str:
 
 def _scenarios_root() -> Path:
     # backend/apps/labs/provisioner/simulation/server_identity.py → repo root
-    return Path(__file__).resolve().parents[5] / "scenarios"
+    # The desktop build ships scenarios beside the code, not five folders up, and says so in SCENARIOS_DIR.
+    from django.conf import settings
+    return Path(getattr(settings, "SCENARIOS_DIR", "") or Path(__file__).resolve().parents[5] / "scenarios")
 
 
 def load_scenario_lab_server_decls(slug: str) -> list[dict[str, Any]]:

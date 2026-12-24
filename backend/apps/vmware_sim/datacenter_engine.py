@@ -1039,6 +1039,8 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
         from apps.vmware_sim.datacenter_hardware_catalog import full_catalog
         state["hardware_catalog"] = full_catalog()
     state["hardware_catalog"]["cable_catalog"] = CABLE_CATALOG
+    from apps.vmware_sim import datacenter_ai_hall as ai_hall
+    state.setdefault("ai_hall_model", ai_hall.new_hall())
     _save(session_id, entry)
     _sync_identity(session_id, state)
     state_copy = copy.deepcopy(state)
@@ -1053,6 +1055,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     if lab:
         state_copy["lab"] = lab
     datacenter_service_impact.tick(state)
+    state_copy["ai_hall"] = ai_hall.view(state_copy.pop("ai_hall_model"))
     state_copy["service_impact"] = datacenter_service_impact.view(state)
     return {
         "session_id": str(session_id),
@@ -1099,6 +1102,14 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         return {"ok": False, "error": "Datacenter session not found"}
     state = entry["state"]
     broken = state.get("broken") or {}
+
+    # The AI GPU hall is a self-contained area: it shares the session but none of the graded floor state.
+    if action.startswith("aihall_"):
+        from apps.vmware_sim import datacenter_ai_hall as ai_hall
+        result = ai_hall.apply(state.setdefault("ai_hall_model", ai_hall.new_hall()), action, payload)
+        if result.get("ok"):
+            _save(session_id, entry)
+        return result
 
     # Phase 12: change freeze gate
     from apps.vmware_sim.datacenter_phase12 import change_freeze_blocks

@@ -1,73 +1,52 @@
 # Security Policy
 
-FixitLab runs interactive lab environments and stores candidate interview data, so
-we take reports seriously and respond to all of them.
+FixItLab Desktop runs entirely on your own computer: a local engine on `127.0.0.1`
+and an app window. There is no hosted account and no user data on our servers.
 
 ## Reporting a vulnerability
 
 **Please do not open a public issue for a security problem.** Use either:
 
-- **Email** — security@fixitlab.in
-- **GitHub** — [private security advisory](https://github.com/pthirupati/production/security/advisories/new)
+- **Email**: security@fixitlab.in
+- **GitHub**: [private security advisory](https://github.com/pthirupati/fixitlab-desktop/security/advisories/new)
 
-Machine-readable contact: [`/.well-known/security.txt`](https://fixitlab.in/.well-known/security.txt) (RFC 9116).
-
-Include what you need to make it reproducible: the URL or endpoint, the steps, what
-you expected, what happened, and any proof-of-concept. Please tell us if you believe
-data was exposed — that changes our notification obligations and our timeline.
-
-### What to expect
-
-| Stage | Target |
-|---|---|
-| Acknowledgement of your report | 3 working days |
-| Initial assessment + severity | 7 working days |
-| Fix or documented mitigation for critical issues | 30 days |
-| Public credit (if you want it) | on release of the fix |
-
-If we disagree that something is a vulnerability, we will explain why rather than
-close it silently.
-
-## Safe harbour
-
-We will not pursue legal action, or ask your hosting provider to act against you, for
-security research conducted in good faith under this policy. Good faith means:
-
-- You only access data belonging to accounts you control. If you encounter someone
-  else's personal data — resumes, interview transcripts, email addresses — **stop,
-  do not download or retain it, and tell us what you saw**.
-- You do not degrade the service for others: no DoS or load testing, no mass
-  scanning that affects availability, no spam through platform email.
-- You do not modify or destroy data that is not yours.
-- You give us a reasonable chance to fix the issue before publishing.
-
-Lab containers are yours to break — that is what they are for. Escaping a lab
-container to reach the host or another user's session is very much in scope, and we
-want to hear about it.
+Say which version and operating system, the steps, what you expected and what happened.
+We aim to acknowledge within 3 working days.
 
 ## In scope
 
-- `fixitlab.in` and its API
-- Lab container isolation and sandbox escape (including the code-grading sandbox)
-- Authentication, session handling, and JWT issuance/validation
-- Cross-user data access: labs, interviews, resumes, certificates, billing
-- Payment flows and webhook signature verification
-- Certificate issuance and verification, and privilege escalation to staff/admin
+- Another website, program or user reaching the local engine
+- Script running inside the app window that should not (XSS), or escaping it
+- The update path: the signed update list, installer and content pack downloads
+- Learner code escaping the macOS sandbox
+- Secrets or personal data written to logs, diagnostics or backups
+
+## What learner code can do
+
+Coding labs and playgrounds run real programs on your computer.
+
+- **macOS**: they run in the system sandbox. No network except this machine, no writes
+  outside temporary folders, no reading of files under `/Users` or `/Volumes`, no asking
+  system services or other apps to act for them, and no inspecting or signalling other
+  processes. They can still read other system files, connect to services listening on
+  this machine, start processes and use CPU and memory up to the limits. Programs that
+  need privileges, such as `ps`, do not run.
+- **Windows and Linux**: there is no sandbox. The code runs with your user's full access
+  to files and the network, limited only by time (and on Linux by resource limits).
+
+Only run code you understand.
+
+## Updates
+
+The app uses an update list only if it is signed with the publisher's key. The signature
+covers version numbers, download addresses and checksums. Installers themselves are not
+signed with a paid operating-system certificate, so macOS and Windows ask for
+confirmation on first launch. An in-place update (macOS and Linux) applies only a file
+whose checksum is in the signed list, then lets it start without a second confirmation.
+On Windows the verified installer is opened for you to run.
 
 ## Out of scope
 
-- Missing security headers or TLS configuration with no demonstrated impact
-- Rate limiting on unauthenticated read-only endpoints
-- Self-XSS, or issues requiring a compromised device or physical access
-- Social engineering of staff or users
+- Attacks that need control of your computer or your user account
 - Automated scanner output with no working proof of concept
-- Vulnerabilities in a dependency with no exploitable path in FixitLab — report
-  those upstream, though we appreciate a heads-up
-
-## Handling a confirmed breach
-
-If a report shows personal data was exposed, we notify affected users and the Data
-Protection Board of India within the DPDP Act timeline, and record what was
-accessed, when, and the remediation. The privacy contact for data-protection
-questions (as opposed to vulnerability reports) is in
-[the privacy policy](https://fixitlab.in/privacy).
+- Dependency advisories with no reachable path in the app (a heads-up is still welcome)

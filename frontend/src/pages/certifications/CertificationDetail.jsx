@@ -261,7 +261,7 @@ export default function CertificationDetail() {
               </button>
             </div>
             <p className="text-sm text-surface-400 mb-4">
-              Open each lab below in a new tab and complete it. When you finish (or time runs out) the exam is
+              Open each lab below, complete it, then come back to this page: the exam timer keeps running and is resumed here. When you finish (or time runs out) the exam is
               graded on the labs you completed during this window. Tab switches and paste events are noted on
               your result (report-only — they do not block submission).
             </p>
@@ -270,8 +270,6 @@ export default function CertificationDetail() {
                 <li key={s.slug}>
                   <Link
                     to={`/scenarios/${s.slug}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
                     className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-surface-900 border border-surface-800 hover:border-accent-cyan/40 text-sm"
                   >
                     <span className="text-surface-200">{s.title}</span>

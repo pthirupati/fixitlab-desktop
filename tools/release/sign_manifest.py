@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Sign an update manifest with your private key.
 
-    python tools/release/sign_manifest.py manifest.src.json site/manifest.json
+    make site-manifest        # site/manifest.src.json -> site/manifest.json
+
+Installer checksums are added from the release's SHA256SUMS.txt, so publish the
+release first.
 
 `manifest.src.json` (you edit this):
 {
@@ -15,13 +18,18 @@
 }
 The key is read from $FIXITLAB_KEY_FILE or ~/.fixitlab-release-keys/manifest-signing.pem.
 """
+import argparse
 import base64
 import json
 import os
+import re
 import sys
+import urllib.request
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
+
+REPO = Path(__file__).resolve().parents[2]
 
 
 def canonical_bytes(manifest: dict) -> bytes:
@@ -39,16 +47,65 @@ def load_key(path: Path):
     return serialization.load_pem_private_key(path.read_bytes(), password=None)
 
 
-def main() -> int:
-    if len(sys.argv) != 3:
-        print(__doc__, file=sys.stderr)
-        return 2
-    src, dst = Path(sys.argv[1]), Path(sys.argv[2])
+def _published_sums(url: str, sums_file: Path | None) -> dict:
+    """{file name: sha256} from a local SHA256SUMS.txt, or the one next to `url`."""
+    if sums_file:
+        text = sums_file.read_text()
+    else:
+        with urllib.request.urlopen(url.rpartition("/")[0] + "/SHA256SUMS.txt", timeout=30) as resp:  # noqa: S310 https checked
+            text = resp.read(256 * 1024).decode()
+    out = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
+            out[parts[-1].lstrip("*")] = parts[0].lower()
+    return out
+
+
+def add_checksums(manifest: dict, sums_file: Path | None = None) -> None:
+    """The signature has to cover each installer's bytes: apps refuse a download
+    whose checksum is not in the signed list."""
+    app = manifest.get("app") or {}
+    downloads = app.get("downloads") or {}
+    have = app.get("sha256") or {}
+    cache: dict = {}
+    for platform, url in downloads.items():
+        if re.fullmatch(r"[0-9a-fA-F]{64}", str(have.get(platform, ""))):
+            continue
+        base, _, name = url.rpartition("/")
+        if base not in cache:
+            cache[base] = _published_sums(url, sums_file)
+        if name not in cache[base]:
+            raise SystemExit(f"No checksum published for {name}; not signing")
+        have[platform] = cache[base][name]
+    if downloads:
+        app["sha256"] = have
+
+
+def shipped_public_keys() -> list:
+    source = (REPO / "backend" / "desktop" / "update_keys.py").read_text()
+    scope: dict = {}
+    exec(compile(source, "update_keys.py", "exec"), scope)  # noqa: S102 our own file
+    return scope["TRUSTED_PUBLIC_KEYS_B64"]
+
+
+def public_b64(key) -> str:
+    return base64.b64encode(key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("src", type=Path)
+    ap.add_argument("dst", type=Path)
+    ap.add_argument("--sums", type=Path, help="local SHA256SUMS.txt (default: read it from the release)")
+    ap.add_argument("--allow-untrusted-key", action="store_true", help="for testing with a throwaway key")
+    a = ap.parse_args(argv)
     key_path = Path(os.environ.get("FIXITLAB_KEY_FILE", Path.home() / ".fixitlab-release-keys" / "manifest-signing.pem"))
     if not key_path.is_file():
         print(f"Signing key not found: {key_path}. Run tools/release/keygen.py first.", file=sys.stderr)
         return 1
-    manifest = json.loads(src.read_text())
+    manifest = json.loads(a.src.read_text())
     if manifest.get("schema") != 1:
         print('Manifest needs "schema": 1', file=sys.stderr)
         return 1
@@ -56,9 +113,14 @@ def main() -> int:
         if not str(url).startswith("https://"):
             print(f"Refusing to sign a non-https URL: {url}", file=sys.stderr)
             return 1
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(json.dumps(sign(manifest, load_key(key_path)), indent=2) + "\n")
-    print(f"Signed manifest written to {dst}")
+    key = load_key(key_path)
+    if not a.allow_untrusted_key and public_b64(key) not in shipped_public_keys():
+        print("This key is not one the app trusts (backend/desktop/update_keys.py); not signing.", file=sys.stderr)
+        return 1
+    add_checksums(manifest, a.sums)
+    a.dst.parent.mkdir(parents=True, exist_ok=True)
+    a.dst.write_text(json.dumps(sign(manifest, key), indent=2) + "\n")
+    print(f"Signed manifest written to {a.dst}")
     return 0
 
 

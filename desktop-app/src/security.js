@@ -31,15 +31,25 @@ function isAppOrigin(url, port) {
   } catch { return false }
 }
 
-/** window.open / target=_blank: app pages (and a blank page to print into) open as app windows. */
-function windowOpenTarget(url, port) {
-  if (url === 'about:blank' || isAppOrigin(url, port)) return 'window'
+/**
+ * window.open / target=_blank. One app window is the rule: links to app pages move the window that
+ * asked. Two cases need a second one: a blank page to print into, and the practical lab opened
+ * during an interview, which must not replace the running interview.
+ */
+function windowOpenTarget(url, port, openerUrl = '') {
+  if (url === 'about:blank') return 'window'
+  if (isAppOrigin(url, port)) {
+    const lab = new URL(url).pathname.startsWith('/lab/')
+    const fromInterview = isAppOrigin(openerUrl, port) && new URL(openerUrl).pathname.startsWith('/interviews/')
+    return lab && fromInterview ? 'window' : 'navigate'
+  }
   if (isSafeExternalUrl(url) || isSupportMailto(url)) return 'external'
   return 'deny'
 }
 
-/** Permissions the page may request: microphone/camera for interviews, clipboard, fullscreen. Nothing else. */
-const ALLOWED_PERMISSIONS = new Set(['media', 'fullscreen', 'clipboard-sanitized-write', 'clipboard-read'])
+/** Permissions the page may request: microphone/camera for interviews, clipboard,
+ *  fullscreen, and mouse capture for the 3D datacenter. Nothing else. */
+const ALLOWED_PERMISSIONS = new Set(['media', 'fullscreen', 'pointerLock', 'clipboard-sanitized-write', 'clipboard-read'])
 function isPermissionAllowed(permission, requestingUrl, port) {
   return ALLOWED_PERMISSIONS.has(permission) && isAppOrigin(requestingUrl, port)
 }

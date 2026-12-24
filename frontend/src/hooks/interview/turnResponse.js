@@ -4,7 +4,7 @@
 // as before, just with locally derived chunks.
 
 const MAX_CHUNK_WORDS = 25
-const norm = (s) => (s || '').toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim()
+const norm = (s) => (s || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}' ]/gu, ' ').replace(/\s+/g, ' ').trim()
 const wc = (s) => (s || '').trim().split(/\s+/).filter(Boolean).length
 const clampMs = (v, max) => {
   const n = Number(v)
@@ -15,7 +15,7 @@ const clampMs = (v, max) => {
 export function splitIntoChunks(text, maxWords = MAX_CHUNK_WORDS) {
   const clean = (text || '').replace(/\s+/g, ' ').trim()
   if (!clean) return []
-  const sentences = clean.match(/[^.!?]+[.!?]+(?:["')\]]+)?|\S[^.!?]*$/g) || [clean]
+  const sentences = clean.match(/[^.!?।]+[.!?।]+(?:["')\]]+)?|\S[^.!?।]*$/g) || [clean]
   const out = []
   for (const raw of sentences) {
     const s = raw.trim()

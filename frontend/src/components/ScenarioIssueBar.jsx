@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Ticket, Bot, Lock, ExternalLink, MessageSquare } from 'lucide-react'
 import JiraTicketLink from './JiraTicketLink'
+import { inPanel, openJiraPanel } from '../store/sidePanelStore'
 import { StatusLozenge } from './jira/JiraUi'
 
 /**
@@ -91,7 +92,6 @@ export default function ScenarioIssueBar({
                 issueKey={jiraTicket.issue_key}
                 issueUrl={issueUrl}
                 showIcon
-                openInNewTab
               />
               {jiraTicket.jira_status && (
                 <StatusLozenge status={jiraTicket.jira_status} className="!text-[10px]" />
@@ -109,8 +109,8 @@ export default function ScenarioIssueBar({
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Link
-            to={issueUrl.startsWith('/') ? issueUrl : `/jira/${jiraTicket.issue_key}`}
-            onClick={onOpenJira}
+            to={`/jira/${jiraTicket.issue_key}`}
+            onClick={inPanel(() => { onOpenJira?.(); openJiraPanel(jiraTicket.issue_key) })}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#4C9AFF]/30 bg-[#0052CC]/10 text-[#79B8FF] hover:bg-[#0052CC]/20 transition-colors"
           >
             Open Jira <ExternalLink size={12} />

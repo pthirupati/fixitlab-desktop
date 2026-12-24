@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from datetime import timedelta
 
+from django.conf import settings
 from django.utils import timezone
 
 from apps.interviews.models import (
@@ -202,6 +203,12 @@ def start_round(round_obj: InterviewRound) -> dict:
 
     if _v2.wants_v2(round_obj):
         return _v2.start(round_obj)
+
+    # Desktop app: the spoken conversation engine (English, Hindi, Telugu).
+    from apps.interviews.services.dialogue import adapter as _dialogue
+
+    if _dialogue.wants_dialogue(round_obj):
+        return _dialogue.start(round_obj)
 
     snap = _profile_for_round(round_obj)
 
@@ -521,6 +528,10 @@ def ask_next_question(round_obj: InterviewRound) -> InterviewMessage | None:
 
     if _v2.is_v2_round(round_obj):
         return _v2.current_question_message(round_obj)  # v2 decides the next question inside submit_answer
+    from apps.interviews.services.dialogue import adapter as _dialogue
+
+    if _dialogue.is_dialogue_round(round_obj):
+        return _dialogue.current_question_message(round_obj)
 
     campaign = round_obj.campaign
     snap = _profile_for_round(round_obj)
@@ -886,6 +897,10 @@ def submit_answer(round_obj: InterviewRound, answer_text: str, metadata: dict | 
 
     if _v2.is_v2_round(round_obj):
         return _v2.submit(round_obj, answer_text, metadata)
+    from apps.interviews.services.dialogue import adapter as _dialogue
+
+    if _dialogue.is_dialogue_round(round_obj):
+        return _dialogue.submit(round_obj, answer_text, metadata)
     meta = metadata or {}
     meta.setdefault("round_type", round_obj.round_type)
     input_type = meta.get("input_type")  # "answer" (default) | "question"
@@ -1622,7 +1637,9 @@ def extend_round(round_obj: InterviewRound, minutes: int = 10) -> bool:
 
 
 def record_av_status(round_obj: InterviewRound, mic_on: bool, camera_on: bool) -> dict:
-    compliant = mic_on and camera_on
+    # In the desktop app the camera is the candidate's choice; only the microphone is needed.
+    camera_optional = bool(getattr(settings, "DESKTOP_MODE", False))
+    compliant = mic_on and (camera_on or camera_optional)
     now = timezone.now()
     if compliant:
         round_obj.av_compliant = True
@@ -1636,7 +1653,8 @@ def record_av_status(round_obj: InterviewRound, mic_on: bool, camera_on: bool) -
         InterviewMessage.objects.create(
             round=round_obj,
             role="system",
-            content="Please enable microphone and camera. Interview will auto-end in 5 minutes if not enabled.",
+            content=("Please turn your microphone on." if camera_optional else "Please enable microphone and camera.")
+            + " Interview will auto-end in 5 minutes if not enabled.",
             message_type="av_warning",
         )
         return {"action": "warn", "compliant": False, "exit_in_seconds": 300}
@@ -1657,6 +1675,10 @@ def end_round(round_obj: InterviewRound, reason: str = "completed") -> dict:
 
     if _v2.is_v2_round(round_obj):
         result = _v2.after_end(round_obj, result)
+    from apps.interviews.services.dialogue import adapter as _dialogue
+
+    if _dialogue.is_dialogue_round(round_obj) and "closing_remark" in result:
+        result["closing_remark"] = _dialogue.farewell(round_obj)
     return result
 
 

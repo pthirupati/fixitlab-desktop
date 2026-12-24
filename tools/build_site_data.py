@@ -106,15 +106,16 @@ def export(con: sqlite3.Connection) -> dict:
 
     courses: dict[str, dict] = {}
     artwork: set[str] = set()
-    for tid, slug, title, summary, topic, level, minutes, cslug, ctitle in q(
-        "SELECT id, slug, title, summary, topic, difficulty, estimated_minutes, course_slug, course_title "
+    for tid, slug, title, summary, topic, level, minutes, cslug, ctitle, track in q(
+        "SELECT id, slug, title, summary, topic, difficulty, estimated_minutes, course_slug, course_title, level_track "
         'FROM tutorials_tutorial WHERE is_published = 1 ORDER BY topic, course_slug, module_order, "order", title'
     ).fetchall():
         key = cslug or f"guides-{slugify(topic)}"
         course = courses.setdefault(key, {"slug": key, "title": ctitle or f"{topic} guides", "topic": topic,
                                           "tutorials": [], "_body": {}})
         course["tutorials"].append({"slug": slug, "title": title, "summary": summary,
-                                    "level": level, "minutes": minutes})
+                                    "level": level, "minutes": minutes,
+                                    **({"track": track} if track and track != level else {})})
         sections = []
         for heading, body, code, lang, caption in q(
             "SELECT heading, body, code, code_language, code_caption FROM tutorials_tutorialsection "

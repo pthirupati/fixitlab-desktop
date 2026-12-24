@@ -113,6 +113,15 @@ function _voiceNaturalnessScore(voice, locale) {
 
 // Rank ALL voices for a locale, best-first. Exposed so the in-room voice picker
 // can present the most natural options at the top of the dropdown.
+// macOS also lists joke and effect voices, and dozens of other languages: none suit an interviewer.
+const NOVELTY_VOICE = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i
+
+function interviewerVoices(voices, locale) {
+  const language = locale.slice(0, 2).toLowerCase()
+  const usable = voices.filter((v) => v.lang?.toLowerCase().startsWith(language) && !NOVELTY_VOICE.test(v.name))
+  return usable.length ? usable : voices
+}
+
 function rankVoicesByNaturalness(voices, locale) {
   return [...(voices || [])]
     .map((v) => ({ v, s: _voiceNaturalnessScore(v, locale) }))
@@ -163,7 +172,7 @@ function segmentForSpeech(text) {
   if (!clean) return []
   // Split on sentence terminators while KEEPING the punctuation, then also
   // break very long comma-spliced clauses so we still get a breath.
-  const rough = clean.match(/[^.!?]+[.!?]+(?:["')\]]+)?|\S[^.!?]*$/g) || [clean]
+  const rough = clean.match(/[^.!?।]+[.!?।]+(?:["')\]]+)?|\S[^.!?।]*$/g) || [clean]
   const out = []
   for (const seg of rough) {
     const s = seg.trim()
@@ -255,8 +264,26 @@ async function playBase64Audio(base64, mime = 'audio/mpeg') {
     _currentAudio.pause()
     _currentAudio = null
   }
-  const blob = await fetch(`data:${mime};base64,${base64}`).then(r => r.blob())
-  const url = URL.createObjectURL(blob)
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+  // Web Audio first: the desktop app's content security policy has no media source
+  // for blob: URLs, so an <audio> element is refused there and the line is never heard.
+  const stopped = { current: false }
+  const handle = { pause: () => { stopped.current = true } }
+  _currentAudio = handle
+  const source = await decodeForPlayback(bytes)
+  if (stopped.current) return undefined
+  if (source) {
+    return new Promise((resolve) => {
+      let timer
+      const finish = () => { clearTimeout(timer); resolve() }
+      handle.pause = () => { try { source.stop() } catch { /* already ended */ } finish() }
+      source.onended = finish
+      // Never leave the turn hanging if the output device goes away mid-sentence.
+      timer = setTimeout(finish, source.buffer.duration * 1000 + 3000)
+      source.start()
+    })
+  }
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }))
   const audio = new Audio(url)
   _currentAudio = audio
   return new Promise((resolve, reject) => {
@@ -269,6 +296,24 @@ async function playBase64Audio(base64, mime = 'audio/mpeg') {
     audio.onerror = (e) => { if (done) return; done = true; URL.revokeObjectURL(url); reject(e) }
     audio.play().catch(reject)
   })
+}
+
+/** A ready-to-start Web Audio source, or null when this browser cannot play it that way. */
+async function decodeForPlayback(bytes) {
+  try {
+    ensureAudioGraph()
+    const ctx = _unlockAudioCtx
+    if (!ctx?.decodeAudioData) return null
+    if (ctx.state !== 'running') await ctx.resume()
+    if (ctx.state !== 'running') return null
+    const buffer = await ctx.decodeAudioData(bytes.slice().buffer)
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.connect(ctx.destination)
+    return source
+  } catch {
+    return null
+  }
 }
 
 function stopAudio({ cancelSynth = true } = {}) {
@@ -601,7 +646,7 @@ function speakBrowserUtterance(seg, { voice, locale, rate, pitch, onStart }) {
 // Server TTS call
 // ---------------------------------------------------------------------------
 
-async function serverSpeak(text, voiceCode) {
+async function serverSpeak(text, voiceCode, language) {
   const res = await fetch('/api/interviews/tts/synthesize/', {
     method: 'POST',
     credentials: 'same-origin',
@@ -609,7 +654,7 @@ async function serverSpeak(text, voiceCode) {
       'Content-Type': 'application/json',
       ...authHeaders(),
     },
-    body: JSON.stringify({ text, voice_code: voiceCode }),
+    body: JSON.stringify({ text, voice_code: voiceCode, language }),
   })
   if (!res.ok) throw new Error('TTS server error')
   return res.json()
@@ -710,7 +755,8 @@ class AudioRecorder {
 
 // Without live captions the only end-of-answer signal is quiet, so wait longer than the
 // caption-based window before deciding the candidate has finished.
-const QUIET_ONLY_MS = 2600
+// Long enough to think in the middle of an answer without being cut off.
+const QUIET_ONLY_MS = 3500
 
 export async function serverTranscribe(recorded, recordedType, prompt = '', language = 'en', format = null) {
   let blob = recorded
@@ -720,7 +766,7 @@ export async function serverTranscribe(recorded, recordedType, prompt = '', lang
       blob = await toWav16k(recorded)
       mimeType = 'audio/wav'
     } catch {
-      const err = new Error('That recording could not be read. Retry, or type your answer.')
+      const err = new Error('That recording could not be read. Please say it again.')
       err.code = 'stt_unavailable'
       throw err
     }
@@ -819,8 +865,8 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
   const selectedVoiceRef = useRef(selectedVoiceURI)
   useEffect(() => { selectedVoiceRef.current = selectedVoiceURI }, [selectedVoiceURI])
 
-  // Load voice + capability config from server
-  useEffect(() => {
+  // What the engine can do changes when a voice pack finishes downloading.
+  const refreshConfig = useCallback(() => (
     Promise.all([
       interviewsApi.getVoiceConfig().catch(() => ({})),
       fetch('/api/interviews/tts/config/').then(r => r.json()).catch(() => ({})),
@@ -833,6 +879,11 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
         ...sttConfig,
       }))
     })
+  ), [])
+
+  // Load voice + capability config from server
+  useEffect(() => {
+    refreshConfig()
 
     // SpeechSynthesis populates voices asynchronously; refresh on the event and
     // also poll once shortly after mount (some browsers never fire the event).
@@ -856,7 +907,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
         }
       }
     }
-  }, [])
+  }, [refreshConfig])
 
   // Unmount teardown: the mic and TTS are global singletons, so leaving the
   // room without stopping them leaves the recognizer live and the interviewer
@@ -969,7 +1020,11 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
       resumeSpeechSynthesis()
 
       const profile = resolveVoiceProfile(voiceCode)
-      const useServer = !!configRef.current.uses_server_tts
+      // The desktop app's own voice: once it speaks a language, nothing else does, so the
+      // interviewer never changes voice part way through.
+      const neural = configRef.current.tts_provider === 'local_neural'
+      const ownVoice = neural && (configRef.current.tts_languages || []).includes(speechOverrides.language || 'en')
+      const useServer = neural ? ownVoice : !!configRef.current.uses_server_tts
       const hasBrowserTts = !!window.speechSynthesis
       if (!useServer && !hasBrowserTts) return { spoken: false, status: 'failed', remaining: 0 }
 
@@ -1019,14 +1074,17 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
           if (useServer) {
             // Server (Piper) audio when configured; any failure drops to the browser
             // voice for just this chunk so the interviewer never goes silent.
-            const result = prepared || await serverSpeak(chunkText, profile.code).catch(() => null)
+            // The persona's own code carries the voice's gender, even when it is not in the voice list.
+            const request = () => serverSpeak(chunkText, voiceCode || profile.code, speechOverrides.language).catch(() => null)
+            let result = prepared || await request()
+            if (ownVoice && !result?.audio_b64) result = await request()
             if (result?.audio_b64) {
               audibleRef.current = true
               await playBase64Audio(result.audio_b64, result.mime || 'audio/wav')
               return true
             }
           }
-          if (!hasBrowserTts) return false
+          if (!hasBrowserTts || ownVoice) return false
           return await speakBrowserUtterance(chunkText, { ...browserOpts(), onStart: () => { audibleRef.current = true } })
         } finally {
           audibleRef.current = false
@@ -1036,7 +1094,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
       player = createChunkPlayer({
         speakChunk,
         isMicBusy: () => !speechOverrides.allowWhileListening && !!recognizerRef.current,
-        prepare: useServer ? (t) => serverSpeak(t, profile.code) : null,
+        prepare: useServer ? (t) => serverSpeak(t, voiceCode || profile.code, speechOverrides.language) : null,
         gapAfter: (chunk, i) => {
           const last = chunk.trim().slice(-1)
           let gap = pauseAfter(chunk)
@@ -1059,7 +1117,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
 
         // Chrome sometimes resolves utterances instantly without onstart: retry
         // once as a single block so the candidate still hears the interviewer.
-        if (finalResult.status === 'failed' && hasBrowserTts && mySeq === speakSeqRef.current) {
+        if (finalResult.status === 'failed' && hasBrowserTts && !ownVoice && mySeq === speakSeqRef.current) {
           const clean = planChunks.map((c) => c.text).join(' ').replace(/\s+/g, ' ').trim()
           if (clean) {
             unlockSpeech({ soft: true })
@@ -1381,8 +1439,11 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
         let cutPromise = Promise.resolve()
 
         // Energy thresholds (0–1, same scale as InterviewRoom's mic meter).
-        const SPEECH_LEVEL = 0.12
-        const QUIET_LEVEL = 0.08
+        // Lowered for a quiet microphone in a quiet room, from the softest level heard this
+        // turn; never stricter than 0.12 / 0.08, which suit a noisy one.
+        let noiseFloor = 1
+        let SPEECH_LEVEL = 0.12
+        let QUIET_LEVEL = 0.08
         const LOUD_FRAMES_NEEDED = 3
         const QUIET_FRAMES_RESET = 2
         let loudFrames = 0
@@ -1632,6 +1693,9 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
               analyser.getByteFrequencyData(data)
               const avg = data.reduce((s, v) => s + v, 0) / data.length
               const level = Math.min(1, avg / 80)
+              noiseFloor = Math.min(noiseFloor, level)
+              SPEECH_LEVEL = Math.min(0.12, Math.max(0.06, noiseFloor * 2 + 0.03))
+              QUIET_LEVEL = SPEECH_LEVEL * 0.66
               if (segmented) {
                 const st = level > SPEECH_LEVEL && loudFrames + 1 >= LOUD_FRAMES_NEEDED ? 'speech'
                   : level <= QUIET_LEVEL ? 'quiet' : 'mid'
@@ -1880,7 +1944,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
   // Ranked browser voices (most natural first) for the in-room/preflight picker.
   // Falls back to the raw list if ranking yields nothing.
   const naturalVoices = useCallback((locale = 'en-US') => {
-    return rankVoicesByNaturalness(browserVoices, locale)
+    return rankVoicesByNaturalness(interviewerVoices(browserVoices, locale), locale)
   }, [browserVoices])
 
   return {
@@ -1911,5 +1975,6 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
     naturalVoices,
     selectedVoiceURI,
     selectVoice,
+    refreshConfig,
   }
 }

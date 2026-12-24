@@ -62,13 +62,16 @@ describe('TurnStatus', () => {
 })
 
 describe('VoiceProblemBanner', () => {
-  it('offers exactly the recoveries for the failure and always allows typing', () => {
-    const onType = vi.fn(); const onRetry = vi.fn()
-    render(<VoiceProblemBanner problem={describeVoiceFailure({ error_code: 'not-allowed' })} onType={onType} onRetry={onRetry} onDismiss={() => {}} />)
+  it('offers spoken recoveries only, never typing', () => {
+    const onRetry = vi.fn(); const onRepeat = vi.fn(); const onDevice = vi.fn()
+    const { rerender } = render(<VoiceProblemBanner problem={describeVoiceFailure({ error_code: 'not-allowed' })} onRetry={onRetry} onDevice={onDevice} onDismiss={() => {}} />)
     expect(screen.getByRole('alert').textContent).toMatch(/blocked/i)
-    expect(screen.queryByText(/Choose microphone/)).toBeNull()
-    fireEvent.click(screen.getByText(/Type instead/)); fireEvent.click(screen.getByText(/Retry voice/))
-    expect(onType).toHaveBeenCalled(); expect(onRetry).toHaveBeenCalled()
+    expect(screen.queryByText(/type/i)).toBeNull()
+    fireEvent.click(screen.getByText(/Try again/)); fireEvent.click(screen.getByText(/Check microphone/))
+    expect(onRetry).toHaveBeenCalled(); expect(onDevice).toHaveBeenCalled()
+    rerender(<VoiceProblemBanner problem={describeVoiceFailure({ error_code: 'stt_unavailable' })} onRepeat={onRepeat} onDismiss={() => {}} />)
+    fireEvent.click(screen.getByText(/Repeat the question/))
+    expect(onRepeat).toHaveBeenCalled()
   })
   it('renders nothing without a problem', () => {
     const { container } = render(<VoiceProblemBanner problem={null} />)

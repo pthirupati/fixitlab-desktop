@@ -88,8 +88,8 @@ export default function InterviewHub() {
 
       <div className="grid sm:grid-cols-3 gap-3">
         {[
-          { icon: Mic, title: 'Voice + adaptive', desc: 'Free browser voices (IN/UK/US) — speaks and listens' },
-          { icon: Video, title: 'Camera required', desc: 'Mic & video on — 5 min grace then auto-exit' },
+          { icon: Mic, title: 'Voice + adaptive', desc: 'Spoken interview in English, Hindi or Telugu. No typing' },
+          { icon: Video, title: 'Camera optional', desc: 'Camera and mic stay off until you turn them on' },
           { icon: Calendar, title: '3–5 rounds', desc: 'Schedule next round within 48h after each pass' },
         ].map(({ icon: Icon, title, desc }) => (
           <div key={title} className="glass-card p-4 border border-surface-800">

@@ -8,6 +8,7 @@ import logging
 import os
 from django.conf import settings
 from django.core.cache import cache
+from rest_framework.exceptions import NotFound
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
@@ -286,6 +287,9 @@ def _serialize_projects(tech, user):
 
 # ─── Public Endpoints ────────────────────────────────────────────────
 
+DESKTOP_DATACENTER_MIN_SECONDS = 2 * 60 * 60
+
+
 class PlatformConfigView(APIView):
     """Public platform configuration — emails, maintenance status, etc."""
     permission_classes = [AllowAny]
@@ -365,14 +369,10 @@ class TechnologiesListView(APIView):
         # error, log and return an empty list so the frontend falls back to its
         # static catalog instead of showing "Server error".
         try:
-            from apps.certifications.services.scenario_groups import certification_scenario_ids
-
-            cert_ids = certification_scenario_ids()
+            # Labs that also count towards a certification objective stay listed under their technology:
+            # every browsable lab must be reachable from there.
             count_filter = Q(scenarios__is_active=True) & Q(scenarios__certification_only=False)
             practice_filter = Q(scenarios__is_practice=True) & Q(scenarios__certification_only=False)
-            if cert_ids:
-                count_filter &= ~Q(scenarios__id__in=cert_ids)
-                practice_filter &= ~Q(scenarios__id__in=cert_ids)
             techs = Technology.objects.filter(is_active=True).annotate(
                 scenario_count=Count("scenarios", filter=count_filter),
                 practice_count=Count("scenarios", filter=practice_filter),
@@ -405,12 +405,9 @@ class TechnologyDetailView(APIView):
         cache_key = f"tech_detail_anon:{slug}"
         base = cache.get(cache_key)
         if base is None:
-            from apps.certifications.services.scenario_groups import certification_scenario_ids
-
-            cert_ids = certification_scenario_ids()
             scenarios = Scenario.objects.filter(
                 technology=tech, is_active=True, certification_only=False,
-            ).exclude(id__in=cert_ids).select_related("technology").prefetch_related("tags").order_by(
+            ).select_related("technology").prefetch_related("tags").order_by(
                 "-is_free", "difficulty", "title"
             )
 
@@ -423,7 +420,7 @@ class TechnologyDetailView(APIView):
             # evaluate the queryset ONCE and derive the aggregates in Python. This
             # is exact rather than approximate: the counts are computed from the
             # identical row set that gets serialised, so they cannot drift from the
-            # filters (is_active, certification_only=False, cert_ids excluded) the
+            # filters (is_active, certification_only=False) the
             # way a separately-filtered aggregate could.
             scenario_list = list(scenarios)
 
@@ -448,7 +445,7 @@ class TechnologyDetailView(APIView):
             # Practice labs travel in their own list: progress, totals and learning paths above stay scored-only.
             practice = Scenario.objects.filter(
                 technology=tech, is_practice=True, certification_only=False,
-            ).exclude(id__in=cert_ids).select_related("technology").prefetch_related("tags").order_by(
+            ).select_related("technology").prefetch_related("tags").order_by(
                 "difficulty", "title"
             )
             practice_data = ScenarioListSerializer(practice, many=True).data
@@ -596,6 +593,16 @@ def _apply_scenario_search(qs, search):
     ).distinct()
 
 
+def difficulty_scoped_counts(qs, difficulty):
+    """Scored/practice totals for the listing chips, respecting the difficulty filter."""
+    if difficulty:
+        qs = qs.filter(difficulty=difficulty)
+    return qs.aggregate(
+        scored=Count("id", filter=Q(is_practice=False), distinct=True),
+        practice=Count("id", filter=Q(is_practice=True), distinct=True),
+    )
+
+
 class ScenariosListView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [StrictAnonRateThrottle]
@@ -636,8 +643,6 @@ class ScenariosListView(APIView):
                 qs = qs.filter(technology__slug=tech_id_str)
         if tech_slug:
             qs = qs.filter(technology__slug=tech_slug)
-        if difficulty:
-            qs = qs.filter(difficulty=difficulty)
         if scenario_type:
             qs = qs.filter(scenario_type=scenario_type)
         if category:
@@ -692,25 +697,29 @@ class ScenariosListView(APIView):
             if want:
                 qs = qs.filter(is_practice=False)
 
-        # Certification labs are listed under /certifications only unless explicitly requested.
+        # Certification-only labs are listed under /certifications unless explicitly requested. Labs that
+        # are merely mapped to a certification objective also stay in the normal listing.
         scenario_group = (request.query_params.get("scenario_group") or "").strip().lower()
         from apps.certifications.services.scenario_groups import certification_scenario_ids
 
-        cert_ids = certification_scenario_ids()
         if scenario_group == "certification":
-            qs = qs.filter(id__in=cert_ids)
+            qs = qs.filter(id__in=certification_scenario_ids())
         elif request.query_params.get("include_cert") not in ("1", "true", "yes"):
-            qs = qs.exclude(id__in=cert_ids).filter(certification_only=False)
+            qs = qs.filter(certification_only=False)
         # scoring=scored (default, so existing callers never pick up practice labs) | practice | all.
         scoring = (request.query_params.get("scoring") or "scored").strip().lower()
-        scoring_counts = qs.aggregate(
-            scored=Count("id", filter=Q(is_practice=False), distinct=True),
-            practice=Count("id", filter=Q(is_practice=True), distinct=True),
-        )
+        unscoped = qs
+        scoring_counts = difficulty_scoped_counts(unscoped, difficulty)
         if scoring == "practice":
             qs = qs.filter(is_practice=True)
         elif scoring != "all":
             qs = qs.filter(is_practice=False)
+
+        difficulty_counts = dict(
+            qs.order_by().values_list("difficulty").annotate(n=Count("id", distinct=True))
+        )
+        if difficulty:
+            qs = qs.filter(difficulty=difficulty)
 
         if request.user.is_authenticated:
             qs = qs.annotate(
@@ -739,12 +748,10 @@ class ScenariosListView(APIView):
         paginator.max_page_size = 200
         try:
             page = paginator.paginate_queryset(qs, request)
-        except Exception:
-            # Bad `page` query param (e.g. non-numeric / out of range) must not 500.
-            page = None
-        if page is None:
-            page = list(qs)
-            paginator = None
+        except NotFound:
+            # A bad or out-of-range `page` must neither 404 nor return the whole catalog: empty page.
+            page, paginator = [], None
+            total = qs.count()
 
         serializer = ScenarioListSerializer(page, many=True)
         data = serializer.data
@@ -771,8 +778,9 @@ class ScenariosListView(APIView):
         else:
             # No pagination applied — still return the paginated envelope shape
             # the frontend expects (results/count) so the response is consistent.
-            payload = {"count": len(data), "next": None, "previous": None, "results": data}
+            payload = {"count": total, "next": None, "previous": None, "results": data}
         payload["scoring_counts"] = scoring_counts
+        payload["difficulty_counts"] = difficulty_counts
 
         # Cache anonymous list result to reduce DB load on repeated browses
         if not request.user.is_authenticated:
@@ -1105,15 +1113,26 @@ class StartLabView(APIView):
                 logger.info(f"Auto-terminated session {existing.id} for new lab start")
                 _schedule_lab_teardown(existing)
 
+            # Never allow a 0/None limit — that expires the lab in ~1s and
+            # redirects learners back to a previous scenario after stop/start.
+            duration_limit, session_metadata = max(int(scenario.time_limit or 900), 60), {}
+            from apps.billing.subscription_utils import is_desktop_mode
+
+            # Desktop data-centre labs are long hands-on walks on the learner's own machine: a
+            # 10-20 minute server-style cutoff stopped them mid-repair. The time bonus is still
+            # scored against the scenario's own limit.
+            if is_desktop_mode() and scenario.technology.slug == "datacenter":
+                session_metadata = {"score_window": duration_limit}
+                duration_limit = max(duration_limit, DESKTOP_DATACENTER_MIN_SECONDS)
+
             # Create a fresh session — always, regardless of prior completion
             session = LabSession.objects.create(
                 user=request.user,
                 scenario=scenario,
                 status="PROVISIONING",
                 provider=infra_type,
-                # Never allow a 0/None limit — that expires the lab in ~1s and
-                # redirects learners back to a previous scenario after stop/start.
-                duration_limit=max(int(scenario.time_limit or 900), 60),
+                duration_limit=duration_limit,
+                metadata=session_metadata,
             )
 
         try:

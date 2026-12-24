@@ -3969,10 +3969,12 @@ def _register_database(engine: "UnifiedSimulationEngine", shell: RHELShell) -> N
             "postgresql", active="failed", enabled="enabled", description="PostgreSQL",
         )
     elif "mysqld" not in shell.state.services:
-        shell.state.services.setdefault(
-            "mysqld",
-            SimService("mysqld", active="failed", enabled="enabled", description="MySQL"),
-        )
+        # "generic" labs load every stack: only a database lab gets a broken server, or every other lab inherits a
+        # failed unit its learner was never told about (and graders that look for failed units reject the right fix).
+        broken = any(k in slug for k in ("mysql", "mariadb", "database", "db-"))
+        shell.state.services["mysqld"] = SimService(
+            "mysqld", active="failed" if broken else "inactive", enabled="enabled" if broken else "disabled",
+            description="MySQL")
 
     def handler(parts, line):
         low = line.strip().lower()
@@ -4246,6 +4248,9 @@ def _handle_docker(engine: "UnifiedSimulationEngine", parts: list[str], line: st
                     f"Containers      {len(d.containers)}         1         350MB     0B")
         return ""
 
+    if sub in ("secret", "swarm", "node", "service", "stack", "config"):
+        return ('Error response from daemon: This node is not a swarm manager. Use "docker swarm init" or "docker swarm join" '
+                "to connect this node to swarm and try again.")
     return f"docker: '{sub}' is not a docker command.\nSee 'docker --help'"
 
 

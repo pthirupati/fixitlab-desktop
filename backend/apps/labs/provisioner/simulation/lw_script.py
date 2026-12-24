@@ -134,7 +134,7 @@ def raw_line(shell, line: str):
     state = shell.state
     if not lx(state).get("real_bash"):
         return None
-    if COMPOUND_START.search(line):
+    if COMPOUND_START.search(line.split("\n", 1)[0] if "<<" in line.split("\n", 1)[0] else line):
         res = run_script_text(shell, line + "\n", [], stdin_text=getattr(shell, "_stdin", None) or "")
         state.last_exit_code = getattr(res, "code", 0)
         return str(res)

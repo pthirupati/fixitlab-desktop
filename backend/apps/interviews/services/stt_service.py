@@ -62,13 +62,20 @@ def _indic_whisper_ready() -> bool:
 
 def _local_ready() -> bool:
     """The desktop app transcribes on this computer unless a Whisper server is configured."""
+    return bool(_local_languages())
+
+
+def _local_languages() -> list[str]:
+    """Languages this computer can transcribe itself: English is bundled, Hindi and Telugu are downloaded once."""
     from django.conf import settings
 
     if not getattr(settings, "DESKTOP_MODE", False) or _faster_whisper_ready():
-        return False
+        return []
     from . import local_whisper
+    from .speech import asr_indic
 
-    return local_whisper.available()
+    languages = ["en"] if local_whisper.available() else []
+    return languages + [lang for lang in ("hi", "te") if asr_indic.ready(lang)]
 
 
 def _failed(provider: str, message: str) -> dict:
@@ -87,18 +94,27 @@ def _failed(provider: str, message: str) -> dict:
 
 def _transcribe_local(audio_bytes: bytes, *, language: str, prompt: str) -> dict:
     from . import local_whisper
+    from .speech import asr_indic
 
-    if language[:2] != "en":
-        return _failed("local_whisper", "Voice answers on this computer are English only. Type your answer.")
+    lang = language[:2]
+    provider = "local_whisper" if lang == "en" else "local_indic"
+    if lang not in _local_languages():
+        name = {"hi": "Hindi", "te": "Telugu"}.get(lang, "English")
+        return _failed(provider, f"{name} speech recognition is not installed yet. Download it on the screen before you join.")
     try:
-        data = local_whisper.transcribe(audio_bytes, prompt=prompt)
+        if lang == "en":
+            data = local_whisper.transcribe(audio_bytes, prompt=prompt)
+        else:
+            audio = local_whisper._decode_wav(audio_bytes)  # noqa: SLF001
+            data = asr_indic.transcribe(audio, lang)
+            data.update(avg_logprob=None, no_speech_prob=None, duration=round(audio.size / local_whisper.SAMPLE_RATE, 2))
     except local_whisper.UnreadableAudio:
-        return _failed("local_whisper", "That recording could not be read. Retry, or type your answer.")
+        return _failed(provider, "That recording could not be read. Please say it again.")
     except Exception:
         logger.warning("on-device speech recognition failed", exc_info=True)
-        return _failed("local_whisper", "Speech recognition failed on this computer. Retry, or type your answer.")
+        return _failed(provider, "Speech recognition failed on this computer. Please say it again.")
     result = _pack_result(
-        transcript=data["text"], confidence=data["confidence"], provider="local_whisper",
+        transcript=data["text"], confidence=data["confidence"], provider=provider,
         avg_logprob=data["avg_logprob"], no_speech_prob=data["no_speech_prob"],
     )
     result["duration_seconds"] = data["duration"]
@@ -282,7 +298,7 @@ def stt_config_for_frontend() -> dict:
         "segmented_stt": bool(use_fw or use_indic) and not use_local,
         # "wav": the client converts its recording to 16 kHz mono WAV before uploading.
         "stt_audio_format": "wav" if use_local else None,
-        "stt_languages": ["en"] if use_local and not use_indic else ["en", "hi", "te"],
+        "stt_languages": _local_languages() if use_local and not use_indic else ["en", "hi", "te"],
         "voice_stack": {
             "faster_whisper": use_fw,
             "indic_whisper": use_indic,

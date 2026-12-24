@@ -31,7 +31,20 @@ SKIP_TASKS = frozenset({
     # unused Docker volumes, images and containers that have nothing to do with the app.
     "celery_app.tasks.cleanup_orphaned_containers",
     "celery_app.tasks.prune_docker_artifacts",
+    "celery_app.tasks.recalculate_leaderboard",       # one learner, and nothing reads the snapshot
+    "celery_app.tasks.cleanup_expired_otps",          # no one-time passwords are ever issued
+    "celery_app.tasks.purge_expired_personal_data",   # server retention policy; report-only by default
 })
+
+# Daily and weekly jobs would only run if the app happened to be open at that UTC
+# minute, so they also run once shortly after every start.
+STARTUP_TASKS = (
+    "celery_app.tasks.cleanup_expired_labs",
+    "celery_app.tasks.cleanup_expired_tokens",
+    "celery_app.tasks.cleanup_old_audit_logs",
+    "celery_app.tasks.cleanup_old_notifications",
+)
+STARTUP_DELAY_SECONDS = 60.0
 
 
 class DesktopScheduler:
@@ -83,7 +96,18 @@ class DesktopScheduler:
                 self._pool.submit(self._run_task, entry["task"])
         return fired
 
+    def run_startup_tasks(self) -> list[str]:
+        due = [name for name in STARTUP_TASKS if name in self.task_names]
+        for name in due:
+            self._pool.submit(self._run_task, name)
+        return due
+
     def _loop(self) -> None:
+        if not self._stop.wait(STARTUP_DELAY_SECONDS):
+            try:
+                self.run_startup_tasks()
+            except Exception:
+                logger.exception("Startup tasks could not be queued")
         while not self._stop.wait(TICK_SECONDS):
             try:
                 self.tick()

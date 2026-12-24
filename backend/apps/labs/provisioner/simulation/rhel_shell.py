@@ -12,6 +12,15 @@ from .rhel_os import RHELOSState
 from .scenario_presets import apply_scenario_preset
 
 
+def redis_bind_ok(state) -> bool:
+    """True when every ``bind`` address in redis.conf exists on this host (no config file means the default)."""
+    for line in (state.read_file("/etc/redis/redis.conf") or "").splitlines():
+        words = line.split()
+        if words[:1] == ["bind"] and not {"127.0.0.1", "0.0.0.0", "*"} & set(words[1:]):
+            return False
+    return True
+
+
 class RHELShell:
     """Full RHEL-like shell backed by RHELOSState."""
 
@@ -180,6 +189,14 @@ class RHELShell:
                 return hd
         line = line.strip()
 
+        # Lab text tells learners to run `check.sh`: give them the verdict the Check Solution button would give.
+        words = line.split()
+        if words and words[-1] in ("check.sh", "./check.sh") and words[:-1] in ([], ["bash"], ["sh"]):
+            if not self.state.vfs.get(self.state.resolve_path("check.sh")):
+                from .lab_check import run_check
+                self.state.last_exit_code, verdict = run_check(getattr(self.state, "session_id", None))
+                return verdict
+
         # A lab console that is not a POSIX shell (graded Windows labs) takes the raw line before any shell expansion,
         # pipe or operator handling, so `$_`, `|` and `;` mean what they mean in PowerShell.
         raw_handler = getattr(self, "_raw_line_handler", None)
@@ -248,7 +265,8 @@ class RHELShell:
             # VM freezes this Lab Server terminal (SSH would also refuse).
             self._sync_host_power_from_bridges(session_id)
 
-        if getattr(self.state, "_host_powered_off", False):
+        # ipmitool talks to the BMC out of band, so it works while the chassis is off: it is how you power it on.
+        if getattr(self.state, "_host_powered_off", False) and not line.startswith("ipmitool "):
             self.state.last_exit_code = 255
             return (
                 "Connection to Lab Server closed — host is powered off.\r\n"
@@ -445,6 +463,7 @@ class RHELShell:
             "chage": self._cmd_chage,
             "grep": self._cmd_grep,
             "sed": self._cmd_sed,
+            "printf": self._cmd_printf,
             "head": self._cmd_head,
             "tail": self._cmd_tail,
             "wc": self._cmd_wc,
@@ -562,6 +581,7 @@ class RHELShell:
             "xfs_growfs": self._cmd_xfs_growfs,
             "rescan-scsi-bus.sh": self._cmd_rescan_scsi,
             "partprobe": self._cmd_partprobe,
+            "redis-cli": self._cmd_redis_cli,
             "getenforce": self._cmd_getenforce,
             "setenforce": self._cmd_setenforce,
             "sestatus": self._cmd_sestatus,
@@ -2570,21 +2590,17 @@ class RHELShell:
         return "\n".join(matches) if matches else ""
 
     def _cmd_sed(self, p: list[str]) -> str:
-        if len(p) < 2:
-            return "sed: missing script"
-        line = " ".join(p)
-        # sed -i 's/listn/listen/' file
-        m = re.search(r"s/([^/]+)/([^/]+)/", line)
-        fmatch = re.search(r"s/[^/]+/[^/]+/\s*(\S+)", line)
-        if m and fmatch:
-            old, new = m.group(1), m.group(2)
-            path = fmatch.group(1)
-            content = self.state.read_file(path)
-            if content is None:
-                return f"sed: can't read {path}: No such file or directory"
-            self.state.write_file(path, content.replace(old, new))
-            return ""
-        return "sed: unsupported expression (use s/old/new/ file)"
+        """Full sed (regex, flags, addresses, -i): a literal-only substitute silently ignored ``s/^bind .*/.../``."""
+        from .lw_text import cmd_sed
+        result = cmd_sed(self, p[1:])
+        self.state.last_exit_code = getattr(result, "code", 0)
+        return str(result)
+
+    def _cmd_printf(self, p: list[str]) -> str:
+        from .lw_text import cmd_printf
+        result = cmd_printf(self, p[1:])
+        self.state.last_exit_code = getattr(result, "code", 0)
+        return str(result)
 
     @staticmethod
     def _head_tail_count(p: list[str], default: int = 10) -> int:
@@ -4133,6 +4149,15 @@ class RHELShell:
         if sid := getattr(self.state, "session_id", "") or "":
             cluster.session_id = sid
             cluster.sync_from_vmware_bridge()
+        # `kubectl -n ns get pods`: global flags may come before the subcommand.
+        lead, rest = [], list(p[1:])
+        while rest and rest[0].startswith("-"):
+            flag = rest.pop(0)
+            lead.append(flag)
+            if flag in ("-n", "--namespace", "--context", "--kubeconfig") and rest:
+                lead.append(rest.pop(0))
+        if rest:
+            p = [p[0], *rest, *lead]
         line = " ".join(p)
         out = _handle_kubectl(cluster, p, line, self)
         return out if out is not None else f"kubectl {' '.join(p[1:])}: OK (lab)"
@@ -4574,6 +4599,9 @@ class RHELShell:
             if svc_tok:
                 fw.add_service(svc_tok, permanent=permanent)
                 return "success"
+        if "--list-ports" in line:
+            listed = [ln for ln in fw.list_all(permanent=permanent).splitlines() if ln.strip().startswith("ports:")]
+            return listed[0].split(":", 1)[1].strip() if listed else ""
         if "--get-active-zones" in line:
             return f"public\n  interfaces: eth0"
         return "success"
@@ -5105,8 +5133,14 @@ class RHELShell:
             if dev is None or dev.name in seen or not dev.fstype:
                 continue
             seen.add(dev.name)
-            label = "LVM2_member" if dev.fstype == "LVM2_member" else dev.fstype
-            lines.append(f'{dev.name}: UUID="{dev.uuid}" TYPE="{label}"')
+            tags = {"UUID": dev.uuid, "TYPE": dev.fstype}
+            only = p[p.index("-s") + 1] if "-s" in p[:-1] else ""
+            if only:
+                tags = {k: v for k, v in tags.items() if k == only}
+            if "-o" in p[:-1] and p[p.index("-o") + 1] == "value":
+                lines.extend(tags.values())          # `$(blkid -s UUID -o value DEV)` is how fstab lines are written
+            else:
+                lines.append(f"{dev.name}: " + " ".join(f'{k}="{v}"' for k, v in tags.items()))
         return "\n".join(lines)
 
     def _cmd_lsblk(self, p: list[str]) -> str:
@@ -5235,6 +5269,21 @@ class RHELShell:
         return "data blocks changed"
 
     # ── SELinux ──────────────────────────────────────────────────────
+
+    def _cmd_redis_cli(self, args: list[str]) -> str:
+        """``redis-cli ping`` against the lab's Redis: it answers only when the unit runs on a usable bind address."""
+        service = self.state.services.get("redis") or self.state.services.get("redis-server")
+        if service is None:
+            self.state.last_exit_code = 127
+            return "bash: redis-cli: command not found"
+        if service.active != "active" or not redis_bind_ok(self.state):
+            self.state.last_exit_code = 1
+            return "Could not connect to Redis at 127.0.0.1:6379: Connection refused"
+        words = [a for a in args if not a.startswith("-")]
+        if words and words[0].lower() == "ping":
+            return "PONG"
+        self.state.last_exit_code = 1
+        return "ERR this lab's Redis only answers PING"
 
     def _cmd_getenforce(self, p: list[str]) -> str:
         return self.state.selinux_mode

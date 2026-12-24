@@ -1,5 +1,6 @@
 import { Activity, CheckCircle2, Clock, Lightbulb, Server, StopCircle, Terminal, Timer } from 'lucide-react'
 import { useLabStore } from '../../store/labStore'
+import { inPanel, openVmwarePanelFromHref } from '../../store/sidePanelStore'
 import '../../styles/lab-chrome.css'
 
 export function formatLabTime(seconds) {
@@ -56,8 +57,7 @@ export function LabChromeControls({
       {vmwareHref && (
         <a
           href={vmwareHref}
-          target="_blank"
-          rel="noopener noreferrer"
+          onClick={inPanel(() => openVmwarePanelFromHref(vmwareHref))}
           className={buttonClass}
           style={{ textDecoration: 'none', color: 'inherit' }}
           title="This server also lives in VMware. Open vCenter to perform hypervisor-side steps (add a disk, snapshot, reboot), then return here and rescan."

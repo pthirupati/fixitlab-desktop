@@ -1,19 +1,21 @@
 """Update system: app updates (notify + link) and scenario/content packs (in-place).
 
-Trust model (no signing key needed): the manifest is fetched over HTTPS from the
-project's own site, and every pack's SHA-256 and size listed in it are checked
-before anything is unpacked. If a manifest carries an Ed25519 "signature" it MUST
-verify (a wrong signature is always rejected); a manifest with no signature is
-accepted unless FIXITLAB_REQUIRE_SIGNED=1 is set. Publishing therefore needs no
-private key, only access to the site and the GitHub Releases.
+Trust model: the manifest MUST carry an Ed25519 signature made with the
+publisher's private key (tools/release/sign_manifest.py, `make site-manifest`);
+the public halves ship in update_keys.py. The signature covers the version, the
+download addresses and the SHA-256 of every installer and content pack, so
+control of the website and of the GitHub Release together is still not enough to
+ship code to an installed app. An unsigned or wrongly signed list is ignored.
 
-Accepted risk: without a required signature, whoever controls the manifest host
-AND can publish a release asset on the project's GitHub repository can ship code
-(content packs include graders that run on the learner's computer). The limits
-that need no key: HTTPS on every request and redirect, downloads only from this
+Also enforced: HTTPS on every request and redirect, downloads only from this
 project's releases, size and SHA-256 checks, no rolling back an installed pack,
-an installer name that must match the advertised version, and a second checksum
-before the installer is opened.
+an installer name that must match the advertised version, a second checksum
+before the installer is opened, and the OS "downloaded from the internet" mark
+on installers.
+
+Not covered: someone who controls the manifest host can keep serving an older,
+validly signed list (hiding a newer release). Loss of the private key needs a
+new app build with a new public key.
 """
 from __future__ import annotations
 
@@ -105,7 +107,7 @@ def verify_manifest(manifest: dict, trusted_keys: list[str] | None = None) -> bo
     except Exception:
         return False
     data = canonical_bytes(manifest)
-    for key_b64 in (trusted_keys if trusted_keys is not None else TRUSTED_PUBLIC_KEYS_B64):
+    for key_b64 in (trusted_keys if trusted_keys is not None else _trusted_keys()):
         try:
             Ed25519PublicKey.from_public_bytes(base64.b64decode(key_b64)).verify(sig, data)
             return True
@@ -115,10 +117,16 @@ def verify_manifest(manifest: dict, trusted_keys: list[str] | None = None) -> bo
 
 
 def manifest_trusted(manifest: dict) -> bool:
-    """Signed manifests must verify; unsigned ones are accepted over HTTPS unless signing is required."""
-    if manifest.get("signature") is not None:
-        return verify_manifest(manifest)
-    return os.environ.get("FIXITLAB_REQUIRE_SIGNED", "") != "1"
+    """Only a manifest signed by the publisher is used. There is no opt-out."""
+    return verify_manifest(manifest)
+
+
+def _trusted_keys() -> list[str]:
+    # A throwaway key for the end-to-end scripts. Never honoured by a packaged app.
+    extra = os.environ.get("FIXITLAB_TEST_PUBLIC_KEY", "")
+    if extra and not getattr(sys, "frozen", False) and os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS") == "1":
+        return [*TRUSTED_PUBLIC_KEYS_B64, extra]
+    return TRUSTED_PUBLIC_KEYS_B64
 
 
 # --------------------------------------------------------------------------- #
@@ -134,9 +142,12 @@ def _state_path() -> Path:
 
 def _read_state() -> dict:
     try:
-        return json.loads(_state_path().read_text())
+        state = json.loads(_state_path().read_text())
     except (OSError, ValueError):
         return {}
+    # An older version of the app may have cached an unsigned list: forget it.
+    manifest = state.get("manifest") if isinstance(state, dict) else None
+    return state if isinstance(manifest, dict) and manifest_trusted(manifest) else {}
 
 
 def _write_state(state: dict) -> None:
@@ -181,6 +192,10 @@ def fetch_manifest(url: str | None = None, timeout: float = 8.0) -> dict:
         raise UpdateError("Manifest is not valid JSON") from exc
     if not isinstance(manifest, dict) or manifest.get("schema") != 1:
         raise UpdateError("Unsupported manifest")
+    if not manifest.get("signature"):
+        # Not tampering as such: the publisher has not signed it (or something stripped the signature).
+        raise UpdateError("The update list on the website is not signed yet, so it was not used. "
+                          "Your app and progress are unaffected.")
     if not manifest_trusted(manifest):
         raise UpdateError("Update list failed its integrity check; ignoring it")
     return manifest
@@ -431,23 +446,30 @@ def downloads_dir() -> Path:
     return d
 
 
-def _expected_sha256(app: dict, url: str, key: str) -> str:
-    """Prefer a checksum listed in the manifest; otherwise read SHA256SUMS.txt next to the installer."""
+def _expected_sha256(app: dict, key: str) -> str:
+    """The installer checksum from the signed manifest. A SHA256SUMS.txt beside the
+    installer is not used: whoever can replace the installer can replace that too."""
     listed = (app.get("sha256") or {}) if isinstance(app.get("sha256"), dict) else {}
-    if re.fullmatch(r"[0-9a-fA-F]{64}", str(listed.get(key, ""))):
-        return str(listed[key]).lower()
-    base, _, name = url.rpartition("/")
+    value = str(listed.get(key, ""))
+    return value.lower() if re.fullmatch(r"[0-9a-fA-F]{64}", value) else ""
+
+
+def _mark_downloaded(path: Path, source_url: str) -> None:
+    """Tell the OS the file came from the internet, as a browser would, so that
+    Gatekeeper / SmartScreen still check it. Best effort: the signed checksum has
+    already been verified."""
+    import subprocess
+
     try:
-        req = urllib.request.Request(base + "/SHA256SUMS.txt", headers={"User-Agent": "FixItLab-Desktop"})
-        with _open(req, 15) as resp:
-            text = resp.read(256 * 1024).decode("utf-8", "replace")
-    except (urllib.error.URLError, OSError, TimeoutError, UpdateError):
-        return ""
-    for line in text.splitlines():
-        parts = line.split()
-        if len(parts) >= 2 and parts[-1].lstrip("*") == name and re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
-            return parts[0].lower()
-    return ""
+        if sys.platform == "darwin":
+            value = f"0081;{int(time.time()):x};FixItLab;"
+            subprocess.run(["/usr/bin/xattr", "-w", "com.apple.quarantine", value, str(path)],  # noqa: S603
+                           check=True, capture_output=True, timeout=10)
+        elif sys.platform == "win32":
+            with open(f"{path}:Zone.Identifier", "w", encoding="ascii", newline="\r\n") as f:
+                f.write(f"[ZoneTransfer]\nZoneId=3\nHostUrl={source_url}\n")
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("could not mark the download: %s", exc.__class__.__name__)
 
 
 def download_app(job: Job) -> None:
@@ -465,7 +487,7 @@ def download_app(job: Job) -> None:
     if res["latest"] not in name:
         # Stops an altered list from offering an old installer under a new version number.
         raise UpdateError("The installer file does not match the advertised version")
-    expected = _expected_sha256(manifest.get("app") or {}, url, res["platform"])
+    expected = _expected_sha256(manifest.get("app") or {}, res["platform"])
     if not expected:
         raise UpdateError("The update has no published checksum, so it was not downloaded")
     dest = downloads_dir() / name
@@ -491,6 +513,7 @@ def download_app(job: Job) -> None:
         job.update(96, "Verifying the download…")
         if digest.hexdigest() != expected:
             raise UpdateError("The download failed its checksum check and was deleted. Please try again.")
+        _mark_downloaded(part, url)
         os.replace(part, dest)
     except UpdateError:
         part.unlink(missing_ok=True)

@@ -390,6 +390,22 @@ export const MessageSquare = createIcon('MessageSquare', (
   </>
 ))
 
+export const PanelLeftClose = createIcon('PanelLeftClose', (
+  <>
+    <rect width="18" height="18" x="3" y="3" rx="2" key="afitv7" />
+    <path d="M9 3v18" key="fh3hqa" />
+    <path d="m16 15-3-3 3-3" key="14y99z" />
+  </>
+))
+
+export const PanelLeftOpen = createIcon('PanelLeftOpen', (
+  <>
+    <rect width="18" height="18" x="3" y="3" rx="2" key="afitv7" />
+    <path d="M9 3v18" key="fh3hqa" />
+    <path d="m14 9 3 3-3 3" key="8010ee" />
+  </>
+))
+
 export const Mic2 = createIcon('Mic2', (
   <>
     <path d="m11 7.601-5.994 8.19a1 1 0 0 0 .1 1.298l.817.818a1 1 0 0 0 1.314.087L15.09 12" key="80a601" />

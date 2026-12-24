@@ -18,6 +18,8 @@ test('window only shows the local engine origin', () => {
 })
 test('permissions: media for our origin only', () => {
   assert.ok(isPermissionAllowed('media', 'http://127.0.0.1:8801/interviews', 8801))
+  assert.ok(isPermissionAllowed('pointerLock', 'http://127.0.0.1:8801/lab/1', 8801))
+  assert.equal(isPermissionAllowed('pointerLock', 'https://evil.com/', 8801), false)
   assert.equal(isPermissionAllowed('media', 'https://evil.com/', 8801), false)
   assert.equal(isPermissionAllowed('geolocation', 'http://127.0.0.1:8801/', 8801), false)
   assert.equal(isPermissionAllowed('notifications', 'http://127.0.0.1:8801/', 8801), false)

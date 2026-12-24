@@ -243,12 +243,15 @@ def install_ollama(job: Job, url: str | None = None) -> None:
                 for member in zf.namelist():  # zip-slip guard
                     if Path(member).is_absolute() or ".." in Path(member).parts:
                         raise RuntimeError("Unsafe archive")
-                zf.extractall(extract_dir)
+            # ditto, not zipfile: an app bundle needs its execute bits and symlinks, or it will not run.
+            subprocess.run(["/usr/bin/ditto", "-x", "-k", str(archive), str(extract_dir)],
+                           check=True, capture_output=True, timeout=600)  # noqa: S603
             app = next(extract_dir.glob("*.app"), None)
             if app is None:
                 raise RuntimeError("Archive did not contain the Ollama app")
             # Integrity + signature check before anything is moved into place or run.
-            check = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)],
+            # "anchor apple generic": signed with a certificate Apple issued, not merely self-signed.
+            check = subprocess.run(["codesign", "--verify", "--deep", "--strict", "-R=anchor apple generic", str(app)],
                                    capture_output=True, text=True, timeout=120)  # noqa: S603,S607
             if check.returncode != 0 and not os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS"):
                 raise RuntimeError("Ollama app signature check failed; not installing")

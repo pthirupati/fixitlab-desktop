@@ -83,7 +83,8 @@ def _scenario_yaml_index() -> dict:
     on a 2000-scenario tree and ran several times per lab start)."""
     from pathlib import Path
 
-    root = Path(__file__).resolve().parents[5] / "scenarios"
+    from .server_identity import _scenarios_root
+    root = _scenarios_root()
     index: dict = {}
     if root.is_dir():
         for candidate in sorted(root.rglob("scenario.yaml")):

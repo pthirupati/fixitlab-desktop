@@ -112,16 +112,19 @@ describe('chunking helpers', () => {
 describe('describeVoiceFailure', () => {
   it('maps SpeechRecognition / getUserMedia errors to recoveries that keep the interview going', () => {
     expect(describeVoiceFailure({ error_code: 'not-allowed' })).toMatchObject({ kind: 'permission' })
-    expect(describeVoiceFailure({ name: 'NotAllowedError' }).actions).toContain('type')
+    expect(describeVoiceFailure({ name: 'NotAllowedError' }).actions).toContain('retry')
     expect(describeVoiceFailure({ error_code: 'audio-capture' }).actions).toContain('device')
     expect(describeVoiceFailure({ name: 'NotReadableError' }).kind).toBe('busy')
     expect(describeVoiceFailure({ error_code: 'network' }).actions).toContain('retry')
-    expect(describeVoiceFailure({ reason: 'unsupported' })).toMatchObject({ kind: 'unsupported', actions: ['type'] })
+    expect(describeVoiceFailure({ reason: 'unsupported' })).toMatchObject({ kind: 'unsupported', actions: [] })
     expect(describeVoiceFailure({ reason: 'track_ended' }).kind).toBe('disconnected')
   })
-  it('every outcome offers a way to continue by typing, and unknown input has a safe default', () => {
+  it('every recoverable outcome offers a spoken retry and never typing', () => {
     for (const c of ['not-allowed', 'audio-capture', 'network', 'stt_unavailable', 'zzz', undefined]) {
-      expect(describeVoiceFailure({ error_code: c }).actions).toContain('type')
+      const { actions, message } = describeVoiceFailure({ error_code: c })
+      expect(actions).toContain('retry')
+      expect(actions).not.toContain('type')
+      expect(message).not.toMatch(/typ(e|ing)/i)
     }
     expect(describeVoiceFailure(null).title).toBeTruthy()
   })

@@ -3,7 +3,7 @@
  * Camera intro, rack doors, LED/power pulse, fans, cable packets, airflow.
  */
 import {
-  Suspense, cloneElement, isValidElement, useCallback, useEffect, useMemo, useRef, useState,
+  Component, Suspense, cloneElement, isValidElement, useCallback, useEffect, useMemo, useRef, useState,
 } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import {
@@ -16,6 +16,8 @@ import { StatusLed, InteractiveCable, CablePhysicsBits, isPointerUnlockPauseSupp
 import { dcSfx } from './DcAmbientAudio'
 import { guardEmptyMeshes } from './bvhGuard'
 import PhysicsSafe from './PhysicsSafe'
+import { PITCH_LIMIT, isTypingTarget, applyLook as baseApplyLook } from './hallControls'
+import { useGlRecovery, ContextWatch } from './glRecovery'
 import { captureCanvasPng } from './DcShare'
 import { DcHtml, HTML_LABEL_MAX_DIST } from './DcLod'
 import { makeBrushedMetalTexture, makeFloorTileTexture } from './DcTextures'
@@ -305,30 +307,11 @@ export const isSprinting = (keys, binds = DEFAULT_BINDS) => !!(
   keys?.[binds.sprint] || keys?.ShiftLeft || keys?.ShiftRight
 )
 
-export const PITCH_LIMIT = 1.25
+export { PITCH_LIMIT, isTypingTarget }
 
-/** Pure mouse-look integration so the sensitivity/invert-Y contract is testable
- *  without a WebGL context. Returns clamped {yaw, pitch}. */
-export function applyLook({ yaw, pitch }, movementX, movementY, look = DEFAULT_LOOK) {
-  const s = look.sensitivity ?? DEFAULT_LOOK.sensitivity
-  const yDir = look.invertY ? -1 : 1
-  const nextYaw = yaw - movementX * s
-  const nextPitch = pitch - movementY * s * (look.yScale ?? 1) * yDir
-  return {
-    yaw: nextYaw,
-    pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, nextPitch)),
-  }
-}
-
-/** True when a keystroke belongs to a text-entry surface rather than the game.
- *  Without this, WASD types into every input in the surrounding app because the
- *  listener is on `window`. */
-export function isTypingTarget(target) {
-  if (!target || typeof target !== 'object') return false
-  const tag = (target.tagName || '').toUpperCase()
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
-  if (target.isContentEditable) return true
-  return false
+/** Mouse-look with the twin's default sensitivity. */
+export function applyLook(view, movementX, movementY, look = DEFAULT_LOOK) {
+  return baseApplyLook(view, movementX, movementY, { ...DEFAULT_LOOK, ...look })
 }
 
 /** Grid position of rack `index` on the hall floor. Declared here rather than beside
@@ -780,6 +763,10 @@ export function pointerNdc(event, size, locked) {
   return { x: (event.offsetX / size.width) * 2 - 1, y: -(event.offsetY / size.height) * 2 + 1 }
 }
 
+
+/** Pointer travel (px) above which a press counts as a look drag, not a click. */
+const DRAG_CLICK_SLOP = 5
+
 /** First-person hall walk (WASD + mouse look) with cinematic head-bob. Orbit disabled while active. */
 function WalkController({
   enabled, paused = false, posRef, look = DEFAULT_LOOK, binds = DEFAULT_BINDS,
@@ -858,7 +845,36 @@ function WalkController({
     // and you come back drifting forward forever.
     const clearKeys = () => { keys.current = {} }
     const onVisibility = () => { if (document.hidden) clearKeys() }
-    const click = () => { if (!pausedRef.current) canvas.requestPointerLock?.() }
+    // Without pointer lock (the window refused it, or it is not held) the mouse still
+    // has to steer: hold the button and drag.
+    let drag = null
+    let dragged = false
+    const dragStart = (e) => {
+      dragged = false
+      if (e.button !== 0 || document.pointerLockElement === canvas) return
+      drag = { x: e.clientX, y: e.clientY, travel: 0 }
+    }
+    const dragMove = (e) => {
+      if (!drag) return
+      if (!(e.buttons & 1) || pausedRef.current || isPointerUnlockPauseSuppressed()) { drag = null; return }
+      const dx = e.clientX - drag.x
+      const dy = e.clientY - drag.y
+      drag.x = e.clientX
+      drag.y = e.clientY
+      drag.travel += Math.abs(dx) + Math.abs(dy)
+      if (drag.travel > DRAG_CLICK_SLOP) dragged = true
+      const next = applyLook({ yaw: yaw.current, pitch: pitch.current }, dx, dy, lookRef.current)
+      yaw.current = next.yaw
+      pitch.current = next.pitch
+    }
+    const dragEnd = () => { drag = null }
+    const click = (e) => {
+      // Releasing a drag is not a click on whatever ended up under the cursor.
+      if (dragged) { e.stopPropagation(); return }
+      if (pausedRef.current) return
+      // Chromium returns a promise here; a refusal is reported via pointerlockerror.
+      canvas.requestPointerLock?.()?.catch?.(() => {})
+    }
     // Single source of truth for "do we have the mouse". The browser eats Esc to
     // release the lock, and tab/window switches release it silently; without this
     // the player is left with live WASD and a dead mouse and no indication why.
@@ -868,9 +884,8 @@ function WalkController({
       onPointerLockChange?.(locked)
     }
     const onLockError = () => {
-      // Chrome throws SecurityError for a lock request with no user gesture and
-      // reports it here, not as a rejected promise.
-      onPointerLockChange?.(false)
+      // The window refused the lock: the caller switches to drag-to-look.
+      onPointerLockChange?.(false, true)
     }
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
@@ -878,6 +893,9 @@ function WalkController({
     // locked element, and an unlocked stray mousemove elsewhere must not steer.
     canvas.addEventListener('mousemove', move)
     canvas.addEventListener('click', click)
+    canvas.addEventListener('pointerdown', dragStart)
+    window.addEventListener('pointermove', dragMove)
+    window.addEventListener('pointerup', dragEnd)
     window.addEventListener('blur', clearKeys)
     document.addEventListener('visibilitychange', onVisibility)
     document.addEventListener('pointerlockchange', onLockChange)
@@ -899,6 +917,9 @@ function WalkController({
       window.removeEventListener('keyup', up)
       canvas.removeEventListener('mousemove', move)
       canvas.removeEventListener('click', click)
+      canvas.removeEventListener('pointerdown', dragStart)
+      window.removeEventListener('pointermove', dragMove)
+      window.removeEventListener('pointerup', dragEnd)
       window.removeEventListener('blur', clearKeys)
       document.removeEventListener('visibilitychange', onVisibility)
       document.removeEventListener('pointerlockchange', onLockChange)
@@ -1124,9 +1145,12 @@ function CrosshairInteract({
   const bindsRef = useRef(binds)
   bindsRef.current = binds
 
+  // Compared by content: callers build a fresh object every frame, and comparing identities re-rendered
+  // the whole twin 40-120 times a second whenever the mouse was not locked.
   const publish = (next) => {
-    if (lastLabel.current === next) return
-    lastLabel.current = next
+    const key = next ? `${next.kind}|${next.label}` : null
+    if (lastLabel.current === key) return
+    lastLabel.current = key
     onPrompt?.(next)
   }
 
@@ -1529,20 +1553,23 @@ export function buildPduPsuCables(racks = [], pdus = []) {
 }
 
 function PduPsuCables({ racks = [], pdus = [] }) {
-  const cables = useMemo(() => buildPduPsuCables(racks, pdus), [racks, pdus])
+  // Geometry passed as a prop is not disposed by R3F, so it is built once per cable layout and freed here:
+  // building it during render leaked GPU buffers on every re-render.
+  const cables = useMemo(() => buildPduPsuCables(racks, pdus).map((c) => {
+    const mid = [
+      (c.from[0] + c.to[0]) / 2,
+      (c.from[1] + c.to[1]) / 2 - 0.04,
+      (c.from[2] + c.to[2]) / 2,
+    ]
+    const curve = new THREE.CatmullRomCurve3([c.from, mid, c.to].map((p) => new THREE.Vector3(...p)))
+    return { ...c, geo: new THREE.TubeGeometry(curve, 8, 0.012, 5, false) }
+  }), [racks, pdus])
+  useEffect(() => () => cables.forEach((c) => c.geo.dispose()), [cables])
   return (
     <group>
       {cables.map((c) => {
-        const mid = [
-          (c.from[0] + c.to[0]) / 2,
-          (c.from[1] + c.to[1]) / 2 - 0.04,
-          (c.from[2] + c.to[2]) / 2,
-        ]
-        const pts = [new THREE.Vector3(...c.from), new THREE.Vector3(...mid), new THREE.Vector3(...c.to)]
-        const curve = new THREE.CatmullRomCurve3(pts)
-        const geo = new THREE.TubeGeometry(curve, 8, 0.012, 5, false)
         return (
-          <mesh key={c.id} geometry={geo}>
+          <mesh key={c.id} geometry={c.geo}>
             <meshStandardMaterial
               color={c.tripped ? '#7f1d1d' : '#334155'}
               emissive={c.tripped ? '#ef4444' : c.feed === 'B' ? '#38bdf8' : '#22c55e'}
@@ -3226,6 +3253,24 @@ function DisposableComposer(props) {
   return <EffectComposer ref={(c) => { if (c) holder.current = c }} {...props} />
 }
 
+/** Post-processing is decoration: losing it must never take the hall down. The composer reads context
+ *  attributes while (re)building, which are null on a lost context, and the browser delivers
+ *  `webglcontextlost` only after the context is already gone. */
+class PostFxSafe extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { failed: false }
+  }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children
+  }
+}
+
 export default function DatacenterTwin3D({
   racks = [],
   serversByRack = {},
@@ -3306,6 +3351,9 @@ export default function DatacenterTwin3D({
   // Authoritative pointer-lock state, fed by pointerlockchange/error. Drives both
   // the click-to-play overlay and the "E does nothing because you're unlocked" prompt.
   const [pointerLocked, setPointerLocked] = useState(false)
+  // Set when the window refuses pointer lock; the hall stays playable with drag-to-look.
+  const [lockRefused, setLockRefused] = useState(false)
+  const wasLockedRef = useRef(false)
   const [interactPrompt, setInteractPrompt] = useState(null)
   const autoWalkStarted = useRef(false)
   const coachShown = useRef(false)
@@ -3353,10 +3401,14 @@ export default function DatacenterTwin3D({
     captureCanvasPng(canvasElRef.current, { filename: `fixitlab-dc-${Date.now()}.png` })
   }, [])
 
+  // A lost WebGL context (GPU reset, sleep/wake, driver crash) is normally restored by the
+  // browser within moments. When it is not, the hall stays frozen, so rebuild the canvas.
+  const { glGeneration, glLost, onContextLost, onContextRestored } = useGlRecovery()
+
   // Called from a real user gesture (menu Resume / click-to-play), which is the
   // only context in which requestPointerLock is legal.
   const engagePointerLock = () => {
-    try { canvasElRef.current?.requestPointerLock?.() } catch { /* gesture policy */ }
+    try { canvasElRef.current?.requestPointerLock?.()?.catch?.(() => {}) } catch { /* gesture policy */ }
   }
 
   const arMode = AR_MODES[arModeIdx] || 'off'
@@ -3486,15 +3538,21 @@ export default function DatacenterTwin3D({
     if (inGame && !selectedServerIdRef.current) engagePointerLock()
   }
 
-  // Losing the pointer means losing mouse look, so surface the pause menu rather
+  // Losing a HELD pointer means losing mouse look, so surface the pause menu rather
   // than leaving a half-controllable player. Deliberately one-directional: this
   // only ever OPENS the menu. Esc below is also open-only, and only `resumeWalking`
   // closes it — otherwise the unlock-triggered open and an Esc toggle race each
   // other and the menu reopens itself on every unlock.
   // Cable drag + field tablet unlock intentionally suppress this (see DcCableSystem).
-  const handlePointerLockChange = useMemo(() => (locked) => {
+  const handlePointerLockChange = useMemo(() => (locked, refused = false) => {
+    // Only a lock that was actually held can be "lost". Entering walk mode unlocked,
+    // or a refused request, used to open the Paused menu that Resume could never close.
+    const lost = wasLockedRef.current && !locked
+    wasLockedRef.current = locked
     setPointerLocked(locked)
-    if (!locked) {
+    if (locked) setLockRefused(false)
+    else if (refused) setLockRefused(true)
+    if (lost) {
       if (isPointerUnlockPauseSuppressed() || selectedServerIdRef.current) return
       setMenuOpen((m) => m || true)
     }
@@ -3579,7 +3637,9 @@ export default function DatacenterTwin3D({
           ~<span ref={fpsElRef}>—</span> FPS · {inGame
             ? (pointerLocked
               ? 'WASD · Shift sprint · E interact · Esc menu'
-              : 'click the hall to capture mouse look')
+              : lockRefused
+                ? 'WASD · drag to look · E interact · Esc menu'
+                : 'click the hall to capture mouse look')
             : walkMode
               ? 'WASD ready'
               : 'cinematic enter → auto Walk'}
@@ -3602,6 +3662,18 @@ export default function DatacenterTwin3D({
               setGyroOn(!!ok)
             }}
           />
+        )}
+        {glLost && (
+          <div className="dc-3d-gl-lost" role="alert">
+            <span>
+              {glLost === 'failed'
+                ? 'The graphics device keeps resetting. Your lab is safe: carry on in the 2D floor.'
+                : 'The graphics device was reset. Restoring the 3D hall…'}
+            </span>
+            <button type="button" className="dc-btn-outline dc-btn-xs" onClick={exitTo2D}>
+              Use the 2D floor
+            </button>
+          </div>
         )}
         {physicsNote && (
           <div className="dc-3d-physics-note" role="status">
@@ -3627,10 +3699,10 @@ export default function DatacenterTwin3D({
           <Minimap posRef={posRef} currentRoomLabel={currentRoomLabel} rackCount={racks.length} />
         )}
         {inGame && <CoachMark show={showCoach} />}
-        {inGame && pointerLocked && !menuOpen && (
+        {inGame && (pointerLocked || lockRefused) && !menuOpen && (
           <InteractPrompt prompt={interactPrompt} interactKey={codeLabel(binds.interact)} />
         )}
-        <ClickToPlay show={inGame && !pointerLocked && !menuOpen && !selectedServerId} onEngage={engagePointerLock} />
+        <ClickToPlay show={inGame && !pointerLocked && !lockRefused && !menuOpen && !selectedServerId} onEngage={engagePointerLock} />
         {immersive && !intro && <ArModeChip mode={arMode} />}
         {immersive && !intro && (
           <FieldKitHud
@@ -3671,6 +3743,7 @@ export default function DatacenterTwin3D({
         />
         <Suspense fallback={<LoadingFallback />}>
           <Canvas
+            key={glGeneration}
             shadows={qualityCfg.shadows}
             dpr={qualityCfg.dpr}
             camera={{ position: [12, 9, 14], fov: inGame ? 70 : 42, near: 0.1, far: 80 }}
@@ -3688,6 +3761,7 @@ export default function DatacenterTwin3D({
               } catch { /* ignore */ }
             }}
           >
+            <ContextWatch onLost={onContextLost} onRestored={onContextRestored} />
             <PhysicsSafe
               onFail={(err) => {
                 setPhysicsEnabled(false)
@@ -3715,7 +3789,7 @@ export default function DatacenterTwin3D({
                   walkPaused={menuOpen || !!selectedServerId}
                   look={look}
                   binds={binds}
-                  pointerLocked={pointerLocked}
+                  pointerLocked={pointerLocked || lockRefused}
                   onPointerLockChange={handlePointerLockChange}
                   onInteractPrompt={setInteractPrompt}
                   posRef={posRef}
@@ -3761,7 +3835,7 @@ export default function DatacenterTwin3D({
                       walkPaused={menuOpen || !!selectedServerId}
                       look={look}
                       binds={binds}
-                      pointerLocked={pointerLocked}
+                      pointerLocked={pointerLocked || lockRefused}
                       onPointerLockChange={handlePointerLockChange}
                       onInteractPrompt={setInteractPrompt}
                       posRef={posRef}
@@ -3801,7 +3875,7 @@ export default function DatacenterTwin3D({
                   walkPaused={menuOpen || !!selectedServerId}
                   look={look}
                   binds={binds}
-                  pointerLocked={pointerLocked}
+                  pointerLocked={pointerLocked || lockRefused}
                   onPointerLockChange={handlePointerLockChange}
                   onInteractPrompt={setInteractPrompt}
                   posRef={posRef}
@@ -3819,30 +3893,33 @@ export default function DatacenterTwin3D({
                 />
               )}
             </PhysicsSafe>
-            {(qualityCfg.bloom || qualityCfg.ssao || qualityCfg.vignette || qualityCfg.noise) && (
-              <DisposableComposer multisampling={0} enableNormalPass={qualityCfg.ssao}>
-                {qualityCfg.bloom && (
-                  <Bloom luminanceThreshold={0.82} intensity={0.55} mipmapBlur />
-                )}
-                {qualityCfg.ssao && (
-                  <SSAO
-                    samples={12}
-                    radius={0.18}
-                    intensity={25}
-                    luminanceInfluence={0.45}
-                    worldDistanceThreshold={24}
-                    worldDistanceFalloff={8}
-                    worldProximityThreshold={0.6}
-                    worldProximityFalloff={0.2}
-                  />
-                )}
-                {qualityCfg.vignette && (
-                  <Vignette offset={0.28} darkness={0.55} />
-                )}
-                {qualityCfg.noise && (
-                  <Noise opacity={0.035} premultiply />
-                )}
-              </DisposableComposer>
+            {/* Sits out while the context is lost; a fresh boundary and composer mount when it is back. */}
+            {!glLost && (qualityCfg.bloom || qualityCfg.ssao || qualityCfg.vignette || qualityCfg.noise) && (
+              <PostFxSafe>
+                <DisposableComposer multisampling={0} enableNormalPass={qualityCfg.ssao}>
+                  {qualityCfg.bloom && (
+                    <Bloom luminanceThreshold={0.82} intensity={0.55} mipmapBlur />
+                  )}
+                  {qualityCfg.ssao && (
+                    <SSAO
+                      samples={12}
+                      radius={0.18}
+                      intensity={25}
+                      luminanceInfluence={0.45}
+                      worldDistanceThreshold={24}
+                      worldDistanceFalloff={8}
+                      worldProximityThreshold={0.6}
+                      worldProximityFalloff={0.2}
+                    />
+                  )}
+                  {qualityCfg.vignette && (
+                    <Vignette offset={0.28} darkness={0.55} />
+                  )}
+                  {qualityCfg.noise && (
+                    <Noise opacity={0.035} premultiply />
+                  )}
+                </DisposableComposer>
+              </PostFxSafe>
             )}
           </Canvas>
         </Suspense>

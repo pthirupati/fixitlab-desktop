@@ -102,9 +102,14 @@ function formatInline(text) {
       const lm = /\[([^\]]+)\]\(([^)]+)\)/.exec(tok)
       if (lm) {
         tokens.push(
-          <a key={key++} href={safeHref(lm[2])} target="_blank" rel="noopener noreferrer" className="tutorial-inline-link">
-            {lm[1]}
-          </a>,
+          // App pages open in place: a new tab would be a second copy of the desktop app.
+          /^\/(?!\/)/.test(lm[2]) ? (
+            <Link key={key++} to={lm[2]} className="tutorial-inline-link">{lm[1]}</Link>
+          ) : (
+            <a key={key++} href={safeHref(lm[2])} target="_blank" rel="noopener noreferrer" className="tutorial-inline-link">
+              {lm[1]}
+            </a>
+          ),
         )
       }
     }

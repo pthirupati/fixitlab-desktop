@@ -1,4 +1,4 @@
-// Fills counts from /data and drives the scenario browser and tutorial reader.
+// Fills counts from /data, drives the menu and the technology browser.
 // Everything is built with DOM APIs; data is never parsed as HTML.
 (function () {
   'use strict'
@@ -75,102 +75,5 @@
     }
     ;['q', 'f-diff', 'f-type', 'f-score'].forEach(function (id) { $(id).addEventListener('input', function () { shown = 50; draw() }) })
     $('more').addEventListener('click', function () { shown += 50; draw() })
-  }
-
-  if (page === 'tutorials') json('/data/tutorials/index.json').then(function (courses) {
-    var c = safe(params.get('c'))
-    if (!c) return index(courses)
-    var course = courses.filter(function (x) { return x.slug === c })[0]
-    view('read')
-    if (!course) return fail($('article'), 'Tutorial not found.')
-    return read(course)
-  }).catch(function () { fail(document.querySelector('[data-view]:not([hidden]) #courses, [data-view]:not([hidden]) #article')) })
-
-  function index(courses) {
-    var box = $('courses')
-    function draw() {
-      var q = $('q').value.trim().toLowerCase(), topics = {}, n = 0
-      courses.forEach(function (c) {
-        var head = (c.topic + ' ' + c.title).toLowerCase().indexOf(q) > -1
-        var items = c.tutorials.filter(function (t) { return !q || head || t.title.toLowerCase().indexOf(q) > -1 })
-        if (!items.length) return
-        n += items.length
-        ;(topics[c.topic] = topics[c.topic] || []).push({ course: c, items: items })
-      })
-      box.textContent = ''
-      Object.keys(topics).sort().forEach(function (topic) {
-        var sec = el('details'), total = topics[topic].reduce(function (a, g) { return a + g.items.length }, 0)
-        sec.open = !!q && n <= 60
-        var sum = el('summary', topic); sum.appendChild(el('span', total + ' tutorials', 'badge')); sec.appendChild(sum)
-        topics[topic].forEach(function (g) {
-          sec.appendChild(el('h3', g.course.title))
-          var ul = el('ul', '', 'tlist')
-          g.items.forEach(function (t) {
-            var li = el('li'); li.appendChild(link('/tutorials?c=' + g.course.slug + '&t=' + t.slug, t.title))
-            li.appendChild(el('span', t.level + ' · ' + t.minutes + ' min', 'badge')); ul.appendChild(li)
-          })
-          sec.appendChild(ul)
-        })
-        box.appendChild(sec)
-      })
-      $('count').textContent = num(n) + ' tutorials'
-    }
-    $('q').addEventListener('input', draw)
-    draw()
-  }
-
-  function read(course) {
-    return json('/data/tutorials/' + course.slug + '.json').then(function (bodies) {
-      var slug = safe(params.get('t')) || course.tutorials[0].slug
-      var at = course.tutorials.map(function (t) { return t.slug }).indexOf(slug)
-      var art = $('article')
-      if (at < 0) return fail(art, 'Tutorial not found.')
-      var t = course.tutorials[at], href = function (x) { return '/tutorials?c=' + course.slug + '&t=' + x.slug }
-      $('course-title').textContent = course.title
-      course.tutorials.forEach(function (x, i) {
-        var li = el('li'), a = link(href(x), x.title)
-        if (i === at) a.setAttribute('aria-current', 'page')
-        li.appendChild(a); $('toc').appendChild(li)
-      })
-      document.title = t.title + ' · FixItLab tutorials'
-      art.textContent = ''
-      art.appendChild(el('h1', t.title, 'page'))
-      art.appendChild(el('p', course.topic + ' · ' + t.level + ' · ' + t.minutes + ' min', 'fine'))
-      art.appendChild(el('p', t.summary, 'intro'))
-      bodies[slug].forEach(function (s) {
-        if (s.heading) art.appendChild(el('h2', s.heading))
-        window.FXL_MD(art, s.body)
-        if (s.code) art.appendChild(window.FXL_CODE(s.code, s.lang, s.caption))
-      })
-      var pager = el('p', '', 'pager')
-      if (at > 0) pager.appendChild(link(href(course.tutorials[at - 1]), '← ' + course.tutorials[at - 1].title))
-      if (at < course.tutorials.length - 1) pager.appendChild(link(href(course.tutorials[at + 1]), course.tutorials[at + 1].title + ' →', 'next'))
-      art.appendChild(pager)
-      diagrams(art)
-    })
-  }
-
-  // Mermaid is self-hosted and only loaded on pages that have a diagram. If it cannot
-  // parse one, the source stays visible.
-  function diagrams(root) {
-    var sources = root.querySelectorAll('.mermaid-src')
-    if (!sources.length) return
-    var script = document.createElement('script')
-    script.src = '/vendor/mermaid.min.js'
-    script.onload = function () {
-      window.mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'strict', suppressErrorRendering: true })
-      var chain = Promise.resolve()
-      sources.forEach(function (pre, i) {
-        chain = chain.then(function () {
-          return window.mermaid.render('mmd-' + i, pre.textContent).then(function (out) {
-            // strict mode output is sanitised by mermaid (DOMPurify)
-            var box = el('div', '', 'mermaid-out'); box.innerHTML = out.svg; box.tabIndex = 0
-            box.setAttribute('role', 'img'); box.setAttribute('aria-label', 'Diagram: ' + pre.textContent)
-            pre.replaceWith(box)
-          }).catch(function () { pre.classList.add('failed') })
-        })
-      })
-    }
-    document.body.appendChild(script)
   }
 })()

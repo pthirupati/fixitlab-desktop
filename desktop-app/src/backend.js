@@ -6,6 +6,20 @@ const fs = require('node:fs')
 const http = require('node:http')
 
 const READY_RE = /FIXITLAB_READY port=(\d+)/
+// Printed by the engine once a verified update is staged and waiting for the app to close.
+const QUIT_FOR_UPDATE_RE = /^FIXITLAB_QUIT_FOR_UPDATE\r?$/m
+
+/** What the engine needs to replace and restart an installed app. Nothing when run from source. */
+function updateEnv({ isPackaged, execPath, pid, args, env = process.env }) {
+  if (!isPackaged) return {}
+  return {
+    FIXITLAB_APP_EXEC: execPath,
+    FIXITLAB_APP_PID: String(pid),
+    FIXITLAB_APP_ARGS: JSON.stringify(args),
+    // Set only if the person chose another data folder, so the restarted app keeps using it.
+    FIXITLAB_APP_DATA_OVERRIDE: env.FIXITLAB_DATA_DIR || '',
+  }
+}
 
 /** Where the engine lives: bundled next to the app when packaged, else a dev override / the repo venv. */
 function resolveCommand({ isPackaged, resourcesPath, repoRoot, env = process.env }) {
@@ -67,6 +81,7 @@ class Backend {
         const text = chunk.toString()
         this.logTail.push(...text.split('\n').filter(Boolean))
         if (this.logTail.length > 80) this.logTail.splice(0, this.logTail.length - 80)
+        if (QUIT_FOR_UPDATE_RE.test(text)) this.onQuitForUpdate?.()
         const m = READY_RE.exec(text)
         if (m && !this.port) {
           this.port = Number(m[1])
@@ -110,4 +125,4 @@ class Backend {
   }
 }
 
-module.exports = { Backend, resolveCommand, getJson, READY_RE }
+module.exports = { Backend, resolveCommand, getJson, updateEnv, READY_RE, QUIT_FOR_UPDATE_RE }

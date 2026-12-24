@@ -28,7 +28,7 @@ from .template_views import (
     InterviewTemplateListView,
 )
 from .voice_views import InterviewVoiceConfigView
-from . import tts_views, stt_views
+from . import speech_views, tts_views, stt_views
 from .views import (
     CandidateProfileView,
     CandidateResumeScoreView,
@@ -97,6 +97,8 @@ urlpatterns = [
     # TTS/STT API endpoints (added with LLM upgrade)
     path("tts/config/", tts_views.TTSConfigView.as_view(), name="tts-config"),
     path("tts/synthesize/", tts_views.TTSSynthesizeView.as_view(), name="tts-synthesize"),
+    path("speech/status/", speech_views.SpeechStatusView.as_view(), name="speech-status"),
+    path("speech/download/", speech_views.SpeechDownloadView.as_view(), name="speech-download"),
     path("stt/config/", stt_views.STTConfigView.as_view(), name="stt-config"),
     path("stt/transcribe/", stt_views.STTTranscribeView.as_view(), name="stt-transcribe"),
 
