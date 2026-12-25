@@ -97,7 +97,7 @@ class Command(BaseCommand):
         meta_path = os.path.join(tech_path, "technology.yaml")
         meta = dict(TECH_META.get(tech_dir, {}))
         if os.path.isfile(meta_path):
-            with open(meta_path) as f:
+            with open(meta_path, encoding="utf-8") as f:
                 file_meta = yaml.load(f, Loader=_YAML_LOADER) or {}
                 meta.update(file_meta)
 
@@ -160,7 +160,7 @@ class Command(BaseCommand):
                 if not os.path.isfile(yaml_path):
                     continue
                 try:
-                    with open(yaml_path) as f:
+                    with open(yaml_path, encoding="utf-8") as f:
                         data = yaml.load(f, Loader=_YAML_LOADER)
                 except yaml.YAMLError:
                     # Malformed YAML is reported (and skipped) by the write loop;
@@ -245,7 +245,7 @@ class Command(BaseCommand):
                     seen += 1
                     progress(seen, total)
 
-                with open(yaml_path) as f:
+                with open(yaml_path, encoding="utf-8") as f:
                     try:
                         data = yaml.load(f, Loader=_YAML_LOADER)
                     except yaml.YAMLError as exc:
@@ -259,13 +259,13 @@ class Command(BaseCommand):
                 check_path = os.path.join(tech_path, scenario_dir, "check.sh")
                 validation_script = ""
                 if os.path.isfile(check_path):
-                    with open(check_path) as f:
+                    with open(check_path, encoding="utf-8") as f:
                         validation_script = f.read()
 
                 service_path = os.path.join(tech_path, scenario_dir, "service.sh")
                 cloud_setup = ""
                 if os.path.isfile(service_path):
-                    with open(service_path) as f:
+                    with open(service_path, encoding="utf-8") as f:
                         cloud_setup = f.read()
 
                 lab_mode = data.get("lab_mode", "docker")

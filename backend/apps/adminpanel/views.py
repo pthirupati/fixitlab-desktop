@@ -4914,7 +4914,7 @@ def _list_scenario_technologies(scenarios_dir):
         meta_path = os.path.join(folder_path, "technology.yaml")
         if os.path.isfile(meta_path):
             try:
-                with open(meta_path) as fh:
+                with open(meta_path, encoding="utf-8") as fh:
                     meta.update(_yaml.safe_load(fh) or {})
             except Exception:
                 pass

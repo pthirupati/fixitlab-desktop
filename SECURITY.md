@@ -25,8 +25,9 @@ We aim to acknowledge within 3 working days.
 
 Coding labs and playgrounds run real programs on your computer. So does `python3` in a
 lab terminal, including the Python project labs. JavaScript, HTML, Python and shell
-programs are only ever run inside an operating-system sandbox. Where there is none, the
-app says so and does not run them. There is no setting to run them without one.
+programs are only ever run inside a sandbox: the operating system's, or else
+WebAssembly. Where neither can start, the app says so and does not run them. There is no
+setting to run them without one.
 
 - **macOS**: the system sandbox (Seatbelt). No network except connecting to this machine, no accepting connections, no writes
   outside temporary folders, no reading of files under `/Users` or `/Volumes`, no asking
@@ -43,9 +44,17 @@ app says so and does not run them. There is no setting to run them without one.
   and the app's data are not there. It can read what is in those shared folders and use
   CPU, memory and temporary space up to the limits. No system-call filter is applied, so
   a kernel vulnerability is not contained. If bubblewrap is missing or cannot start,
-  nothing runs.
-- **Windows**: there is no sandbox we can put around an arbitrary interpreter yet, so
-  JavaScript, HTML, Python and shell programs are not run at all.
+  the WebAssembly sandbox is used.
+- **Windows, and Linux without a working bubblewrap**: the program runs as WebAssembly
+  under [Wasmtime](https://wasmtime.dev), in a child process. Python is CPython and
+  JavaScript is QuickJS, both compiled to WebAssembly; shell scripts run in a small Linux
+  inside a RISC-V emulator that is itself WebAssembly. The program sees one throwaway
+  folder (read-only for shell scripts) and the interpreter's own library (read-only). It
+  has no sockets and cannot start a process on your computer, its memory is capped, and it
+  is stopped at its time limit or when it writes more than 64 MB. The disk limit is
+  checked ten times a second, so a burst can overshoot it before the folder is removed.
+  The boundary is Wasmtime: a flaw in it would not be contained, which is why its version
+  is pinned. If it cannot start, nothing runs.
 
 **SQL labs and the SQL playground work on every system.** Learner SQL is not a program:
 SQLite is the boundary. It may not attach or write any named file (`ATTACH`,

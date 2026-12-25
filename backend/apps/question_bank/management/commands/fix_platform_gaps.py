@@ -94,7 +94,7 @@ class Command(BaseCommand):
     def _fix_academy_prompt_labs(self) -> int:
         count = 0
         for path in glob.glob(os.path.join(SCENARIOS, "prompt-engineering", "academy-prompt-engineering-*", "scenario.yaml")):
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 data = yaml.safe_load(f) or {}
             if data.get("coding_mode"):
                 continue
@@ -148,7 +148,7 @@ class Command(BaseCommand):
                     data["description"],
                     flags=re.DOTALL,
                 )
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
                 yaml.dump(data, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
             count += 1
         return count
@@ -172,13 +172,13 @@ class Command(BaseCommand):
             if not matches:
                 matches = glob.glob(os.path.join(SCENARIOS, "*", slug, "scenario.yaml"))
             for path in matches:
-                with open(path) as f:
+                with open(path, encoding="utf-8") as f:
                     data = yaml.safe_load(f) or {}
                 if data.get("lab_mode"):
                     continue
                 data["lab_mode"] = "simulation"
                 data.setdefault("simulation_type", "devops")
-                with open(path, "w") as f:
+                with open(path, "w", encoding="utf-8", newline="\n") as f:
                     yaml.dump(data, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
                 count += 1
         return count
@@ -190,7 +190,7 @@ class Command(BaseCommand):
                 slug = os.path.basename(os.path.dirname(path))
                 if not any(k in slug for k in keywords):
                     continue
-                with open(path) as f:
+                with open(path, encoding="utf-8") as f:
                     data = yaml.safe_load(f) or {}
                 tags = list(data.get("tags") or [])
                 tag = f"aws-track:{track_name}"
@@ -198,7 +198,7 @@ class Command(BaseCommand):
                     tags.append(tag)
                     data["tags"] = tags
                     data["learning_track"] = track_name
-                    with open(path, "w") as f:
+                    with open(path, "w", encoding="utf-8", newline="\n") as f:
                         yaml.dump(data, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
                     count += 1
         return count
@@ -210,12 +210,12 @@ class Command(BaseCommand):
         ))
         if not os.path.exists(path):
             return
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             text = f.read()
         new_lines = []
         for line in text.splitlines():
             if "academy-prompt-engineering-" in line and "'nginx'" in line:
                 continue
             new_lines.append(line)
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(new_lines) + "\n")

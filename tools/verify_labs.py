@@ -78,7 +78,9 @@ def worker(args) -> int:
     from apps.question_bank.models import Scenario
     from common import learner_sandbox
     # Coding labs are graded by running code; on macOS the app does that inside a sandbox, so verify the same way.
-    if sys.platform == "darwin":
+    if os.environ.get("FIXITLAB_LEARNER_ROUTE") == "wasm":
+        assert settings.LEARNER_CODE_SANDBOX and learner_sandbox.portable(), "the WebAssembly sandbox is not active"
+    else:
         assert settings.LEARNER_CODE_SANDBOX and learner_sandbox.available(), "learner sandbox is not active"
     from desktop.views import ensure_local_user
     from tests.labsim import harness, providers, practice
@@ -117,6 +119,10 @@ def main() -> int:
     ap.add_argument("--practice", action="store_true", help="only practice labs")
     ap.add_argument("--tech", action="append")
     ap.add_argument("--slug", action="append")
+    ap.add_argument("--coding", action="store_true", help="only scored labs that run learner code (coding and Python project labs)")
+    ap.add_argument("--route", choices=("native", "wasm"), default="native",
+                    help="wasm: run learner code in the WebAssembly sandbox even where the system sandbox works")
+    ap.add_argument("--part", type=int, nargs=2, metavar=("I", "N"), help="run the I-th of N equal parts (I from 0)")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) - 2))
     ap.add_argument("--work", type=Path, default=ROOT / "build" / "labverify")
     ap.add_argument("--reseed", action="store_true")
@@ -126,21 +132,35 @@ def main() -> int:
     if args.shard:
         return worker(args)
 
+    # Windows consoles and pipes default to a legacy code page that cannot print every lab's text. This covers only the
+    # standard streams of this tool and its children; files still have to name their encoding.
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+    if args.route == "wasm":
+        os.environ["FIXITLAB_LEARNER_ROUTE"] = "wasm"  # inherited by the workers
+
     scenarios = load_yaml()
     if args.slug:
         wanted = args.slug
     elif args.sample:
         wanted = sample(scenarios, args.per_group)
-    elif args.all or args.tech or args.scored or args.practice:
+    elif args.all or args.tech or args.scored or args.practice or args.coding:
         wanted = sorted(scenarios)
     else:
-        ap.error("choose --all, --sample, --tech, --scored, --practice or --slug")
+        ap.error("choose --all, --sample, --tech, --scored, --practice, --coding or --slug")
     if args.tech:
         wanted = [s for s in wanted if scenarios[s]["_tech"] in args.tech]
+    if args.coding:
+        wanted = [s for s in wanted if scenarios[s].get("is_active", True) and (
+            scenarios[s].get("coding_mode") or str(scenarios[s].get("simulation_type", "")).startswith("sim-python")
+            or s.startswith("sim-python"))]
     if args.scored:
         wanted = [s for s in wanted if scenarios[s].get("is_active", True)]
     if args.practice:
         wanted = [s for s in wanted if not scenarios[s].get("is_active", True)]
+    if args.part:
+        wanted = wanted[args.part[0]::args.part[1]]
 
     args.work.mkdir(parents=True, exist_ok=True)
     if args.reseed:

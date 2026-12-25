@@ -759,7 +759,7 @@ def _execute_snippet(code_exec, language: str, source: str):
         else:  # javascript
             script_name = "main.js"
             argv = [code_exec._node_binary() or "node", os.path.join(workdir, script_name)]  # noqa: SLF001
-        with open(os.path.join(workdir, script_name), "w", encoding="utf-8") as fh:
+        with open(os.path.join(workdir, script_name), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(source)
         try:
             return code_exec._execute(  # noqa: SLF001 — reuse the shared backend

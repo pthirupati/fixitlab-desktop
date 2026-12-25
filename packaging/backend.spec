@@ -47,6 +47,25 @@ for sub in ("apps", "config", "common", "celery_app", "desktop"):
 for rel in ("common/sql_guard.py", "apps/labs/sql_dialect.py"):
     datas.append((os.path.join(BACKEND, rel), os.path.dirname(rel)))
 
+# The WebAssembly sandbox for learner code (common/wasm_sandbox.py): its child program and guest bootstraps are read
+# as files, and Windows and Linux ship the interpreters (macOS always has the system sandbox).
+datas.append((os.path.join(BACKEND, "common", "wasm_runner.py"), "common"))
+for name in ("boot.py", "boot.js", "web.js", "shell.sh"):
+    datas.append((os.path.join(BACKEND, "common", "wasm_guest", name), os.path.join("common", "wasm_guest")))
+BUNDLE_WASM = sys.platform != "darwin" or os.environ.get("FIXITLAB_BUNDLE_WASM") == "1"
+if BUNDLE_WASM:
+    d, b, h = collect_all("wasmtime")
+    datas += d; binaries += b; hiddenimports += h
+    datas += copy_metadata("wasmtime")
+    sys.path.insert(0, SPECPATH)
+    from fetch_wasm import fetch as fetch_wasm  # noqa: E402
+
+    WASM = os.path.join(ROOT, "build", "wasm")
+    fetch_wasm(pathlib.Path(WASM))
+    if not os.path.exists(os.path.join(WASM, "shell.wasm")):
+        raise SystemExit("build/wasm/shell.wasm is missing: python packaging/shell-vm/build.py (needs Docker)")
+    datas += [(WASM, "wasm")]
+
 # Third-party packages with dynamic discovery / bundled data / templates.
 for pkg in ("rest_framework", "rest_framework_simplejwt", "drf_spectacular", "django_filters", "corsheaders",
             "channels", "daphne", "django_celery_beat", "django_celery_results", "whitenoise", "celery",
@@ -92,6 +111,8 @@ hiddenimports += [m for m in sys.stdlib_module_names
 excludes = ["spacy", "thinc", "sklearn", "scipy", "pandas", "matplotlib", "googleapiclient",
             "av", "hf_xet", "sympy", "torch", "transformers",
             "google", "psycopg2", "uvloop", "gunicorn", "tkinter", "IPython", "pytest", "setuptools._vendor"]
+if not BUNDLE_WASM:
+    excludes.append("wasmtime")
 
 a = Analysis([os.path.join(BACKEND, "desktop_entry.py")], pathex=[BACKEND], binaries=binaries, datas=datas,
              hiddenimports=hiddenimports, excludes=excludes, noarchive=False)

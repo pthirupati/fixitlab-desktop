@@ -29,7 +29,7 @@ _NO_EXECUTION = {"sim-python-django-migration"}
 
 
 def can_run_python() -> bool:
-    """Whether learner code can be run confined: an OS sandbox (macOS, Linux) is switched on and usable."""
+    """Whether learner code can be run confined: a sandbox (system or WebAssembly) is switched on and usable."""
     from django.conf import settings
 
     return bool(getattr(settings, "LEARNER_CODE_SANDBOX", False)) and learner_sandbox.available()
@@ -278,14 +278,14 @@ def run_python(files: dict[str, str], driver: str, packages=(), env: dict | None
             if not path.startswith(os.path.realpath(workdir) + os.sep):
                 continue
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w", encoding="utf-8") as fh:
+            with open(path, "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(content)
         harness = ("import os, sys, runpy, json, traceback\n"
-                   f"ROOT = {workdir!r}\nos.chdir(ROOT)\nsys.path[:0] = [os.path.join(ROOT, '_site'), ROOT]\n"
+                   f"ROOT = {learner_sandbox.guest_path(workdir)!r}\nos.chdir(ROOT)\nsys.path[:0] = [os.path.join(ROOT, '_site'), ROOT]\n"
                    f"os.environ.update({dict(env or {})!r})\n" + driver)
         launcher, payload = code_exec._seal_harness("python", harness)  # noqa: SLF001
         for name, source in {"_runner.py": launcher, **payload}.items():
-            with open(os.path.join(workdir, name), "w", encoding="utf-8") as fh:
+            with open(os.path.join(workdir, name), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(source)
         try:
             rc, out, err, timed_out = code_exec._execute(  # noqa: SLF001
@@ -293,7 +293,7 @@ def run_python(files: dict[str, str], driver: str, packages=(), env: dict | None
                 workdir, timeout, limit_address_space=True, extra_files=None)
         except code_exec.InProcessExecutionForbidden:
             return 126, "", "the code sandbox is unavailable right now", False
-        hide = workdir + os.sep
+        hide = "/work/" if learner_sandbox.portable() else workdir + os.sep
         # The packaged app is its own interpreter; its launcher appends a line of its own to an uncaught traceback.
         err = re.sub(r"^\[PYI-\d+:\w+\][^\n]*(\n|$)", "", err or "", flags=re.M)
         return rc, (out or "").replace(hide, ROOT + "/"), err.replace(hide, ROOT + "/"), timed_out

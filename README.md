@@ -57,16 +57,14 @@ install has not been proven against SmartScreen on a real machine). Scenario pac
 
 ## Which labs run where
 
-The app runs learner programs only inside an operating-system sandbox (details in [SECURITY.md](SECURITY.md)).
+The app runs learner programs only inside a sandbox (details in [SECURITY.md](SECURITY.md)): the operating system's own
+where there is one, otherwise compiled to WebAssembly. Every lab runs on macOS, Linux and Windows. Without a system
+sandbox programs start and run more slowly, above all shell scripts (a small emulated Linux; a Check Solution can take
+several seconds), and have no threads or child processes outside those shell labs.
 
-| Labs | macOS | Linux with bubblewrap | Windows, or Linux without it |
-|---|---|---|---|
-| SQL (189) and the SQL playground | yes | yes | yes |
-| JavaScript (460), HTML (148), Python (366 and 8 project labs), shell scripts (30), secure coding (22); code playgrounds | yes | yes | no, the app says why |
-
-**Linux: install bubblewrap** (`sudo apt install bubblewrap`, `sudo dnf install bubblewrap` or `sudo pacman -S bubblewrap`).
-The AppImage cannot declare or install it for you. Ubuntu 23.10 and later also block the user namespaces it needs; if the
-app still refuses after installing, allow them for `bwrap` alone, then restart the app:
+**Linux: bubblewrap makes code labs faster** (`sudo apt install bubblewrap`, `sudo dnf install bubblewrap` or `sudo pacman -S bubblewrap`).
+The AppImage cannot declare or install it for you. Ubuntu 23.10 and later also block the user namespaces it needs; to
+let the app use it, allow them for `bwrap` alone, then restart the app:
 
 ```
 printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n}\n' | sudo tee /etc/apparmor.d/bwrap

@@ -54,7 +54,7 @@ from typing import Any
 
 from django.conf import settings
 
-from common import learner_sandbox, sql_guard
+from common import learner_sandbox, sql_guard, wasm_sandbox
 
 logger = logging.getLogger(__name__)
 
@@ -231,6 +231,8 @@ def language_runtime_available(language: str) -> bool:
         # python: the running interpreter. sql: stdlib sqlite3, same interpreter.
         return True
     if lang == "javascript":
+        if learner_sandbox.portable():
+            return wasm_sandbox.available("javascript")  # QuickJS, no Node needed
         if _node_binary() is not None:
             return True
         # Production grades JS inside the Docker sandbox (node:20-alpine) even when
@@ -248,7 +250,8 @@ def language_runtime_available(language: str) -> bool:
 
 # ── low-level: run one program in a sandbox ────────────────────────────────
 
-def _posix_preexec(limit_address_space: bool = True, limit_processes: bool = True, new_keyring: bool = False):
+def _posix_preexec(limit_address_space: bool = True, limit_processes: bool = True, new_keyring: bool = False,
+                   cpu_seconds: int = _CPU_SECONDS):
     """Drop the child into its own process group and apply resource limits.
 
     Running in a new session means a timeout can kill the WHOLE group (so a
@@ -284,7 +287,7 @@ def _posix_preexec(limit_address_space: bool = True, limit_processes: bool = Tru
     try:
         import resource
         limits = [
-            (resource.RLIMIT_CPU, _CPU_SECONDS, _CPU_SECONDS),
+            (resource.RLIMIT_CPU, cpu_seconds, cpu_seconds),
             (resource.RLIMIT_FSIZE, _FILE_SIZE_BYTES, _FILE_SIZE_BYTES),
             # Anti fork-bomb: cap processes for the child. Best-effort — on a
             # shared uid the kernel counts existing processes too, so we never
@@ -347,19 +350,30 @@ def _run_program(
     ``sql_harness`` marks a child that runs only our own SQL harness: the learner's part is SQL text, confined inside
     SQLite by common/sql_guard.py, so it may start where there is no OS sandbox. Never set it for learner programs.
     """
-    bare = sql_harness and bool(learner_sandbox.refusal())
+    # The SQL harness stays on the native interpreter wherever the system sandbox does not take it.
+    bare = sql_harness and (bool(learner_sandbox.refusal()) or learner_sandbox.portable())
+    # wasmtime reserves a lot of address space and runs threads; the guest has its own memory cap (wasm_sandbox).
+    portable = not bare and learner_sandbox.portable()
+    cpu_seconds = _CPU_SECONDS
+    if portable:
+        timeout = learner_sandbox.time_limit(timeout)
+        cpu_seconds = max(_CPU_SECONDS, timeout + 5)
+        limit_address_space = limit_processes = False
     # No process cap out here in two cases, because it counts every process and thread of the user: under bubblewrap
     # it goes inside the sandbox (bwrap itself could not start), and a bare SQL child could not start its watchdog
     # thread. Learner SQL cannot start processes.
-    boxed = sys.platform == "linux" and bool(getattr(settings, "LEARNER_CODE_SANDBOX", False)) and not bare
+    boxed = (sys.platform == "linux" and bool(getattr(settings, "LEARNER_CODE_SANDBOX", False)) and not bare
+             and not portable)
     preexec = (
         functools.partial(_posix_preexec, limit_address_space=limit_address_space,
-                          limit_processes=limit_processes and not boxed and not bare, new_keyring=boxed)
+                          limit_processes=limit_processes and not boxed and not bare, new_keyring=boxed,
+                          cpu_seconds=cpu_seconds)
         if os.name == "posix" else None
     )
     try:
         proc = subprocess.Popen(
-            argv if bare else learner_sandbox.wrap(argv, cwd, max_processes=_MAX_PROCESSES if limit_processes else 0),
+            argv if bare else learner_sandbox.wrap(argv, cwd, max_processes=_MAX_PROCESSES if limit_processes else 0,
+                                                   seconds=timeout),
             cwd=cwd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -911,7 +925,7 @@ def run_sql_script(user_code: str, timeout: int = 8, setup: str = "", *, dialect
     workdir = tempfile.mkdtemp(prefix="fixitlab_sqlrun_")
     try:
         script = os.path.join(workdir, "_runner.py")
-        with open(script, "w", encoding="utf-8") as fh:
+        with open(script, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(harness)
         try:
             rc, stdout, stderr, timed_out = _execute(
@@ -1340,10 +1354,10 @@ def grade_submission(
             argv_head = [_node_binary() or "node", "--max-old-space-size=256"]
         launcher, payload_files = _seal_harness(seal_lang, harness)
         script = os.path.join(workdir, script_name)
-        with open(script, "w", encoding="utf-8") as fh:
+        with open(script, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(launcher)
         for pname, psrc in payload_files.items():
-            with open(os.path.join(workdir, pname), "w", encoding="utf-8") as fh:
+            with open(os.path.join(workdir, pname), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(psrc)
         argv = [*argv_head, script]
         harness = launcher  # what the container backend stages as the script

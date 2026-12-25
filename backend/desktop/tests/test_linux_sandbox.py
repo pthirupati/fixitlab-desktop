@@ -167,7 +167,8 @@ class BubblewrapTests(SimpleTestCase):
 
 
 @unittest.skipUnless(sys.platform == "linux", "Linux only")
-@override_settings(LEARNER_CODE_SANDBOX=True, SANDBOX_DOCKER=False)
+# The WebAssembly sandbox is off: this is what happens when neither sandbox can be used.
+@override_settings(LEARNER_CODE_SANDBOX=True, SANDBOX_DOCKER=False, LEARNER_CODE_WASM=False)
 class NoBubblewrapTests(SimpleTestCase):
     def test_without_bwrap_nothing_runs_and_the_message_says_what_to_install(self):
         learner_sandbox._probe.cache_clear()

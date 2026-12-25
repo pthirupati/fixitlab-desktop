@@ -14,6 +14,7 @@ import logging
 import os
 import socket
 import sys
+import threading
 
 logger = logging.getLogger(__name__)
 DEFAULT_PORT = 8765
@@ -75,6 +76,12 @@ def main(argv: list[str] | None = None) -> int:
     # 4. A shipped catalog newer than the user's DB (after an app update): refresh in the background.
     if seed.catalog_needs_refresh():
         jobs.start("catalog-refresh", seed.refresh_catalog)
+
+    # 5. Without a system sandbox, learner code runs as WebAssembly: compile it now, not during the first lab.
+    from common import learner_sandbox, wasm_sandbox
+
+    if learner_sandbox.portable():
+        threading.Thread(target=wasm_sandbox.warm, daemon=True).start()
 
     # The shell reads this line to learn the port.
     print(f"FIXITLAB_READY port={port}", flush=True)

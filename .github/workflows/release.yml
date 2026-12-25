@@ -42,9 +42,13 @@ jobs:
           path: build/catalog/
           if-no-files-found: error
 
+  # Every lab on Windows and Linux without a system sandbox; also builds the shell machine the installers carry.
+  labs:
+    uses: ./.github/workflows/labs.yml
+
   build:
     name: Build ${{ matrix.label }}
-    needs: catalog
+    needs: [catalog, labs]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -68,6 +72,12 @@ jobs:
       - uses: ./.github/actions/setup-node-frontend
         with:
           node-version: "22"
+      - name: The shell machine for computers without a system sandbox
+        if: ${{ !startsWith(matrix.label, 'mac') }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: shell-vm
+          path: build/wasm
       - name: Cache the speech model
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -138,6 +148,26 @@ jobs:
           "$exe" -I -B -c "import io, wave; from apps.interviews.services import local_whisper as w; from apps.interviews.services.speech import asr_indic, onnx_compat, telugu, tts; b = io.BytesIO(); f = wave.open(b, 'wb'); f.setnchannels(1); f.setsampwidth(2); f.setframerate(16000); f.writeframes(bytes(32000)); f.close(); print('speech ok', w.transcribe(b.getvalue())['duration'])" | grep "speech ok"
           # Code labs are graded by the engine acting as a Python interpreter.
           "$exe" -I -B -c "import csv, sqlite3, statistics; print('grader ok')" | grep "grader ok"
+      - name: The bundle runs learner code in the WebAssembly sandbox
+        if: ${{ !startsWith(matrix.label, 'mac') }}
+        shell: bash
+        run: |
+          export FIXITLAB_DATA_DIR="$RUNNER_TEMP/fxl-wasm" FIXITLAB_LEARNER_ROUTE=wasm
+          exe=build/backend-dist/fixitlab-backend/fixitlab-backend
+          [ -f "$exe" ] || exe="$exe.exe"
+          "$exe" -I -B -c "
+          import os, django
+          os.environ['DJANGO_SETTINGS_MODULE'] = 'config.settings_desktop'
+          django.setup()
+          from apps.labs import code_exec
+          from apps.labs.provisioner.simulation import script_runner
+          for language, code in (('python', 'def f():\n    return 42'), ('javascript', 'function f() { return 42 }')):
+              result = code_exec.grade_submission(language, code, [{'name': 't', 'code': 'assert(f() == 42)'}])
+              assert result.all_passed, result
+          ran = script_runner.run_once('echo hi', [], {})
+          assert ran[:3] == (True, 0, 'hi\n'), ran
+          print('sandbox ok')
+          " | grep "sandbox ok"
       - name: Build installer
         working-directory: desktop-app
         run: |

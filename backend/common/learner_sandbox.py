@@ -22,9 +22,12 @@ On Linux the child is started under bubblewrap (``bwrap``), if the system has it
   one working folder; the home folder, /run (so no Docker, D-Bus or display sockets) and the app's data are not in it;
 * no terminal of the caller, a fresh kernel session keyring, and everything in it dies with the parent.
 
-Windows has no confinement we can apply to an arbitrary interpreter, so the desktop app does not run learner programs
-there at all: coding labs, script labs and code playgrounds say why. It also refuses on a Mac where ``sandbox-exec``
-cannot be used and on Linux where bubblewrap cannot. SQL is different: see common/sql_guard.py.
+Where neither can be used (always on Windows, and on a Linux whose bubblewrap is missing or blocked) programs run
+compiled to WebAssembly under wasmtime instead (common/wasm_sandbox.py): no sockets, no processes, one throwaway
+folder, capped memory and time. It is never a fall-back to unconfined execution: if that cannot start either, the
+program is refused with the reason. SQL is different: see common/sql_guard.py.
+
+``FIXITLAB_LEARNER_ROUTE=wasm`` uses the WebAssembly route even where the system sandbox works (to test it).
 """
 from __future__ import annotations
 
@@ -40,6 +43,8 @@ import tempfile
 from pathlib import Path
 
 from django.conf import settings
+
+from common import wasm_sandbox
 
 logger = logging.getLogger(__name__)
 
@@ -244,6 +249,9 @@ def new_session_keyring() -> None:
 
 # ── common ───────────────────────────────────────────────────────────────────
 
+_REINSTALL = ("The files FixItLab uses to run code safely on this computer are missing or cannot be used, so this cannot "
+              "be run or checked here. Reinstalling FixItLab restores them. SQL labs and the SQL playground do work.")
+
 _REFUSALS = {
     "darwin": ("FixItLab only runs your code inside the macOS system sandbox, which is not available on this "
                "computer, so this cannot be run or checked here."),
@@ -252,24 +260,56 @@ _REFUSALS = {
               "Fedora: sudo dnf install bubblewrap; Arch: sudo pacman -S bubblewrap) and try again. If it is already "
               "installed, this system blocks unprivileged user namespaces: see the README."),
 }
-NO_SANDBOX = _REFUSALS.get(sys.platform, (
-    "FixItLab cannot confine Python, JavaScript or shell programs on Windows, so this cannot be run or checked here. "
-    "SQL labs and the SQL playground do work."))
+NO_SANDBOX = _REFUSALS.get(sys.platform, _REINSTALL)
 
 
 class SandboxUnavailable(RuntimeError):
     """Learner code would have run without a sandbox."""
 
 
-def refusal() -> str:
-    """Why learner code must not be run here, or "" when it may."""
-    if not getattr(settings, "LEARNER_CODE_SANDBOX", False) or available():
+def refusal(kind: str = "") -> str:
+    """Why learner code (of one kind: "python", "javascript", "shell") must not be run here, or "" when it may."""
+    if not getattr(settings, "LEARNER_CODE_SANDBOX", False):
         return ""
-    return NO_SANDBOX
+    if not available():
+        return NO_SANDBOX
+    if kind and portable() and not wasm_sandbox.available(kind):
+        return NO_SANDBOX
+    return ""
 
 
 def available() -> bool:
-    """Whether this process may start sandboxed children (not true if already sandboxed)."""
+    """Whether this process may start sandboxed children, by the system sandbox or the WebAssembly one."""
+    return (not _forced_wasm() and native_available()) or _wasm_usable()
+
+
+def portable() -> bool:
+    """Whether learner programs go to the WebAssembly sandbox."""
+    if not getattr(settings, "LEARNER_CODE_SANDBOX", False) or not available():
+        return False
+    return _wasm_usable() and (_forced_wasm() or not native_available())
+
+
+def _forced_wasm() -> bool:
+    return os.environ.get("FIXITLAB_LEARNER_ROUTE", "") == "wasm"
+
+
+def _wasm_usable() -> bool:
+    return bool(getattr(settings, "LEARNER_CODE_WASM", False)) and wasm_sandbox.available()
+
+
+def guest_path(cwd: str) -> str:
+    """The working folder as the learner's program sees it."""
+    return "/work" if portable() else cwd
+
+
+def time_limit(seconds: int) -> int:
+    """Interpreters in WebAssembly start and run more slowly; give them the same amount of work, not of seconds."""
+    return seconds * 2 + 4 if portable() else seconds
+
+
+def native_available() -> bool:
+    """Whether the system sandbox can start children here (not true if already sandboxed)."""
     ok = _probe()
     if not ok:  # only success is remembered: a passing failure must not lock coding labs until a restart
         _probe.cache_clear()
@@ -292,13 +332,19 @@ def _probe() -> bool:
     return ok
 
 
-def wrap(argv: list[str], cwd: str, max_processes: int = 0) -> list[str]:
+def wrap(argv: list[str], cwd: str, max_processes: int = 0, seconds: int = 30) -> list[str]:
     """argv to start for learner code. Unchanged where the settings do not ask for a sandbox
     (the server, which has its own container); raises instead of running unconfined."""
     if not getattr(settings, "LEARNER_CODE_SANDBOX", False):
         return argv
     if not available():
         raise SandboxUnavailable(NO_SANDBOX)
+    if portable():
+        try:
+            return wasm_sandbox.command(argv, cwd, seconds)
+        except Exception as exc:  # noqa: BLE001 - whatever went wrong, the program is not started
+            logger.warning("WebAssembly sandbox refused a program: %s", exc)
+            raise SandboxUnavailable(f"{NO_SANDBOX} ({exc})") from exc
     if sys.platform == "linux":
         if max_processes and _per_sandbox_process_limit():
             argv = ["/usr/bin/prlimit", f"--nproc={max_processes}", "--", *argv]

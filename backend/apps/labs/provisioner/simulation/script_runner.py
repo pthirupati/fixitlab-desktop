@@ -29,6 +29,8 @@ Expect = Union[str, "re.Pattern[str]", Callable[[str], bool], None]
 RUNTIME = "bash"
 RUNNER_NAME = "runner.sh"
 PER_CASE_SECONDS = 4
+# In the emulated shell (common/wasm_sandbox.py) starting a program costs tens of milliseconds, and loops run slower.
+PORTABLE_CASE_SECONDS = 30
 MAX_OUTPUT = 64 * 1024
 
 
@@ -90,6 +92,11 @@ def host_bash() -> tuple[str, int]:
     return best
 
 
+def case_seconds() -> int:
+    from common import learner_sandbox
+    return PORTABLE_CASE_SECONDS if learner_sandbox.portable() else PER_CASE_SECONDS
+
+
 def _b64(s: Union[str, bytes]) -> str:
     raw = s.encode("utf-8", "surrogateescape") if isinstance(s, str) else s
     return base64.b64encode(raw).decode("ascii")
@@ -136,7 +143,7 @@ def build_harness(script_text: str, cases: list[ScriptCase]) -> str:
             f"TMPDIR={t} \"$BASH\" \"$ROOT/learner.sh\" {args} < {d}/.stdin > {d}/.stdout 2> {d}/.stderr; echo $? > {d}/.rc ) &"
         )
         out.append("pid=$!")
-        out.append(f"( sleep {PER_CASE_SECONDS}; kill -9 $pid 2>/dev/null; pkill -9 -P $pid 2>/dev/null ) >/dev/null 2>&1 &")
+        out.append(f"( sleep {case_seconds()}; kill -9 $pid 2>/dev/null; pkill -9 -P $pid 2>/dev/null ) >/dev/null 2>&1 &")
         out.append("killer=$!")
         out.append('wait $pid 2>/dev/null; kill $killer 2>/dev/null; wait $killer 2>/dev/null')
         out.append(f'if [ -f {d}/.rc ]; then rc="$(cat {d}/.rc)"; else rc=TIMEOUT; fi')
@@ -213,7 +220,7 @@ def _matches(expect: Expect, text: str) -> bool:
 def evaluate(case: ScriptCase, rec: dict) -> CaseResult:
     why = case.why or case.id
     if rec["rc"] == "TIMEOUT":
-        return CaseResult(case.id, case.task, True, False, f"{why}: the script did not finish within {PER_CASE_SECONDS}s")
+        return CaseResult(case.id, case.task, True, False, f"{why}: the script did not finish within {case_seconds()}s")
     rc = int(rec["rc"]) if rec["rc"].lstrip("-").isdigit() else -1
     out, err = rec["out"], rec["err"]
     if case.rc is not None and rc != case.rc:
@@ -269,13 +276,19 @@ def runtime_available() -> tuple[bool, str]:
     except Exception:  # noqa: BLE001
         pass
     from common import learner_sandbox
-    why = learner_sandbox.refusal()
+    why = learner_sandbox.refusal("shell")
     if why:
         return False, why
     from apps.labs import code_exec
     if not code_exec._inprocess_grading_allowed():  # noqa: SLF001
         return False, "script execution is disabled on this server; your script was not run"
-    return bool(host_bash()[0]), "bash is not installed on the grading host"
+    return bool(shell()[0]), "bash is not installed on the grading host"
+
+
+def shell() -> tuple[str, int]:
+    """(program, major version) that runs the harness: the emulated machine's bash, else this computer's."""
+    from common import learner_sandbox
+    return ("bash", 5) if learner_sandbox.portable() else host_bash()
 
 
 def run_cases(script_text: str, cases: list[ScriptCase], *, timeout: Optional[int] = None,
@@ -285,10 +298,10 @@ def run_cases(script_text: str, cases: list[ScriptCase], *, timeout: Optional[in
     old_bash = ""
     if ok and min_bash > 3:
         from apps.labs import sandbox_runner
-        if not sandbox_runner.docker_sandbox_enabled() and host_bash()[1] < min_bash:
+        if not sandbox_runner.docker_sandbox_enabled() and shell()[1] < min_bash:
             # Grading is by behaviour, so a portable script (tr, awk, sort) can still pass: run it, and say why
             # newer syntax fails here.
-            old_bash = (f" (this computer only has bash {host_bash()[1]}, so bash {min_bash} features are not available: "
+            old_bash = (f" (this computer only has bash {shell()[1]}, so bash {min_bash} features are not available: "
                         "use tr/awk/sort, or install a newer bash, on macOS `brew install bash`)")
     if not ok:
         return [CaseResult(c.id, c.task, False, False, why) for c in cases]
@@ -297,12 +310,16 @@ def run_cases(script_text: str, cases: list[ScriptCase], *, timeout: Optional[in
     from apps.labs import code_exec
     harness = build_harness(script_text, cases)
     total = timeout or (PER_CASE_SECONDS * len(cases) + 10)
+    if not timeout:
+        from common import learner_sandbox
+        if learner_sandbox.portable():
+            total = max(total, 150)
     workdir = tempfile.mkdtemp(prefix="fixitlab_sh_")
     try:
         path = os.path.join(workdir, RUNNER_NAME)
-        with open(path, "w", encoding="utf-8") as fh:
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(harness)
-        bash = host_bash()[0] or "bash"
+        bash = shell()[0] or "bash"
         try:
             rc, stdout, stderr, timed_out = code_exec._execute(  # noqa: SLF001
                 RUNTIME, harness, RUNNER_NAME, [bash, RUNNER_NAME], workdir, total, limit_address_space=False, limit_processes=False)
@@ -342,9 +359,9 @@ def run_once(script_text: str, args: list[str], files: dict[str, str], stdin: st
     harness = build_harness(script_text, [case])
     workdir = tempfile.mkdtemp(prefix="fixitlab_sh_")
     try:
-        with open(os.path.join(workdir, RUNNER_NAME), "w", encoding="utf-8") as fh:
+        with open(os.path.join(workdir, RUNNER_NAME), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(harness)
-        bash = host_bash()[0] or "bash"
+        bash = shell()[0] or "bash"
         try:
             _rc, stdout, _e, timed_out = code_exec._execute(  # noqa: SLF001
                 RUNTIME, harness, RUNNER_NAME, [bash, RUNNER_NAME], workdir, timeout, limit_address_space=False,

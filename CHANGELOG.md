@@ -3,6 +3,13 @@
 Notable changes to FixItLab Desktop, newest first. Versions match the git tags and the
 installers on [GitHub Releases](https://github.com/pthirupati/fixitlab-desktop/releases).
 
+## [Unreleased]
+
+### Added
+- Coding labs, shell-script labs, Python project labs and code playgrounds now run on Windows, and on Linux without
+  bubblewrap, inside a WebAssembly sandbox. The Windows and Linux installers are larger.
+- CI: sandbox escape tests on Linux, Windows and macOS, and a run of every lab on Windows and Linux before a release.
+
 ## [0.1.6] - 2026-12-25
 
 ### Added

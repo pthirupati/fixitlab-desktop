@@ -295,5 +295,7 @@ OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "")  # empty = chosen by the setup
 # still runs in a separate process with a scrubbed environment and time limits.
 SANDBOX_DOCKER = False
 # macOS and Linux: keep that code off the network and out of the user's files (common/learner_sandbox.py);
-# where that is impossible it is not run. SQL is confined by common/sql_guard.py everywhere.
+# elsewhere (and on Windows) it runs as WebAssembly (common/wasm_sandbox.py); where neither is possible it is not
+# run. SQL is confined by common/sql_guard.py everywhere.
 LEARNER_CODE_SANDBOX = True
+LEARNER_CODE_WASM = True

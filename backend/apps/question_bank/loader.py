@@ -14,7 +14,7 @@ def load_scenario_definition(definition_path: str) -> dict:
         raise FileNotFoundError(f"Scenario definition not found: {file_path}")
 
     if file_path.suffix == ".json":
-        with open(file_path) as f:
+        with open(file_path, encoding="utf-8") as f:
             return json.load(f)
 
     raise ValueError("Unsupported scenario format")

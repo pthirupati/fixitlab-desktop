@@ -162,3 +162,50 @@ The models marked "downloaded" are not in the installer; the app fetches them wh
 | Component | License | Notes |
 |---|---|---|
 | Mermaid | MIT | Self-hosted in `site/vendor/` |
+
+## Running learner code without a system sandbox
+
+On Windows and Linux installers (not macOS). Downloaded at build time by `packaging/fetch_wasm.py`, pinned and checked
+against SHA-256; unmodified.
+
+| Component | Version | License |
+|---|---|---|
+| Wasmtime and its Python package (Bytecode Alliance) | 51.0.0 | Apache-2.0 WITH LLVM-exception |
+| CPython, built for WASI by VMware's WebAssembly Language Runtimes | 3.12.0 | PSF-2.0 (`wasm/LICENSE-CPython.txt`); build scripts Apache-2.0 |
+| SQLite and zlib, linked into that build | | public domain; Zlib |
+| wasi-libc, linked into the WASI builds | | Apache-2.0 WITH LLVM-exception, Apache-2.0, MIT |
+| QuickJS-ng | 0.19.0 | MIT (below) |
+
+### QuickJS-ng
+
+Copyright (c) 2017-2026 Fabrice Bellard; 2017-2024 Charlie Gordon; 2023-2026 Ben Noordhuis; 2023-2026 Saul Ibarra
+Corretge.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and
+this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED
+"AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+### The Linux system for shell-script labs (`wasm/shell.wasm`)
+
+A separate program, run inside the WebAssembly sandbox and not linked with FixItLab. It is built by
+`packaging/shell-vm/build.py` with container2wasm 0.8.5 (Apache-2.0) and contains:
+
+| Component | License |
+|---|---|
+| TinyEMU (RISC-V emulator, container2wasm's fork) | MIT |
+| Linux kernel 6.1 | GPL-2.0 |
+| Berkeley boot loader (riscv-pk) | BSD-3-Clause |
+| BusyBox, tini, vmtouch | GPL-2.0, MIT, BSD-3-Clause |
+| runc | Apache-2.0 |
+| Alpine Linux packages: GNU bash, coreutils, gawk, sed, grep, findutils, tar, gzip, diffutils, util-linux and others | mostly GPL-2.0 and GPL-3.0; the exact list, with each licence, is in `wasm/shell-packages.txt` next to it |
+
+The source of the GPL components is available from their projects: the Alpine packages from
+`https://gitlab.alpinelinux.org/alpine/aports` (branch 3.22-stable) and `https://distfiles.alpinelinux.org`, the kernel
+from `https://github.com/torvalds/linux` (tag v6.1), and the rest at the revisions named in container2wasm 0.8.5's
+Dockerfile (`https://github.com/container2wasm/container2wasm`).
